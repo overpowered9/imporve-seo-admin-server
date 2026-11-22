@@ -31,6 +31,8 @@ import {
 } from './keyword-scoring.js';
 import type { GeoService, GeoStep } from './keyword-geo.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
+import { hasBusinessContext, type BusinessContext, type RelevanceRun } from './keyword-relevance.js';
+import { knownVolume } from './keyword-scoring.js';
 
 export type FinderMode = 'list' | 'recommend';
 
@@ -113,6 +115,23 @@ export interface FinderItem {
   serp: SerpSignal | null;
   /** One sentence a non-technical owner can act on. */
   reason: string;
+  /**
+   * Change 3 / D5: no volume figure at the level used (missing, or a reported 0). Shown to users as
+   * "Long-tail: fewer searches, ready to buy" and listed after the keywords with real volume.
+   */
+  long_tail: boolean;
+  /** Change 1: the relevance check's judgement for this kept row (null when the check did not run). */
+  relevance: { customer_search: boolean | null; reason: string; source: string } | null;
+}
+
+/** Change 1: a keyword the relevance check dropped (or could not judge): admin only, never shown to users. */
+export interface ExcludedItem {
+  keyword: string;
+  national_volume: number | null;
+  keyword_difficulty: number | null;
+  difficulty_reported: number | null;
+  intent: KeywordIntent | null;
+  relevance: { customer_search: boolean | null; reason: string; source: string };
 }
 
 export interface FinderResult {
@@ -131,6 +150,10 @@ export interface FinderResult {
   serp_checked: number;
   cost_usd: number;
   rules: ScoringRules;
+  /** Change 1: what the relevance check did. ran=false when no business was given or no check is wired. */
+  relevance: { ran: boolean; prompt_version: string | null; kept: number; dropped: number; unchecked: number; cached: number; cost_usd: number | null };
+  /** Change 1: dropped and unchecked keywords, for the admin view only. */
+  excluded: ExcludedItem[];
 }
 
 export interface FinderDeps {
@@ -142,6 +165,8 @@ export interface FinderDeps {
     check: (p: { keyword: string; location_code: number; language_code?: string }) => Promise<{ signal: SerpSignal; cost_usd: number }>;
   };
   log?: (line: string) => void;
+  /** Change 1: the relevance check (keyword-relevance.ts). Absent → every keyword is kept. */
+  relevance?: (keywords: string[], ctx: BusinessContext) => Promise<RelevanceRun>;
 }
 
 export interface DiscoverParams {
@@ -158,10 +183,12 @@ export interface DiscoverParams {
   /** Default 'off'. The SERP check costs money, so it is never on by accident. */
   serp_check?: SerpCheckMode;
   rules?: ScoringRules;
+  /** Change 1: niche and business type (plus services and description, D2) for the relevance check. */
+  business?: BusinessContext;
 }
 
 /** The sentence under the traffic light. Plain words, no jargon, never implies data we lack. */
-export function reasonFor(item: Omit<FinderItem, 'reason' | 'light_label'>, levelName: string | null): string {
+export function reasonFor(item: Omit<FinderItem, 'reason' | 'light_label' | 'long_tail' | 'relevance'>, levelName: string | null): string {
   // Seen on the page, so it outranks anything else we might say about the row.
   if (item.serp && !item.serp.article_viable) {
     return 'Google shows product listings for this search, so an article is unlikely to rank. Better suited to a product or service page.';
@@ -175,11 +202,10 @@ export function reasonFor(item: Omit<FinderItem, 'reason' | 'light_label'>, leve
   // A reported 0 is not "unknown because nothing came back"; it is a number we decline to trust.
   const unmeasurable = kd === null && item.difficulty_reported === 0;
 
-  if (vol === null && kd === null && !unmeasurable) {
-    return 'No search data for this phrase, so there is nothing to judge it on.';
-  }
-  if (vol === 0) {
-    return `Nobody appears to search this${where}.`;
+  if (vol === null || vol === 0) {
+    // D5: no figure at this level (missing or a reported 0) is long-tail, not "nobody searches".
+    const kdPart = kd === null ? (unmeasurable ? ' Difficulty could not be measured (shop listings).' : ' Difficulty unknown.') : kd > SCORING_DEFAULTS.hardDifficulty ? ` Difficulty ${kd}: the first page is strong.` : ` Difficulty ${kd}.`;
+    return `Long-tail: too few searches${where} for Google to report a figure.${kdPart}`;
   }
   const volPart = vol === null ? 'Search volume unknown' : `About ${vol.toLocaleString('en-US')} searches a month${where}`;
   if (unmeasurable) {
@@ -198,7 +224,7 @@ export function reasonFor(item: Omit<FinderItem, 'reason' | 'light_label'>, leve
 }
 
 export function createKeywordFinderService(deps: FinderDeps) {
-  const { labs, geo, serp, log = (l: string) => console.log(l) } = deps;
+  const { labs, geo, serp, relevance, log = (l: string) => console.log(l) } = deps;
 
   async function discover(params: DiscoverParams): Promise<FinderResult> {
     const mode: FinderMode = params.mode ?? 'list';
@@ -215,6 +241,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
 
     // ---- 1. Discovery and the seed itself, nationally. Labs cannot do better than a country. ----
     let cost = 0;
+    let aiCost: number | null = 0;
     // Two independent calls, and they are not equally important. related_keywords IS the product:
     // without it there is no list and nothing to show. keyword_overview only fills in the seed's
     // own row. So a failure of the second must not throw away the first — along with the money
@@ -277,7 +304,36 @@ export function createKeywordFinderService(deps: FinderDeps) {
       national.set(seed, { volume: null, difficulty: null, intent: null });
     }
 
-    const keywords = order.slice(0, limit);
+    const candidates = order.slice(0, limit);
+
+    // ---- 1b. Change 1: the relevance check, BEFORE any paid per-keyword lookup (D11). ----
+    // Dropped and unchecked keywords leave the list (admin sees them in `excluded`) and are never
+    // priced by Google Ads or checked on the first page.
+    let relevanceRun: RelevanceRun | null = null;
+    const excluded: ExcludedItem[] = [];
+    let keywords = candidates;
+    if (relevance && hasBusinessContext(params.business)) {
+      relevanceRun = await relevance(candidates, params.business!);
+      if (relevanceRun.cost_usd === null) aiCost = null;
+      else if (aiCost !== null) aiCost += relevanceRun.cost_usd;
+      keywords = [];
+      for (const k of candidates) {
+        const v = relevanceRun.verdicts.get(k);
+        if (v && v.customer_search === true) {
+          keywords.push(k);
+          continue;
+        }
+        const nat = national.get(k) ?? { volume: null, difficulty: null, intent: null };
+        excluded.push({
+          keyword: k,
+          national_volume: nat.volume,
+          keyword_difficulty: usableDifficulty(nat.difficulty),
+          difficulty_reported: nat.difficulty,
+          intent: nat.intent,
+          relevance: v ? { customer_search: v.customer_search, reason: v.reason, source: v.source } : { customer_search: null, reason: 'Could not be checked', source: 'unchecked' },
+        });
+      }
+    }
 
     // ---- 2. Local volume, when a town or state was asked for. ----
     let levelUsed: GeoStep | null = null;
@@ -312,7 +368,8 @@ export function createKeywordFinderService(deps: FinderDeps) {
     const items: FinderItem[] = keywords.map((keyword) => {
       const nat = national.get(keyword) ?? { volume: null, difficulty: null, intent: null };
       const local = localVolumes.get(keyword) ?? null;
-      const volumeUsed = scope === 'local' ? local : nat.volume;
+      // D5: a reported 0 at this level is unknown (long-tail), never a 0 in the score.
+      const volumeUsed = knownVolume(scope === 'local' ? local : nat.volume);
 
       const usable = usableDifficulty(nat.difficulty);
       const scored = evaluateScoreAndLight(
@@ -338,6 +395,8 @@ export function createKeywordFinderService(deps: FinderDeps) {
         opportunity_score: scored.score,
         light: scored.light,
         serp: null as SerpSignal | null,
+        long_tail: volumeUsed === null,
+        relevance: relevanceRun ? (() => { const v = relevanceRun!.verdicts.get(keyword)!; return { customer_search: v.customer_search, reason: v.reason, source: v.source }; })() : null,
       };
 
       return { ...partial, light_label: TRAFFIC_LIGHT_LABELS[scored.light], reason: reasonFor(partial, levelName) };
@@ -345,7 +404,15 @@ export function createKeywordFinderService(deps: FinderDeps) {
 
     // Best opportunity first; anything we could not score goes last, never in the middle where it
     // would read as mediocre rather than unmeasured.
+    // Change 3: keywords with real volume first (best opportunity first, unscored last), then the
+    // long-tail ones (green, then yellow, then red; easier first).
+    const lightRank: Record<string, number> = { green: 0, yellow: 1, unknown: 2, red: 3 };
     items.sort((a, b) => {
+      if (a.long_tail !== b.long_tail) return a.long_tail ? 1 : -1;
+      if (a.long_tail) {
+        if (lightRank[a.light] !== lightRank[b.light]) return lightRank[a.light] - lightRank[b.light];
+        return (a.keyword_difficulty ?? 101) - (b.keyword_difficulty ?? 101);
+      }
       if (a.opportunity_score === null && b.opportunity_score === null) return 0;
       if (a.opportunity_score === null) return 1;
       if (b.opportunity_score === null) return -1;
@@ -418,6 +485,16 @@ export function createKeywordFinderService(deps: FinderDeps) {
       geo_ladder: ladder,
       keywords_without_data: withoutData,
       serp_checked: serpChecked,
+      relevance: {
+        ran: !!relevanceRun?.ran,
+        prompt_version: relevanceRun?.prompt_version ?? null,
+        kept: relevanceRun?.ran ? keywords.length : candidates.length,
+        dropped: excluded.filter((e) => e.relevance.customer_search === false).length,
+        unchecked: excluded.filter((e) => e.relevance.customer_search === null).length,
+        cached: relevanceRun?.cached ?? 0,
+        cost_usd: relevanceRun ? aiCost : 0,
+      },
+      excluded,
       cost_usd: Number(cost.toFixed(6)),
       rules,
     };

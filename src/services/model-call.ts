@@ -39,6 +39,8 @@ export interface ProviderCallOptions {
   /** Aborted when the attempt's timeout fires. */
   signal: AbortSignal;
   timeoutMs: number;
+  /** Sampling temperature; omitted from the request when undefined (every existing caller). */
+  temperature?: number;
 }
 
 export interface ProviderCallResult {
@@ -56,7 +58,7 @@ export type ProviderCall = (opts: ProviderCallOptions) => Promise<ProviderCallRe
  * timeouts on long outputs, `thinking` omitted (the same request shape claudeText sends with
  * thinking: false). SDK-level retries are capped at 1 because this wrapper owns the attempts.
  */
-export const anthropicProviderCall: ProviderCall = async ({ system, user, model, maxTokens, signal, timeoutMs }) => {
+export const anthropicProviderCall: ProviderCall = async ({ system, user, model, maxTokens, signal, timeoutMs, temperature }) => {
   const anthropic = getAnthropic();
   const stream = anthropic.messages.stream(
     {
@@ -64,6 +66,7 @@ export const anthropicProviderCall: ProviderCall = async ({ system, user, model,
       max_tokens: maxTokens,
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: user }],
+      ...(temperature !== undefined ? { temperature } : {}),
     },
     { signal, timeout: timeoutMs, maxRetries: 1 },
   );
@@ -161,6 +164,8 @@ export interface ModelCallSpec<T> {
   /** Retry waits (B-6); default from CONTENT_V3_RETRY_BASE_MS. */
   backoff?: { baseMs: number; maxMs: number };
   sleep?: (ms: number) => Promise<void>;
+  /** Sampling temperature (the Keyword Finder relevance check uses 0); omitted when undefined. */
+  temperature?: number;
 }
 
 export interface ModelCallResult<T> extends AttemptsResult<T> {
@@ -207,7 +212,7 @@ export async function runModelCall<T>(spec: ModelCallSpec<T>): Promise<ModelCall
       const left = spec.deadlineAt !== undefined ? spec.deadlineAt - now() : Infinity;
       const timeoutMs = Math.max(1_000, Math.min(spec.timeoutMs, left));
       const res = await withTimeout(timeoutMs, (signal) =>
-        call({ system: spec.system, user: spec.user, model, maxTokens: spec.maxTokens, signal, timeoutMs }),
+        call({ system: spec.system, user: spec.user, model, maxTokens: spec.maxTokens, signal, timeoutMs, temperature: spec.temperature }),
       );
       stopReasons.set(attempt, res.stop_reason);
       reportedCost.set(attempt, res.cost_usd);

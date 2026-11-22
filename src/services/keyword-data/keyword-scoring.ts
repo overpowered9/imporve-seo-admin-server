@@ -75,6 +75,16 @@ export const SCORING_DEFAULTS = Object.freeze({
 
 export type ScoringRules = typeof SCORING_DEFAULTS;
 
+/**
+ * D5 (Nathan's change 3, decided 23 Nov 2026): the volume the score and the light may use. A reported
+ * 0 (city-level Google Ads reports 0 below its threshold: 31 of 100 dentist rows in Palo Alto) and a
+ * missing figure are both "unknown". Such a keyword is long-tail: never scored as 0, never red
+ * because of volume.
+ */
+export function knownVolume(volume: number | null | undefined): number | null {
+  return typeof volume === 'number' && Number.isFinite(volume) && volume > 0 ? volume : null;
+}
+
 export function intentWeight(intent: KeywordIntent | null, rules: ScoringRules = SCORING_DEFAULTS): number {
   if (!intent) return rules.unknownIntentWeight;
   return rules.intentWeights[intent] ?? rules.unknownIntentWeight;
@@ -94,7 +104,10 @@ export function opportunityScore(
   input: { search_volume: number | null; keyword_difficulty: number | null; intent: KeywordIntent | null },
   rules: ScoringRules = SCORING_DEFAULTS,
 ): number | null {
-  const { search_volume: volume, keyword_difficulty: difficulty } = input;
+  const { keyword_difficulty: difficulty } = input;
+  // D5 (23 Nov 2026): a volume of 0 at the level measured means "below what Google reports", not
+  // "nobody searches": it is unknown, never a 0 in the score.
+  const volume = knownVolume(input.search_volume);
   if (volume === null || difficulty === null) return null;
   if (!Number.isFinite(volume) || !Number.isFinite(difficulty)) return null;
 
@@ -130,7 +143,7 @@ export function evaluateGates(
   const serp = input.serp ?? null;
   return {
     difficulty_ok: input.keyword_difficulty === null ? null : input.keyword_difficulty <= rules.easyDifficulty,
-    volume_ok: input.search_volume === null ? null : input.search_volume >= rules.minVolume[input.volume_scope],
+    volume_ok: knownVolume(input.search_volume) === null ? null : (knownVolume(input.search_volume) as number) >= rules.minVolume[input.volume_scope],
     intent_ok: input.intent === null ? null : input.intent !== 'navigational',
     serp_weakness: serp === null ? null : serp.ugc_results >= rules.minUgcForWeakSerp,
     serp_article_viable: serp === null ? null : serp.article_viable,
@@ -165,22 +178,24 @@ export function trafficLight(
   },
   rules: ScoringRules = SCORING_DEFAULTS,
 ): TrafficLight {
-  const { keyword_difficulty: difficulty, search_volume: volume } = input;
+  const { keyword_difficulty: difficulty } = input;
+  const volume = knownVolume(input.search_volume);
 
   // Seen, not inferred: Google is selling here, so an article is the wrong tool whatever the
   // difficulty score says. Checked before the unknown branch, because this is exactly the case
   // where difficulty is reported as 0 and we would otherwise have nothing to say.
   if (input.serp && !input.serp.article_viable) return 'red';
 
-  // Nothing to judge on. Never call this red: we do not know that it is hard.
-  if (difficulty === null && volume === null) return 'unknown';
-
   const gates = evaluateGates(input, rules);
 
-  // A definite no: too hard to reach, or nobody is searching.
+  // A definite no: too hard to reach, or a brand search for someone else.
   if (difficulty !== null && difficulty > rules.hardDifficulty) return 'red';
-  if (volume !== null && volume === 0) return 'red';
   if (gates.intent_ok === false) return 'red';
+
+  // D5: no volume figure at this level (missing or a reported 0) = long-tail. Never red for volume:
+  // Easy win when forum and social threads hold the first page, otherwise Possible (yellow).
+  // (Before 23 Nov: a reported 0 was red, "nobody appears to search this", and no data was "unknown".)
+  if (volume === null) return gates.serp_weakness === true ? 'green' : 'yellow';
 
   const difficultyEasy = gates.difficulty_ok === true;
   const volumeEnough = gates.volume_ok === true;

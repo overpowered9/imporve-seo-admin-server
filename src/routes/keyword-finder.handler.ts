@@ -51,6 +51,19 @@ export const discoverRequestSchema = z.object({
     .min(1, 'limit must be at least 1')
     .max(FINDER_DEFAULTS.maxLimit, `limit must be at most ${FINDER_DEFAULTS.maxLimit}`)
     .optional(),
+  /**
+   * Change 1 (relevance filter): the business the keywords are for. With a niche or a business type,
+   * each keyword is checked ("would a customer of this business search this?") before any paid
+   * per-keyword lookup; without one, every keyword is kept as before.
+   */
+  business: z
+    .object({
+      niche: z.string().trim().max(120).optional(),
+      business_type: z.string().trim().max(120).optional(),
+      services: z.string().trim().max(600).optional(),
+      description: z.string().trim().max(1000).optional(),
+    })
+    .optional(),
 });
 
 export const locationsQuerySchema = z.object({
@@ -78,6 +91,8 @@ export interface DiscoverCall {
   mode: FinderMode;
   limit?: number;
   serp_check: 'off' | 'top';
+  /** Change 1: the business for the relevance check. */
+  business?: { niche?: string; business_type?: string; services?: string; description?: string };
 }
 
 const NOT_CONFIGURED = {
@@ -149,6 +164,7 @@ export function createKeywordFinderRouter(deps: KeywordFinderDeps): Router {
         mode: body.mode,
         limit: body.limit,
         serp_check: body.serp_check,
+        business: body.business,
       });
       res.json({ success: true, ...result });
     } catch (err) {

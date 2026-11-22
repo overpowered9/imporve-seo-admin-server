@@ -59,9 +59,11 @@ describe('opportunityScore', () => {
 
   test('stays within 0-100 at the extremes', () => {
     const max = opportunityScore({ search_volume: 10_000_000, keyword_difficulty: 0, intent: 'transactional' })!;
-    const min = opportunityScore({ search_volume: 0, keyword_difficulty: 100, intent: 'navigational' })!;
+    const min = opportunityScore({ search_volume: 1, keyword_difficulty: 100, intent: 'navigational' })!;
     assert.ok(max <= 100 && max >= 0);
     assert.equal(min, 0);
+    // D5: a reported volume of 0 is unknown, so there is no score (never a 0 from missing demand).
+    assert.equal(opportunityScore({ search_volume: 0, keyword_difficulty: 100, intent: 'navigational' }), null);
   });
 
   test('clamps an out-of-range difficulty instead of producing a negative score', () => {
@@ -71,10 +73,15 @@ describe('opportunityScore', () => {
 });
 
 describe('trafficLight', () => {
-  test('no data is unknown, never red', () => {
-    // The whole reason this tier exists: 14 of 30 rows on the real pull had nothing at all.
-    assert.equal(trafficLight({ search_volume: null, keyword_difficulty: null, intent: null, ...base }), 'unknown');
+  test('no data is long-tail (Possible), never red (D5)', () => {
+    // D5 (23 Nov 2026): a keyword with no volume figure is long-tail: kept, never red for volume.
+    assert.equal(trafficLight({ search_volume: null, keyword_difficulty: null, intent: null, ...base }), 'yellow');
     assert.equal(TRAFFIC_LIGHT_LABELS.unknown, 'No data');
+    // Still red when it is genuinely hard, or when Google shows product listings.
+    assert.equal(trafficLight({ search_volume: null, keyword_difficulty: 70, intent: null, ...base }), 'red');
+    assert.equal(trafficLight({ search_volume: null, keyword_difficulty: 5, intent: null, ...base, serp: { article_viable: false, ugc_results: 0 } }), 'red');
+    // Easy win when forum and social threads hold the first page.
+    assert.equal(trafficLight({ search_volume: null, keyword_difficulty: 20, intent: null, ...base, serp: { article_viable: true, ugc_results: 3 } }), 'green');
   });
 
   test('easy, popular and useful is green', () => {
@@ -91,8 +98,8 @@ describe('trafficLight', () => {
     );
   });
 
-  test('zero demand is red even when it is trivially easy', () => {
-    assert.equal(trafficLight({ search_volume: 0, keyword_difficulty: 1, intent: 'commercial', ...base }), 'red');
+  test('a reported 0 is long-tail, not red (D5: city-level Google Ads reports 0 below its threshold)', () => {
+    assert.equal(trafficLight({ search_volume: 0, keyword_difficulty: 1, intent: 'commercial', ...base }), 'yellow');
   });
 
   test('navigational is red: someone hunting a brand that is not yours', () => {
