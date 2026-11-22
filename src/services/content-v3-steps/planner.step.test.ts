@@ -94,7 +94,7 @@ describe('V1 (flag off)', () => {
     assert.equal(withPosts.output.demand_notes, null);
     assert.equal(withPosts.output.overlap, null);
     assert.deepEqual(withPosts.recent_posts, { received: 3, sent: [] });
-    assert.equal(withPosts.prompt.templateType, 'content_v3_planner');
+    assert.equal(withPosts.prompt.templateType, 'content_v3_intelligence'); // Q-J, 23 Nov
   });
 });
 
@@ -217,12 +217,13 @@ describe("the doc's code checks", () => {
 });
 
 describe('user message', () => {
-  test('size table and minimum default, research rendered, closing instruction last', () => {
+  test('size table, minimum only for a numbered title (left out otherwise), research rendered, closing instruction last', () => {
     const u = buildPlannerUserMessage(INPUT, null, []);
     assert.ok(u.startsWith('<title>Water heater repair cost in Española: what drives the price</title>\n<seed_keyword>water heater repair cost</seed_keyword>'));
     assert.ok(u.includes('<research>\n  <facts>\n    <fact id="S1" scope="national">Average repair is $150–$700</fact>\n  </facts>\n</research>'));
     assert.ok(u.includes('<size_options>small: 600 to 1200 words | medium: 1200 to 2400 words | large: 2400 to 3600 words</size_options>'));
-    assert.ok(u.includes('<minimum_size>small</minimum_size>'));
+    // Data contract: <minimum_size> is "left out when the title has no number" (P0-5, 23 Nov).
+    assert.ok(!u.includes('<minimum_size>'));
     assert.ok(u.endsWith('\n\nPlan the article.'));
     const custom = buildPlannerUserMessage({ ...INPUT, size_options: { medium: '1000 to 2000 words' }, minimum_size: 'medium' }, null, []);
     assert.ok(custom.includes('medium: 1000 to 2000 words'));

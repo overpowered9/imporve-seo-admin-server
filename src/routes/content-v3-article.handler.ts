@@ -33,6 +33,7 @@ import type { PlannerStepOutput } from '../services/content-v3-steps/planner.ste
 import type { ResearchResult } from '../services/research/research.service.js';
 import type { BlueprintPins } from '../services/blueprint/blueprint.js';
 import { createCostLedger } from '../services/model-call.js';
+import type { MetaResult } from '../services/writer/meta.js';
 import { runContext } from '../services/run-context.js';
 
 const SIZES = ['small', 'medium', 'large'] as const;
@@ -53,15 +54,27 @@ export const articleRequestSchema = z.object({
   language: txt(40),
   business_name: txt(120),
   stand_out: txt(600),
+  /** FD11: step 2's per-post description (collapsed, editable); the Planner had the saved one at Approve. */
+  business_description: txt(1000),
   business_pricing: txt(600),
   cta_text: txt(300),
   cta_url: z.string().trim().max(500).regex(/^(https?:\/\/|mailto:|tel:)/i, 'cta_url must be a web, mailto or tel link').optional().or(z.literal('')),
   cta_phone: txt(40),
   owner_answers: z.array(z.object({ question: z.string().trim().max(400), answer: z.string().trim().max(600) })).max(2).optional(),
   anything_else: txt(1000),
+  /** RO7: the single wizard asks for meta on Approve Content (POST /meta) instead. Bulk leaves this out. */
+  meta_on_approve: z.boolean().optional(),
 });
 
 export type ArticleRequest = z.infer<typeof articleRequestSchema>;
+
+/** RO7: the finished article the user is approving (step 4), for the meta prompt. */
+export const metaRequestSchema = z.object({
+  session_key: sessionKeySchema,
+  content: z.string({ required_error: 'content is required' }).trim().min(1, 'The article is empty.').max(400_000, 'The article is too long.'),
+});
+/** Meta rewrites allowed per delivered article (a free step: bounded so it cannot be used as a free model). */
+export const META_CALLS_PER_ARTICLE = 5;
 
 export interface BillingDeps {
   isRegeneration: (userId: number, targetKey: string) => Promise<boolean>;
@@ -104,6 +117,8 @@ export interface ContentV3ArticleDeps {
   ready?: () => Promise<boolean>;
   /** B-5: today's counters; a delivered article raises the free steps' daily allowance. */
   quota?: () => Promise<QuotaStore>;
+  /** RO7: meta title and description on Approve Content, on the finished article (interim U4 wording). */
+  generateMeta?: (seedKeyword: string, html: string, opts: { runId: string }) => Promise<MetaResult>;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
   now?: () => number;
@@ -184,6 +199,40 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
 
   const pass: RequestHandler = (_req, _res, next) => next();
   router.use(runContext);
+  // RO7 (23 Nov 2026): "Approve Content" → the Meta prompt runs on the finished article; code then
+  // holds the title to 50–60 and the description to 150–160 characters (meta-length.ts). Only for a
+  // session whose article was delivered, a few times per article.
+  router.post('/meta', deps.auth, deps.rateLimit ?? pass, async (req: AuthenticatedRequest, res: Response) => {
+    if (!contentV3Enabled(env)) return res.status(409).json(v3ErrorBody(v3Error('v3_disabled')));
+    if (!deps.generateMeta) return res.status(503).json(v3ErrorBody(v3Error('not_configured')));
+    const parsed = metaRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json(v3ErrorBody(v3Error('invalid_request', parsed.error.issues[0]?.message ?? 'The request was not valid.')));
+    }
+    const b = parsed.data;
+    const userId = Number(req.user?.id);
+    const websiteId = req.website?.id ? Number(req.website.id) : 0;
+    try {
+      const store = await deps.store();
+      const session = (await store.getSession(userId, websiteId, b.session_key)) ?? {};
+      const last = session.last_article as Record<string, unknown> | undefined;
+      const a = session.approved as { seed_keyword?: string } | undefined;
+      if (!last || !a?.seed_keyword) return res.status(409).json(v3ErrorBody(v3Error('session_expired', 'Generate the article first, then approve it.')));
+      const calls = Number(last.meta_calls ?? 0);
+      if (calls >= META_CALLS_PER_ARTICLE) {
+        return res.status(429).json(v3ErrorBody(v3Error('rate_limited', 'The meta title and description were already written several times for this article. Edit them on this step.')));
+      }
+      const m = await deps.generateMeta(a.seed_keyword, b.content, { runId: b.session_key });
+      await store.mergeSession(userId, websiteId, b.session_key, { last_article: { ...last, meta_calls: calls + 1 } });
+      log(`[content-v3] meta run=${b.session_key} on=approve call=${calls + 1} title_len=${m.meta_title.length} description_len=${m.meta_description.length} cost_usd=${m.cost_usd ?? 'null'}`);
+      return res.json({ success: true, data: { meta_title: m.meta_title, meta_description: m.meta_description }, metadata: { cost_usd: m.cost_usd } });
+    } catch (err) {
+      log(`[content-v3] meta error run=${b.session_key}: ${err instanceof Error ? err.message : String(err)}`);
+      const e = toV3UserError(err);
+      return res.status(e.status).json(v3ErrorBody(e));
+    }
+  });
+
   router.post('/article', deps.auth, deps.rateLimit ?? pass, async (req: AuthenticatedRequest, res: Response) => {
     if (!contentV3Enabled(env)) return res.status(409).json(v3ErrorBody(v3Error('v3_disabled')));
     if (deps.ready && !(await deps.ready().catch(() => false))) return res.status(409).json(v3ErrorBody(v3Error('v3_disabled')));
@@ -301,7 +350,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             reach: a.reach === 'nationwide' ? 'nationwide' : 'local',
             target_town: a.target_town || undefined,
             featured_service: a.featured_service || undefined,
-            business_description: a.business_description || undefined,
+            business_description: b.business_description || a.business_description || undefined,
             ideal_client: a.ideal_client || undefined,
             business_name: b.business_name,
             stand_out: b.stand_out,
@@ -321,6 +370,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             post_answers: b.owner_answers?.filter((x) => x.answer),
             anything_else: b.anything_else,
             history,
+            meta_on_approve: b.meta_on_approve,
           },
           { runId: b.session_key, deadlineAt },
         );
@@ -378,7 +428,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         }
         log(`[content-v3] latency run=${b.session_key} route=article ms=${now() - startedAt} writer_ms=${r.timings.writer_ms} meta_ms=${r.timings.meta_ms} writer_attempts=${r.writer_attempts}`);
         await store.mergeSession(userId, websiteId ?? 0, b.session_key, {
-          last_article: { generation_id: generationId, fingerprint: r.fingerprint, proof_level: r.proof_level, needs_review: r.needs_review },
+          last_article: { generation_id: generationId, fingerprint: r.fingerprint, proof_level: r.proof_level, needs_review: r.needs_review, meta_on_approve: !!b.meta_on_approve, meta_calls: 0 },
         });
 
         const body = {

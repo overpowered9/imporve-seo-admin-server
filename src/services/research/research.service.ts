@@ -201,7 +201,9 @@ export function competitorDenylist(localDomains: string[], skip: string[]): stri
   const seen = new Set<string>();
   for (const raw of localDomains) {
     const d = registrable(raw);
-    if (!d || seen.has(d) || isSkippedDomain(d, skip)) continue;
+    // A platform name without a dot ("reddit", from a social result's website_name) is not a domain;
+    // forums are not competitors either (the prompt uses them for questions).
+    if (!d || !d.includes('.') || seen.has(d) || isSkippedDomain(d, skip)) continue;
     seen.add(d);
     out.push(`-${d}`);
     if (out.length >= DOMAIN_FILTER_MAX) break;

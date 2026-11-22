@@ -127,7 +127,7 @@ export function buildPlannerUserMessage(
     searchDataBlock(input.search_data),
     researchBlock(input.research),
     tag('size_options', POST_SIZES.map((s) => `${s}: ${sizes[s]}`).join(' | ')),
-    tag('minimum_size', input.minimum_size ?? 'small'),
+    tag('minimum_size', input.minimum_size), // left out when the title has no number (data contract)
     keywordDataBlock,
     recentPostsBlock(recentPosts),
   ]);

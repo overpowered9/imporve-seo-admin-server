@@ -100,10 +100,10 @@ describe('Writer prompt texts = the doc (WR1)', () => {
     assertSameText(RULES_FORMATTING_V1, docBlock(b, 'Writer part 5: Shared rules blocks', '`<rules_formatting>`'), 'RULES_FORMATTING_V1');
   });
 
-  test('system = core, then the blocks in the core\'s order, each in its tag (C1)', () => {
+  test('system = core, then the shared blocks, then the two SEO blocks, each in its tag (Q-A)', () => {
     const s = buildWriterSystem();
     assert.ok(s.startsWith(WRITER_CORE_V2));
-    const order = ['rules_no_invention', 'rules_reader_first', 'rules_human_style', 'rules_seo', 'rules_local_seo', 'rules_formatting'];
+    const order = ['rules_no_invention', 'rules_reader_first', 'rules_human_style', 'rules_formatting', 'rules_seo', 'rules_local_seo'];
     let at = 0;
     for (const name of order) {
       const i = s.indexOf(`<${name}>\n`, at);
@@ -438,8 +438,25 @@ function writerText(input: ArticleV3Input, mutate: (html: string) => string = (h
 }
 
 describe('generateArticleV3', () => {
+  test('RO7: meta_on_approve skips the meta model call (meta comes on Approve Content); without it meta is written as before', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    let metaCalls = 0;
+    const s = scripted([writerText(input)]);
+    const counting: ProviderCall = async (o) => { if (o.system.startsWith('You write SEO metadata')) metaCalls++; return s.call(o); };
+    const r = await generateArticleV3(input, DEPS(counting));
+    assert.equal(metaCalls, 0);
+    assert.equal(r.meta_title, '');
+    assert.equal(r.meta_description, '');
+    const s2 = scripted([writerText(INPUT())]);
+    let metaCalls2 = 0;
+    const counting2: ProviderCall = async (o) => { if (o.system.startsWith('You write SEO metadata')) metaCalls2++; return s2.call(o); };
+    const r2 = await generateArticleV3(INPUT(), DEPS(counting2));
+    assert.ok(metaCalls2 >= 1);
+    assert.ok(r2.meta_title.length >= 50 && r2.meta_title.length <= 60);
+  });
+
   test('K4: keyword data never reaches the live Writer (Planner demand notes, overlap, smuggled fields)', async () => {
-    const plan = { ...PLAN, demand_notes: 'seed volume 2400; related "tankless water heater cost" 1900', overlap: 'Covers post 12 "Tankless heater prices"' };
+    const plan = { ...PLAN, demand_notes: 'seed volume 2400; related "tankless water heater cost" 1900', overlap: 'Covers post 12 "Tankless heater prices"' } as unknown as typeof PLAN; // deliberately wrong-typed: smuggled fields
     const smuggled = { keyword_data: '<keyword_data scope="national">seed | volume 2400</keyword_data>', search_volume: 2400, use_keyword_data: true, recent_posts: [{ post_id: 12, title: 'Tankless heater prices' }] };
     const input = INPUT({ plan, ...(smuggled as Partial<ArticleV3Input>) });
     const s = scripted([writerText(input)]);

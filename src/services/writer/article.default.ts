@@ -5,6 +5,7 @@
  */
 import { PromptManagementService, PRE_V3_LABEL } from '../prompt-management.service.js';
 import { DOC_VERSION_LABEL } from '../prompt-seed.v3.js';
+import { ARTIFACT_BACKUP_LABEL, ARTIFACT_LABEL } from '../content-v3/prompt-artifact.js';
 import { config } from '../../config/config.js';
 import { contentV3Config } from '../../config/content-v3.config.js';
 import { anthropicProviderCall } from '../model-call.js';
@@ -12,6 +13,7 @@ import { BLUEPRINT_DIRECTIVES_DEF, BLUEPRINT_PIECES_V1, parseBlueprintPieces } f
 import { liveNicheSettings } from '../niche-profile/niche-profile.default.js';
 import { WRITER_PROMPT_DEFS, type WriterPart } from './prompt.js';
 import { generateArticleV3, type ArticleV3Deps, type ArticleV3Input, type ArticleV3Result } from './article.js';
+import { generateMetaV3, type MetaResult } from './meta.js';
 
 /**
  * Templates the Writer shares with the legacy v3 chain. Their stored value is the OLD text until the
@@ -21,7 +23,9 @@ import { generateArticleV3, type ArticleV3Deps, type ArticleV3Input, type Articl
  * failed until this guard.
  */
 export const LEGACY_SHARED_PARTS: ReadonlySet<WriterPart> = new Set(['core', 'rules_seo', 'rules_reader_first']);
-const REPLACED_LABELS = [DOC_VERSION_LABEL, PRE_V3_LABEL];
+// Migration 026 (23 Nov 2026) applies the canonical artifact text with ARTIFACT_LABEL; after it the
+// stored value is the artifact's, so it is used (and later panel edits take effect).
+const REPLACED_LABELS = [DOC_VERSION_LABEL, PRE_V3_LABEL, ARTIFACT_LABEL, ARTIFACT_BACKUP_LABEL];
 
 export interface WriterPartsSvc {
   getPromptWithVersion: PromptManagementService['getPromptWithVersion'];
@@ -92,4 +96,10 @@ export async function liveGenerateArticle(input: ArticleV3Input, opts: { runId: 
     deadlineAt: opts.deadlineAt,
     runId: opts.runId,
   });
+}
+
+/** RO7: meta on Approve Content, on the finished article; same model, timeout and wording as before (U4). */
+export async function liveGenerateMeta(seedKeyword: string, html: string, opts: { runId: string }): Promise<MetaResult> {
+  const cfg = contentV3Config();
+  return generateMetaV3(seedKeyword, html, { call: anthropicProviderCall, model: config.anthropicModel, timeoutMs: cfg.timeoutsMs.meta, runId: opts.runId });
 }

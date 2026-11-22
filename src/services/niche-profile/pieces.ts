@@ -1,28 +1,16 @@
 /**
- * Niche profile (#7) text pieces, verbatim from docs/content-v3-prompt-drafts.md "Writer part 3:
- * Niche profile" (generated from the doc; doc-equality.test.ts compares). Editable in the prompt
+ * Niche profile (#7) text pieces: canonical keyed pieces proof.standard and proof.regulated (item
+ * N.proof), read from canonical-prompts.generated.ts (23 Nov 2026). The type adjustment lines below are
+ * settings-table text from the notes, not canonical blocks. Editable in the prompt
  * registry as content_v3_niche_standard_piece / content_v3_niche_regulated_piece; the in-code text
  * is the fallback. The Standard piece keeps its "[watchlist]" placeholder, which code fills in.
  */
 
-export const NICHE_STANDARD_PIECE_V1 = `STANDARD
-Claims follow the shared rules. Watch these words in this niche: [watchlist].
-A sentence that uses one of them needs a source token or a business detail
-behind it, and promises nothing.`;
+import { CANONICAL_PIECES } from '../content-v3/canonical-prompts.generated.js';
 
-export const NICHE_REGULATED_PIECE_V1 = `REGULATED (health, legal, financial, insurance)
-- Every figure, dosage, legal time limit, fee or rate needs a research source
-  token. Without one, leave it out.
-- Promise no outcome: no results, success rates, approval odds, cures, wins
-  or savings.
-- No past results or case examples, even if the business details include them.
-- Do not compare this business with other providers.
-- Do not diagnose or give advice that needs a licence. Explain what the
-  situation usually involves, and say when the reader should talk to a
-  professional about their own case.
-- Name the reader's worry once, plainly, then move to explanation and next
-  steps. Never use fear to push a decision.
-- Do not write a disclaimer; code adds one.`;
+export const NICHE_STANDARD_PIECE_V1: string = CANONICAL_PIECES['proof.standard'].text;
+
+export const NICHE_REGULATED_PIECE_V1: string = CANONICAL_PIECES['proof.regulated'].text;
 
 /** Part 3: type adjustments, the table's "Line added" cells word for word. */
 export const TYPE_ADJUSTMENT_LINES = Object.freeze({

@@ -39,7 +39,7 @@ import type { PlannerStepInput, PlannerStepOutput, PlannerStepResult } from '../
 import type { ResearchRequest } from '../services/research/research.service.js';
 import { toResearchInput } from '../services/research/research.service.js';
 import type { SessionResearch } from '../services/research/research.default.js';
-import { checkApprovedTitle, fallbackPlan, minimumSizeFor } from '../services/content-v3/planner-fallback.js';
+import { checkApprovedTitle, fallbackPlan, largestNumberedFit, minimumSizeFor, titleWithoutNumbers } from '../services/content-v3/planner-fallback.js';
 import { numberedFromTitle } from '../services/blueprint/blueprint.js';
 import { regulatedSuggestion, DEFAULT_REGULATED_TOPICS, type RegulatedTopicsList } from '../services/content-v3/regulated-topics.js';
 import { DEFAULT_SIZE_OPTIONS } from '../services/content-v3-steps/types.js';
@@ -296,6 +296,49 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
       const session = (await store.getSession(userId, websiteId, b.session_key)) ?? {};
       let cost = session.cost;
 
+      // RO3 title check, before any paid call. <minimum_size>: from the title's own item count (B6,
+      // the same rule as the blueprint): the Title step's form/items when this is the generated
+      // title, else a number before a known item kind in a typed title ("7 signs …"; "24 hour
+      // plumber" is not a list). An error only when even Large cannot hold the items.
+      const ts = session.title_step as { title?: string; form?: string; items?: number | null } | undefined;
+      const fromStep = ts?.title === check.title;
+      const nb = numberedFromTitle(check.title, fromStep ? ts?.form ?? null : null, fromStep ? ts?.items ?? null : null);
+      const maxItems = largestNumberedFit();
+      if (nb && nb.requested > maxItems) {
+        return res.status(400).json(v3ErrorBody(v3Error('invalid_request',
+          `This title promises ${nb.requested} items, more than the largest post size can hold. Change the number in the title to ${maxItems} or fewer.`)));
+      }
+      const minimum_size = minimumSizeFor(nb ? 'numbered' : undefined, nb?.items ?? null);
+
+      // RO4 / DC6: only the number in the approved title changed. Research and the Planner do not
+      // rerun; the title check gives the new minimum size and the suggested size rises to it.
+      const prev = session.approved as { title?: string; seed_keyword?: string; target_town?: string | null; language?: string | null; reach?: string | null; not_about_location?: boolean } | undefined;
+      const prevPlan = session.plan as PlannerStepOutput | undefined;
+      const sameInputs = !!prev && normKey(prev.seed_keyword ?? '') === normKey(b.seed_keyword) && (prev.target_town ?? null) === (town ?? null)
+        && (prev.language ?? null) === (b.language ?? null) && (prev.reach ?? null) === (b.reach ?? null) && !!prev.not_about_location === !!b.not_about_location;
+      if (prev?.title && prevPlan && sameInputs && prev.title !== check.title && titleWithoutNumbers(prev.title) === titleWithoutNumbers(check.title)) {
+        const order = ['small', 'medium', 'large'] as const;
+        const post_size = order.indexOf(prevPlan.post_size) < order.indexOf(minimum_size) ? minimum_size : prevPlan.post_size;
+        const plan = { ...prevPlan, post_size };
+        const prevMeta = (session.plan_meta ?? {}) as Record<string, unknown>;
+        await store.mergeSession(userId, websiteId, b.session_key, { approved: { ...prev, title: check.title }, plan, plan_meta: { ...prevMeta, minimum_size, number_only: true } });
+        log(`[content-v3] approve run=${b.session_key} number-only title change: research and planner kept, min=${minimum_size} size=${post_size}`);
+        const reg = (session.regulated ?? { suggested: false, by: null, phrase: null, reason: '' }) as { suggested: boolean; by: string | null; phrase: string | null; reason: string };
+        return res.json({
+          success: true,
+          data: {
+            title: check.title,
+            title_notes: check.notes,
+            number_only: true,
+            plan: { article_type: plan.article_type, post_size, size_reason: plan.size_reason, minimum_size, owner_questions: plan.owner_questions },
+            regulated: { suggested: reg.suggested, by: reg.by, phrase: reg.phrase, reason: reg.reason },
+            research: { status: 'kept', facts: 0, local_conditions: 0 },
+            fallback: !!prevMeta.fallback,
+            town_check: null,
+          },
+        });
+      }
+
       // W2: a typed title had no lookup yet; a generated one finds it in the session.
       const sd = await deps.searchData(store, ids, {
         seed_keyword: b.seed_keyword,
@@ -322,13 +365,6 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
       cost = addCost(cost, 'research', research.cached ? 0 : research.cost_usd);
       const researchInput = research.research ? toResearchInput(research.research) : undefined;
 
-      // <minimum_size>: from the title's own item count (B6, the same rule as the blueprint): the
-      // Title step's form/items when this is the generated title, else a number before a known
-      // item kind in a typed title ("7 signs …"; "24 hour plumber" is not a list).
-      const ts = session.title_step as { title?: string; form?: string; items?: number | null } | undefined;
-      const fromStep = ts?.title === check.title;
-      const nb = numberedFromTitle(check.title, fromStep ? ts?.form ?? null : null, fromStep ? ts?.items ?? null : null);
-      const minimum_size = minimumSizeFor(nb ? 'numbered' : undefined, nb?.items ?? null);
 
       const plannerNiche = deps.nicheSettings ? resolveNiche(b.niche, await deps.nicheSettings().catch(() => DEFAULT_NICHE_SETTINGS)) : resolveNiche(b.niche);
       const plannerInput: PlannerStepInput = {
@@ -345,7 +381,8 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         search_data: sd.block ?? undefined,
         research: researchInput,
         size_options: DEFAULT_SIZE_OPTIONS,
-        minimum_size,
+        // P3.data / data contract: <minimum_size> is "left out when the title has no number".
+        minimum_size: nb ? minimum_size : undefined,
         use_keyword_data: b.use_keyword_data,
         recent_posts: b.recent_posts,
       };

@@ -1,0 +1,159 @@
+/**
+ * Golden payloads, one per prompt step (Task 1, Phase 3): what each step sends must follow the
+ * canonical data template (P1.data, P2.input, P3.data, P4.user) — tag names and order, nesting,
+ * empty tags left out, the one task line last — and its system prompt must hash to the canonical
+ * text. The expected tag order is read from the canonical templates themselves, so these tests
+ * cannot drift from the artifact.
+ */
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { CANONICAL_BLOCKS } from './canonical-prompts.generated.js';
+import { buildTitleUserMessage } from '../content-v3-steps/title.step.js';
+import { buildPlannerUserMessage } from '../content-v3-steps/planner.step.js';
+import { buildResearchInput, RESEARCH_PROMPT_DEF } from '../research/prompt.js';
+import { buildWriterUserMessage, type WriterUserInput } from '../writer/user-message.js';
+import { buildWriterSystem, WRITER_BLOCK_ORDER } from '../writer/prompt.js';
+import { V3_STEP_PROMPT_DEFS } from '../content-v3-steps/prompts.js';
+import { DEFAULT_SIZE_OPTIONS } from '../content-v3-steps/types.js';
+
+const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+/** Top-level tags in order (lines that start with "<name" at column 0). */
+const topTags = (t: string) => t.split('\n').map((l) => /^<([a-z_]+)[ >]/.exec(l)?.[1]).filter((x): x is string => !!x);
+/** Tags at the first nesting level inside a parent block (two-space indent). */
+const childTags = (t: string, parent: string) => {
+  const m = new RegExp(`^<${parent}[^>]*>\\n([\\s\\S]*?)\\n</${parent}>`, 'm').exec(t);
+  return m ? m[1].split('\n').map((l) => /^ {2}<([a-z_]+)[ >]/.exec(l)?.[1]).filter((x): x is string => !!x) : [];
+};
+const lastLine = (t: string) => t.trimEnd().split('\n').pop();
+/** The template's order restricted to the tags actually sent (left-out tags are allowed). */
+function assertOrder(sent: string[], template: string[], what: string) {
+  for (const t of sent) assert.ok(template.includes(t), `${what}: <${t}> is not in the canonical template`);
+  const idx = sent.map((t) => template.indexOf(t));
+  assert.deepEqual(idx, [...idx].sort((a, b) => a - b), `${what}: tags out of the template's order: ${sent.join(', ')}`);
+}
+const noBlankTags = (t: string, what: string) => assert.doesNotMatch(t, /<([a-z_]+)(?: [^>]*)?>\s*<\/\1>/, `${what}: a blank tag was sent`);
+
+const SEARCH_DATA = {
+  location: 'Palo Alto, CA',
+  national_fallback: false,
+  ranking_titles: [{ text: 'Water heater repair cost guide', scope: 'local' as const }],
+  people_also_ask: [{ text: 'How much does a plumber charge to fix a water heater?', scope: 'local' as const }],
+  related_searches: [{ text: 'tankless water heater repair cost', scope: 'national' as const }],
+};
+
+describe('golden payload: Title (P1.system + P1.data)', () => {
+  const template = CANONICAL_BLOCKS['P1.data'].text;
+  test('system prompt hash = canonical P1.system', () => {
+    assert.equal(sha(V3_STEP_PROMPT_DEFS.title.fallback), CANONICAL_BLOCKS['P1.system'].sha256);
+  });
+  test('full input: every tag in template order, search_data children in order with scope attrs, task line last', () => {
+    const u = buildTitleUserMessage({
+      seed_keyword: 'water heater repair cost', language: 'English (US)', niche: 'Plumbing', reach: 'local', proof_level: 'standard',
+      ideal_client: 'Homeowners in older houses', target_town: 'Palo Alto', featured_service: 'Water heater repair', search_data: SEARCH_DATA,
+      max_list_items: 15, previous_titles: ['Water heater repair cost in Palo Alto'],
+    }, null);
+    assert.deepEqual(topTags(u), topTags(template));
+    assert.deepEqual(childTags(u, 'search_data'), childTags(template, 'search_data'));
+    assert.match(u, /<search_data location="Palo Alto, CA" national_fallback="no">/);
+    assert.match(u, /<people_also_ask count="1">/);
+    assert.match(u, /<item scope="national">tankless water heater repair cost<\/item>/);
+    assert.equal(lastLine(u), lastLine(template));
+    noBlankTags(u, 'title');
+  });
+  test('minimal input: missing tags are left out, never sent blank; the "Do not feed the title" fields never appear', () => {
+    const u = buildTitleUserMessage({ seed_keyword: 'water heater repair cost', language: 'English (US)', ideal_client: '  ', target_town: '' }, null);
+    assertOrder(topTags(u), topTags(template), 'title');
+    assert.deepEqual(topTags(u), ['seed_keyword', 'language']);
+    noBlankTags(u, 'title');
+    assert.doesNotMatch(u, /post_size|business_description|stand_out|business_name|<cta|phone/);
+    assert.equal(lastLine(u), 'Write the title.');
+  });
+});
+
+describe('golden payload: Research (P2.instructions + P2.input)', () => {
+  const template = CANONICAL_BLOCKS['P2.input'].text;
+  test('instructions hash = canonical P2.instructions', () => {
+    assert.equal(sha(RESEARCH_PROMPT_DEF.fallback), CANONICAL_BLOCKS['P2.instructions'].sha256);
+  });
+  test('full and minimal input follow the template; PAA items carry their scope; task line last', () => {
+    const full = buildResearchInput({
+      title: 'Water heater repair cost in Palo Alto', seed_keyword: 'water heater repair cost', language: 'English (US)', niche: 'Plumbing',
+      featured_service: 'Water heater repair', reach: 'local', target_town: 'Palo Alto', people_also_ask: SEARCH_DATA.people_also_ask,
+    });
+    assert.deepEqual(topTags(full), topTags(template));
+    assert.match(full, /<people_also_ask>\n {2}<item scope="local">/);
+    assert.equal(lastLine(full), lastLine(template));
+    const min = buildResearchInput({ title: 'T', seed_keyword: 'k', reach: 'nationwide' });
+    assert.deepEqual(topTags(min), ['title', 'seed_keyword', 'reach']);
+    noBlankTags(min, 'research');
+  });
+});
+
+describe('golden payload: Planner (P3.system + P3.data)', () => {
+  const template = CANONICAL_BLOCKS['P3.data'].text;
+  test('system prompt hash = canonical P3.system', () => {
+    assert.equal(sha(V3_STEP_PROMPT_DEFS.planner.fallback), CANONICAL_BLOCKS['P3.system'].sha256);
+  });
+  test('numbered title: every tag in template order, including <minimum_size>; task line last', () => {
+    const u = buildPlannerUserMessage({
+      title: '7 signs your water heater is failing', seed_keyword: 'water heater failing', language: 'English (US)', niche: 'Plumbing', reach: 'local',
+      proof_level: 'standard', ideal_client: 'Homeowners', target_town: 'Palo Alto', featured_service: 'Water heater repair', business_description: 'Family plumbers.',
+      search_data: SEARCH_DATA, research: { facts: [{ claim: 'Repairs cost $150 to $600.', scope: 'national', token: 'S1' }] } as any,
+      size_options: DEFAULT_SIZE_OPTIONS, minimum_size: 'medium',
+    }, null, []);
+    assert.deepEqual(topTags(u), topTags(template));
+    assert.match(u, /<size_options>small: 600 to 1200 words \| medium: 1200 to 2400 words \| large: 2400 to 3600 words<\/size_options>/);
+    assert.equal(lastLine(u), lastLine(template));
+    noBlankTags(u, 'planner');
+  });
+  test('no number in the title: <minimum_size> is left out (data contract), the rest unchanged', () => {
+    const u = buildPlannerUserMessage({ title: 'Water heater repair cost', seed_keyword: 'water heater repair cost', size_options: DEFAULT_SIZE_OPTIONS }, null, []);
+    assertOrder(topTags(u), topTags(template), 'planner');
+    assert.ok(!topTags(u).includes('minimum_size'));
+    noBlankTags(u, 'planner');
+  });
+});
+
+describe('golden payload: Writer (P4.core + six rules blocks + P4.user)', () => {
+  const template = CANONICAL_BLOCKS['P4.user'].text;
+  test('system prompt = core + the six blocks in the fixed order, each tagged, one blank line between; hash pinned', () => {
+    const s = buildWriterSystem();
+    const parts = [CANONICAL_BLOCKS['P4.core'].text, ...WRITER_BLOCK_ORDER.map(([name]) => {
+      const id = ({ rules_no_invention: 'R.no_invention', rules_reader_first: 'R.reader_first', rules_human_style: 'R.human_style', rules_formatting: 'R.formatting', rules_seo: 'R.seo', rules_local_seo: 'R.local_seo' } as const)[name];
+      return `<${name}>\n${CANONICAL_BLOCKS[id].text}\n</${name}>`;
+    })];
+    assert.equal(s, parts.join('\n\n'));
+    assert.deepEqual(WRITER_BLOCK_ORDER.map(([n]) => n), ['rules_no_invention', 'rules_reader_first', 'rules_human_style', 'rules_formatting', 'rules_seo', 'rules_local_seo']);
+    // Identical for every article (the prompt cache depends on it). Pinned: any change to a block, the
+    // order (Q-A) or the separator changes this hash, on purpose.
+    assert.equal(sha(s), '65aec39b76859e695b683c3dca19d92a0dc1b96257786e789eefe24747a85735');
+  });
+  test('full input: tags in template order, <searcher_profile> with six children, research facts S1… and <local_conditions>; no <article_type>', () => {
+    const input: WriterUserInput = {
+      nicheProfile: '<niche_profile>\nNICHE: Plumbing.\n</niche_profile>', blueprint: '<blueprint>\nARTICLE TYPE: Cost guide.\n</blueprint>', recentHeadings: '<recent_headings>\n  <heading>A</heading>\n</recent_headings>',
+      title: 'Water heater repair cost in Palo Alto', seed_keyword: 'water heater repair cost', language: 'English (US)', post_size: 'medium',
+      business_name: 'Bay Flow Plumbing', niche: 'Plumbing', reach: 'local', target_town: 'Palo Alto', featured_service: 'Water heater repair',
+      business_description: 'Family plumbers.', stand_out: 'Written quotes.', ideal_client: 'Homeowners', tone: 'Friendly', point_of_view: 'we',
+      cta: { text: 'Book a check', url: 'https://example.com', phone: '650-555-0100' }, post_answers: [{ question: 'Typical cost?', answer: '$250 to $450.' }],
+      anything_else: 'Mention tankless units.',
+      searcher_profile: { situation: 's', main_concern: 'm', desired_outcome: 'd', readiness: 'comparing', their_words: ['leaking'], reassurance: 'r' },
+      research: { facts: [{ token: 'S1', claim: 'Repairs cost $150 to $600.', scope: 'national', conflict: false, source: {} as any }], follow_up_questions: [], local_conditions: [{ token: 'S2', claim: 'Seismic straps required.', source: {} as any }], notes: '', sources: {}, dropped: { facts: 0, questions: 0, conditions: 0 } },
+    };
+    const u = buildWriterUserMessage(input);
+    assert.deepEqual(topTags(u), topTags(template));
+    assert.deepEqual(childTags(u, 'searcher_profile'), childTags(template, 'searcher_profile'));
+    assert.match(u, /<research>\n {2}<facts>\n {4}<fact id="S1" scope="national">/);
+    assert.match(u, /<local_conditions>\n {4}<condition id="S2">/);
+    assert.match(u, /<cta url="https:\/\/example\.com" phone="650-555-0100">Book a check<\/cta>/);
+    assert.doesNotMatch(u, /<article_type>/);
+    assert.equal(lastLine(u), lastLine(template));
+    noBlankTags(u, 'writer');
+  });
+  test('minimal input: missing tags left out (no recent headings on a first post, no research, no CTA)', () => {
+    const u = buildWriterUserMessage({ nicheProfile: '<niche_profile>\nN\n</niche_profile>', blueprint: '<blueprint>\nB\n</blueprint>', recentHeadings: '', title: 'T', seed_keyword: 'k', post_size: 'small' });
+    assertOrder(topTags(u), topTags(template), 'writer');
+    assert.deepEqual(topTags(u), ['niche_profile', 'blueprint', 'title', 'seed_keyword', 'post_size']);
+    noBlankTags(u, 'writer');
+  });
+});

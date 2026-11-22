@@ -6,6 +6,7 @@ import { createMemoryContentV3Store } from '../services/content-v3/store.js';
 import { createMemoryRunsStore, retryPendingRefunds, type RunsStore } from '../services/content-v3/runs.js';
 import { createMemoryQuotaStore, type QuotaStore } from '../services/content-v3/quota.js';
 import type { RequestHandler } from 'express';
+import type { MetaResult } from '../services/writer/meta.js';
 import type { ArticleV3Input, ArticleV3Result } from '../services/writer/article.js';
 
 const KEY = 'iseo_tk_0123456789abcdef0123456789abcdef';
@@ -27,6 +28,8 @@ function result(over: Partial<ArticleV3Result> = {}): ArticleV3Result {
     linked_sources: [], writer_json: { facts_used: [], claims_to_check: [], items_delivered: null }, writer_attempts: 1,
     cost: { writer: 0.21, meta: 0.01 }, usage: { writer: [], meta: [] }, prompt_version: 'content_v3_writer@code#deadbeef', model: 'claude-opus-4-8',
     messages: { system: 'S', user: 'U', blueprint: 'B', niche_profile: 'N' }, timings: { writer_ms: 1, meta_ms: 1, total_ms: 2 },
+    prompt_versions: { writer: 'w', niche_profile: 'n', blueprint: 'b', meta: 'm' },
+    prompt_sources: [],
     ...over,
   };
 }
@@ -38,7 +41,7 @@ afterEach(async () => {
   await a?.close();
 });
 
-async function start(opts: { env?: NodeJS.ProcessEnv; session?: Record<string, unknown> | null; generate?: (i: ArticleV3Input) => Promise<ArticleV3Result>; regen?: boolean; reserveOk?: boolean; disclaimerKeys?: string[]; runs?: RunsStore; deadlineMs?: number; refundFails?: boolean; quota?: QuotaStore; rateLimit?: RequestHandler; ready?: () => Promise<boolean> } = {}) {
+async function start(opts: { env?: NodeJS.ProcessEnv; session?: Record<string, unknown> | null; generate?: (i: ArticleV3Input) => Promise<ArticleV3Result>; regen?: boolean; reserveOk?: boolean; disclaimerKeys?: string[]; runs?: RunsStore; deadlineMs?: number; refundFails?: boolean; quota?: QuotaStore; rateLimit?: RequestHandler; ready?: () => Promise<boolean>; generateMeta?: (seed: string, html: string, o: { runId: string }) => Promise<MetaResult> } = {}) {
   const store = createMemoryContentV3Store();
   if (opts.session !== null) await store.mergeSession(7, 3, KEY, opts.session ?? SESSION);
   const events: string[] = [];
@@ -79,6 +82,7 @@ async function start(opts: { env?: NodeJS.ProcessEnv; session?: Record<string, u
     quota: opts.quota ? async () => opts.quota! : undefined,
     rateLimit: opts.rateLimit,
     ready: opts.ready,
+    generateMeta: opts.generateMeta,
   });
   app = await startTestApp([['/api/v1/content-v3', router]]);
   return { app, store, events, rows, inputs, logs };
@@ -106,6 +110,50 @@ describe('POST /content-v3/article', () => {
     assert.equal(posts[0].fingerprint, 'abc123');
     assert.deepEqual(posts[0].headings, ['H1', 'H2']);
     assert.match(logs.join('\n'), /\[content-v3\] cost run=iseo_tk_\w+ search_data=0\.0043 title=0\.0150 planner=0\.0350 writer=0\.2100 meta=0\.0100 total=0\.2743/);
+  });
+
+  test('RO7: the single wizard asks for meta on Approve Content; POST /meta writes it on the finished article, a few times per article', async () => {
+    const metaCalls: Array<{ seed: string; html: string }> = [];
+    const { app, inputs, store } = await start({
+      generateMeta: async (seed, html) => { metaCalls.push({ seed, html }); return { meta_title: 'Water heater repair cost in Española: what to expect', meta_description: 'd'.repeat(155), cost_usd: 0.0011, usage: [] }; },
+    });
+    // Before any article: nothing to approve.
+    const early = await app.post('/api/v1/content-v3/meta', { session_key: KEY, content: '<p>x</p>' }, PLUGIN_HEADERS);
+    assert.equal(early.status, 409);
+    const r = await app.post('/api/v1/content-v3/article', { ...BODY, meta_on_approve: true }, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.equal(inputs[0].meta_on_approve, true, 'the article request skips meta');
+    const m = await app.post('/api/v1/content-v3/meta', { session_key: KEY, content: '<h2 data-iseo="body">Final</h2><p>The approved article.</p>' }, PLUGIN_HEADERS);
+    assert.equal(m.status, 200);
+    assert.deepEqual(m.body.data, { meta_title: 'Water heater repair cost in Española: what to expect', meta_description: 'd'.repeat(155) });
+    assert.equal(metaCalls[0].seed, 'water heater repair cost');
+    assert.match(metaCalls[0].html, /The approved article\./, 'written from the article being approved');
+    for (let i = 0; i < 4; i++) assert.equal((await app.post('/api/v1/content-v3/meta', { session_key: KEY, content: '<p>again</p>' }, PLUGIN_HEADERS)).status, 200);
+    const capped = await app.post('/api/v1/content-v3/meta', { session_key: KEY, content: '<p>again</p>' }, PLUGIN_HEADERS);
+    assert.equal(capped.status, 429);
+    assert.equal(metaCalls.length, 5);
+    assert.equal(((await store.getSession(7, 3, KEY))!.last_article as any).meta_calls, 5);
+    // A new article resets the count.
+    await app.post('/api/v1/content-v3/article', { ...BODY, request_id: 'regen_click_00000001', meta_on_approve: true }, PLUGIN_HEADERS);
+    assert.equal((await app.post('/api/v1/content-v3/meta', { session_key: KEY, content: '<p>new</p>' }, PLUGIN_HEADERS)).status, 200);
+  });
+
+  test('RO7: bulk (no meta_on_approve) keeps meta in the article request; /meta needs a body and the v3 switch', async () => {
+    const { app, inputs } = await start({ generateMeta: async () => ({ meta_title: 't', meta_description: 'd', cost_usd: 0, usage: [] }) });
+    await app.post('/api/v1/content-v3/article', BODY, PLUGIN_HEADERS);
+    assert.equal(inputs[0].meta_on_approve, undefined);
+    assert.equal((await app.post('/api/v1/content-v3/meta', { session_key: KEY, content: '   ' }, PLUGIN_HEADERS)).status, 400);
+    await app.close(); // start() keeps one app at a time
+    const off = await start({ env: {}, generateMeta: async () => ({ meta_title: 't', meta_description: 'd', cost_usd: 0, usage: [] }) });
+    assert.equal((await off.app.post('/api/v1/content-v3/meta', { session_key: KEY, content: '<p>x</p>' }, PLUGIN_HEADERS)).status, 409);
+  });
+
+  test('FD11: a description edited in step 2 reaches the Writer for this post; without it the approved one is used', async () => {
+    const { app, inputs } = await start();
+    await app.post('/api/v1/content-v3/article', { ...BODY, business_description: 'Edited for this post.' }, PLUGIN_HEADERS);
+    assert.equal(inputs[0].business_description, 'Edited for this post.');
+    await app.post('/api/v1/content-v3/article', { ...BODY, request_id: 'second_click_000000001' }, PLUGIN_HEADERS);
+    assert.equal(inputs[1].business_description, (SESSION.approved as any).business_description || undefined);
   });
 
   test('regeneration is priced from server history; history feeds the blueprint', async () => {

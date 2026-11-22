@@ -76,6 +76,11 @@ export interface ArticleV3Input {
   /** The site's last 20 v3 posts (newest first) plus this bulk batch's earlier ones. */
   history: Array<HistoryPost & { headings?: string[] }>;
   rng?: () => number;
+  /**
+   * RO7 (23 Nov 2026): the single wizard writes meta on "Approve Content", on the finished article
+   * (POST /content-v3/meta), so the article request skips it. Bulk has no Approve step and keeps it.
+   */
+  meta_on_approve?: boolean;
 }
 
 export interface ArticleV3Deps {
@@ -366,7 +371,9 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
   html = finalSanitize(html, { ctaUrl: input.cta?.url, sourceUrls: best.linked.map((l) => l.url) });
 
   const tm = now();
-  const meta = await generateMetaV3(input.seed_keyword, html, { call: deps.call, model: deps.metaModel, timeoutMs: deps.metaTimeoutMs, runId: deps.runId, log, deadlineAt: deps.deadlineAt });
+  const meta = input.meta_on_approve
+    ? { meta_title: '', meta_description: '', cost_usd: 0, usage: [] as unknown[] }
+    : await generateMetaV3(input.seed_keyword, html, { call: deps.call, model: deps.metaModel, timeoutMs: deps.metaTimeoutMs, runId: deps.runId, log, deadlineAt: deps.deadlineAt });
   const metaMs = now() - tm;
   const faq = extractFaq(html);
 
