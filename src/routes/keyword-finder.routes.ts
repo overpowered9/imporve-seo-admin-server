@@ -1,25 +1,53 @@
 /**
- * Live wiring for the Keyword Finder admin API (handler: keyword-finder.handler.ts).
+ * Live wiring for the Keyword Finder API (handler: keyword-finder.handler.ts).
  *
- *   GET  /api/v1/keyword-finder/locations   requireAdmin
- *   POST /api/v1/keyword-finder/discover    requireAdmin
+ *   GET  /api/v1/keyword-finder/locations        requireAdmin
+ *   POST /api/v1/keyword-finder/discover         requireAdmin (full table + user_view)
+ *   POST /api/v1/keyword-finder/site/discover    plugin auth (x-api-key + x-site-code): the USER
+ *                                                view only, capped per site per day (D13)
  *
- * Mounted from v1.ts. Admin-only: this is the panel where the tool is proven and its thresholds
- * tuned before anything is exposed to plugin sites.
+ * Mounted from v1.ts. The admin routes are the panel where the tool is proven and tuned; the site
+ * route is what plugin users get (changes 2 to 5, Nathan, 23 Nov 2026).
  */
+import { Router } from 'express';
 import { requireAdmin } from '../middleware/adminAuth.middleware.js';
+import { validateApiAccess } from '../middleware/apiAuth.middleware.js';
+import { rateLimitPerUser } from '../middleware/rateLimit.middleware.js';
+import { finderSiteDailyLimit, liveFinderUsage } from '../models/keyword-finder-usage.js';
 import {
   getGeoService,
   getKeywordFinderService,
   isKeywordFinderConfigured,
 } from '../services/keyword-data/keyword-finder.default.js';
-import { createKeywordFinderRouter } from './keyword-finder.handler.js';
+import { nearMeTermsFromEnv } from '../services/keyword-data/keyword-near-me.js';
+import { createKeywordFinderRouter, createKeywordFinderSiteRouter } from './keyword-finder.handler.js';
 
-const router = createKeywordFinderRouter({
+const adminRouter = createKeywordFinderRouter({
   auth: requireAdmin,
   finder: getKeywordFinderService,
   geo: getGeoService,
   configured: isKeywordFinderConfigured,
 });
+
+const siteRouter = createKeywordFinderSiteRouter({
+  auth: validateApiAccess,
+  rateLimit: rateLimitPerUser({
+    limit: 3,
+    windowMs: 60_000,
+    keyPrefix: 'keyword-finder-site',
+    message: 'Too many keyword searches. Please wait a minute and try again.',
+  }),
+  finder: getKeywordFinderService,
+  geo: getGeoService,
+  configured: isKeywordFinderConfigured,
+  usage: () => liveFinderUsage(),
+  dailyLimit: () => finderSiteDailyLimit(),
+  nearMeTerms: () => nearMeTermsFromEnv(),
+});
+
+const router = Router();
+// The site router first, so /site/discover is never taken for an admin path.
+router.use('/site', siteRouter);
+router.use('/', adminRouter);
 
 export default router;

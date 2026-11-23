@@ -32,6 +32,7 @@ import {
 import type { GeoService, GeoStep } from './keyword-geo.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
 import { hasBusinessContext, type BusinessContext, type RelevanceRun } from './keyword-relevance.js';
+import { nearMeMatcher, NEAR_ME_TERMS_DEFAULT } from './keyword-near-me.js';
 import { knownVolume } from './keyword-scoring.js';
 
 export type FinderMode = 'list' | 'recommend';
@@ -154,6 +155,12 @@ export interface FinderResult {
   relevance: { ran: boolean; prompt_version: string | null; kept: number; dropped: number; unchecked: number; cached: number; cost_usd: number | null };
   /** Change 1: dropped and unchecked keywords, for the admin view only. */
   excluded: ExcludedItem[];
+  /**
+   * Change 4: relevant keywords that are "near me" searches (keyword-near-me.ts). Not post ideas:
+   * users see them in one Google Business Profile tip; the admin sees them with their figures.
+   * Never given the paid first-page check (D11).
+   */
+  near_me: FinderItem[];
 }
 
 export interface FinderDeps {
@@ -167,6 +174,8 @@ export interface FinderDeps {
   log?: (line: string) => void;
   /** Change 1: the relevance check (keyword-relevance.ts). Absent → every keyword is kept. */
   relevance?: (keywords: string[], ctx: BusinessContext) => Promise<RelevanceRun>;
+  /** Change 4: the near-me word list when a call does not pass one (live: KEYWORD_FINDER_NEAR_ME_TERMS). */
+  nearMeTerms?: readonly string[];
 }
 
 export interface DiscoverParams {
@@ -185,6 +194,8 @@ export interface DiscoverParams {
   rules?: ScoringRules;
   /** Change 1: niche and business type (plus services and description, D2) for the relevance check. */
   business?: BusinessContext;
+  /** Change 4: the near-me word list. Default NEAR_ME_TERMS_DEFAULT; an empty list turns the split off. */
+  near_me_terms?: readonly string[];
 }
 
 /** The sentence under the traffic light. Plain words, no jargon, never implies data we lack. */
@@ -224,7 +235,7 @@ export function reasonFor(item: Omit<FinderItem, 'reason' | 'light_label' | 'lon
 }
 
 export function createKeywordFinderService(deps: FinderDeps) {
-  const { labs, geo, serp, relevance, log = (l: string) => console.log(l) } = deps;
+  const { labs, geo, serp, relevance, nearMeTerms, log = (l: string) => console.log(l) } = deps;
 
   async function discover(params: DiscoverParams): Promise<FinderResult> {
     const mode: FinderMode = params.mode ?? 'list';
@@ -419,6 +430,15 @@ export function createKeywordFinderService(deps: FinderDeps) {
       return b.opportunity_score - a.opportunity_score;
     });
 
+    // ---- 3b. Change 4: "near me" keywords leave the post ideas for the Business Profile tip. ----
+    // After the relevance check (an off-target near-me search is dropped, not tipped) and before the
+    // SERP check, so a near-me keyword never takes one of the paid first-page checks (D11).
+    const isNearMeKeyword = nearMeMatcher(params.near_me_terms ?? nearMeTerms ?? NEAR_ME_TERMS_DEFAULT);
+    const nearMe: FinderItem[] = [];
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      if (isNearMeKeyword(items[i].keyword)) nearMe.unshift(...items.splice(i, 1));
+    }
+
     // ---- 4. The optional SERP check, on the best rows only. ----
     let serpChecked = 0;
     if ((params.serp_check ?? 'off') === 'top') {
@@ -471,7 +491,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
 
     const withoutData = items.filter((i) => i.opportunity_score === null).length;
     log(
-      `[keyword-finder] seed="${seed}" mode=${mode} returned=${items.length} no_data=${withoutData} ` +
+      `[keyword-finder] seed="${seed}" mode=${mode} returned=${items.length} near_me=${nearMe.length} dropped=${excluded.length} no_data=${withoutData} ` +
         `scope=${scope} level=${levelUsed?.location_name ?? 'national'} serp_checked=${serpChecked} cost_usd=${cost.toFixed(4)}`,
     );
 
@@ -495,6 +515,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
         cost_usd: relevanceRun ? aiCost : 0,
       },
       excluded,
+      near_me: nearMe,
       cost_usd: Number(cost.toFixed(6)),
       rules,
     };

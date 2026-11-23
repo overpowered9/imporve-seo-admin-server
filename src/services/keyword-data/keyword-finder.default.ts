@@ -15,6 +15,7 @@ import { createGeoService, type GeoService } from './keyword-geo.service.js';
 import { createKeywordFinderService } from './keyword-finder.service.js';
 import { createSerpSignalService } from './serp-signal.service.js';
 import { liveRelevanceCheck } from './keyword-relevance.default.js';
+import { nearMeTermsFromEnv } from './keyword-near-me.js';
 
 const FINDER_TIMEOUT_MS = Math.max(ADS_DEFAULT_TIMEOUT_MS, 30_000);
 
@@ -65,6 +66,8 @@ export function getKeywordFinderService() {
     serp: createSerpSignalService({ client: getClient() }),
     // Change 1: the relevance check (low-cost model, editable prompt, cached).
     relevance: liveRelevanceCheck(),
+    // Change 4: near-me keywords go to the Business Profile tip (KEYWORD_FINDER_NEAR_ME_TERMS).
+    nearMeTerms: nearMeTermsFromEnv(),
   });
   return finderSingleton;
 }

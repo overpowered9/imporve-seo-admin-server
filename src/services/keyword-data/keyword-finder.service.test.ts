@@ -489,3 +489,40 @@ describe('change 1 and change 3 (Nathan, 23 Nov 2026)', () => {
     assert.deepEqual(r.excluded, []);
   });
 });
+
+describe('change 4: near-me keywords (Nathan, 23 Nov 2026)', () => {
+  const ROWS: Row[] = [
+    { keyword: 'dentist near me', volume: 1830000, kd: 49, intent: 'commercial' },
+    { keyword: 'dentist cost', volume: 2400, kd: 20, intent: 'commercial' },
+    { keyword: 'closest emergency dentist', volume: 880, kd: 15, intent: 'transactional' },
+    { keyword: 'dental school near me', volume: 720, kd: 10, intent: 'informational' },
+  ];
+  const DENTIST: Row = { keyword: 'dentist', volume: 1000000, kd: 45, intent: 'informational' };
+  const relevance = async (keywords: string[]) => ({
+    ran: true,
+    verdicts: new Map(keywords.map((k) => [k, { keyword: k, customer_search: !/school/.test(k), reason: /school/.test(k) ? 'wants to train as a dentist' : 'patient need', source: 'model' }])) as any,
+    prompt_version: 'keyword_finder_relevance@code#3ee2eb18',
+    cost_usd: 0.002, model_calls: 1, cached: 0, unchecked: 0,
+  });
+
+  test('relevant near-me keywords leave the ideas for near_me, are never given the paid first-page check (D11), and an off-target one is dropped, not tipped', async () => {
+    const serpChecked: string[] = [];
+    const serp = { check: async (p: { keyword: string }) => { serpChecked.push(p.keyword); return { signal: { keyword: p.keyword, organic_count: 10, shopping_units: 0, has_ai_overview: false, ugc_results: 0, article_viable: true, top: [] }, cost_usd: 0.0035 }; } };
+    const finder = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), serp, relevance, log: () => {} });
+    const r = await finder.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, serp_check: 'top', business: { niche: 'Dental', business_type: 'Dentist' } });
+    assert.deepEqual(r.near_me.map((i) => i.keyword), ['dentist near me', 'closest emergency dentist']);
+    assert.ok(r.near_me.every((i) => i.serp === null && i.national_volume !== null), 'figures kept for the admin, no SERP check');
+    assert.deepEqual(r.items.map((i) => i.keyword).sort(), ['dentist', 'dentist cost']);
+    assert.ok(serpChecked.every((k) => !/near me|closest/.test(k)), 'no paid check on a near-me keyword');
+    assert.deepEqual(r.excluded.map((e) => e.keyword), ['dental school near me']);
+  });
+
+  test('the word list comes from the call, then the service, then the default; an empty list keeps everything as ideas', async () => {
+    const svc = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), nearMeTerms: ['cost'], log: () => {} });
+    const a = await svc.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US });
+    assert.deepEqual(a.near_me.map((i) => i.keyword), ['dentist cost']);
+    const b = await svc.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, near_me_terms: [] });
+    assert.deepEqual(b.near_me, []);
+    assert.equal(b.items.length, ROWS.length + 1);
+  });
+});

@@ -11,6 +11,15 @@
  *
  * Error mapping is shared with the metrics route so a client sees the same `code` for the same
  * provider failure on either endpoint.
+ *
+ * Changes 2 to 5 (Nathan, 23 Nov 2026) add the plugin-facing route (createKeywordFinderSiteRouter):
+ *
+ *   POST /api/v1/keyword-finder/site/discover   plugin auth (x-api-key + x-site-code). Paid.
+ *
+ * It runs the same search and answers with the USER view only (keyword-finder-user.ts): keyword,
+ * verdict, one-line reason, long-tail flag, can_write and the Business Profile tip. No volume,
+ * difficulty, intent, score or cost is sent (changes 3 and 5). Capped per site per UTC day (D13).
+ * The admin route also returns `user_view`, so the admin's "Preview as user" shows the same thing.
  */
 import { Router, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
@@ -18,6 +27,10 @@ import { languageCodeSchema, keywordDataErrorResponse, validationErrorBody } fro
 import type { FinderMode, FinderResult } from '../services/keyword-data/keyword-finder.service.js';
 import { FINDER_DEFAULTS } from '../services/keyword-data/keyword-finder.service.js';
 import type { GeoService, GeoStep } from '../services/keyword-data/keyword-geo.service.js';
+import { toUserView } from '../services/keyword-data/keyword-finder-user.js';
+import { NEAR_ME_TERMS_DEFAULT } from '../services/keyword-data/keyword-near-me.js';
+import { normalizePlace, parseTown } from '../services/search-data/towns.js';
+import type { FinderUsageStore } from '../models/keyword-finder-usage.js';
 
 const countryIsoSchema = z
   .string({ required_error: 'country is required', invalid_type_error: 'country must be a string' })
@@ -66,6 +79,40 @@ export const discoverRequestSchema = z.object({
     .optional(),
 });
 
+const businessSchema = z
+  .object({
+    niche: z.string().trim().max(120).optional(),
+    business_type: z.string().trim().max(120).optional(),
+    services: z.string().trim().max(600).optional(),
+    description: z.string().trim().max(1000).optional(),
+  })
+  .optional();
+
+/**
+ * The plugin's search: the seed, plus where the business is and what it is (Business details and
+ * onboarding). Mode, list size and the first-page check are fixed server-side (D13): a plugin
+ * cannot ask for a bigger or more expensive search than the product decided.
+ */
+export const siteDiscoverRequestSchema = z.object({
+  seed: z
+    .string({ required_error: 'seed is required', invalid_type_error: 'seed must be a string' })
+    .trim()
+    .min(1, 'seed must not be empty')
+    .max(200, 'seed must be at most 200 characters'),
+  /** "Palo Alto, CA" from Business details. Empty or absent → nationwide. */
+  town: z.string().trim().max(120).optional(),
+  state_hint: z.string().trim().max(40).optional(),
+  country_iso: countryIsoSchema.default('us'),
+  language_code: languageCodeSchema,
+  business: businessSchema,
+});
+
+/** D13: one user search = 100 candidates, relevance check, first-page check on the top 10 kept. */
+export const SITE_SEARCH = Object.freeze({ mode: 'list' as const, limit: 100, serp_check: 'top' as const });
+
+export const FINDER_DAILY_LIMIT_CODE = 'KEYWORD_FINDER_DAILY_LIMIT_REACHED';
+export const FINDER_DAILY_LIMIT_MESSAGE = "You've used today's keyword searches for this site. You can search again tomorrow.";
+
 export const locationsQuerySchema = z.object({
   country: countryIsoSchema.default('us'),
   q: z.string().trim().min(1, 'q must not be empty').max(100, 'q must be at most 100 characters'),
@@ -93,6 +140,8 @@ export interface DiscoverCall {
   serp_check: 'off' | 'top';
   /** Change 1: the business for the relevance check. */
   business?: { niche?: string; business_type?: string; services?: string; description?: string };
+  /** Change 4: the near-me word list (absent → the service's list). */
+  near_me_terms?: readonly string[];
 }
 
 const NOT_CONFIGURED = {
@@ -100,6 +149,33 @@ const NOT_CONFIGURED = {
   error: 'Keyword data is not configured on this server.',
   code: 'KEYWORD_DATA_NOT_CONFIGURED' as const,
 };
+
+/**
+ * "Palo Alto, CA" → the Google Ads City row "Palo Alto,California,United States". The state, when
+ * given (or hinted), must match; several towns of that name with no state to choose between, or
+ * none at all, resolve to null (the search then runs nationwide and says so).
+ */
+export async function resolveSiteLocation(
+  geo: GeoService,
+  countryIso: string,
+  town: string | undefined,
+  stateHint?: string,
+): Promise<GeoStep | null> {
+  const parsed = parseTown(String(town ?? ''), stateHint ?? null);
+  if (!parsed.town) return null;
+  const want = normalizePlace(parsed.town);
+  const state = parsed.state ? normalizePlace(parsed.state) : null;
+  const found = await geo.searchLocations(countryIso, parsed.town, 50);
+  const candidates = found.filter((l) => {
+    const parts = String(l.location_name ?? '').split(',').map((p) => p.trim());
+    if (parts.length < 2 || normalizePlace(parts[0]) !== want) return false;
+    return !state || (parts.length >= 3 && normalizePlace(parts[parts.length - 2]) === state);
+  });
+  const cities = candidates.filter((l) => l.location_type === 'City');
+  if (cities.length === 1) return cities[0];
+  if (candidates.length === 1) return candidates[0];
+  return null;
+}
 
 function fail(res: Response, err: unknown, log: (l: string) => void): void {
   const mapped = keywordDataErrorResponse(err);
@@ -166,9 +242,108 @@ export function createKeywordFinderRouter(deps: KeywordFinderDeps): Router {
         serp_check: body.serp_check,
         business: body.business,
       });
-      res.json({ success: true, ...result });
+      // D14 / change 2: the admin's "Preview as user" renders exactly what the plugin route sends.
+      res.json({ success: true, ...result, user_view: toUserView(result) });
     } catch (err) {
       fail(res, err, log);
+    }
+  });
+
+  return router;
+}
+
+export interface KeywordFinderSiteDeps {
+  /** Plugin auth (validateApiAccess): sets req.user and req.website. */
+  auth: RequestHandler;
+  rateLimit?: RequestHandler;
+  finder: KeywordFinderDeps['finder'];
+  geo: () => GeoService;
+  configured: () => boolean;
+  /** D13: the per-site daily counter (models/keyword-finder-usage.ts). */
+  usage: () => FinderUsageStore;
+  dailyLimit: () => number;
+  nearMeTerms?: () => readonly string[];
+  log?: (line: string) => void;
+}
+
+/** Plugin-facing Keyword Finder (changes 2 to 5). Sends the user view only. */
+export function createKeywordFinderSiteRouter(deps: KeywordFinderSiteDeps): Router {
+  const { auth, rateLimit, finder, geo, configured, usage, dailyLimit, nearMeTerms = () => NEAR_ME_TERMS_DEFAULT, log = (l: string) => console.log(l) } = deps;
+  const router = Router();
+  const guards: RequestHandler[] = rateLimit ? [auth, rateLimit] : [auth];
+
+  router.post('/discover', ...guards, async (req, res) => {
+    if (!configured()) {
+      res.status(503).json(NOT_CONFIGURED);
+      return;
+    }
+    const parsed = siteDiscoverRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json(validationErrorBody(parsed.error));
+      return;
+    }
+    const body = parsed.data;
+    const r = req as typeof req & { website?: { id?: number }; user?: { id?: number } };
+    const websiteId = Number(r.website?.id ?? 0);
+    if (!(websiteId > 0)) {
+      res.status(401).json({ success: false, error: 'This site is not connected.', code: 'NOT_CONNECTED' });
+      return;
+    }
+
+    const limit = dailyLimit();
+    let reservation: { used: number; usageDate: string } | null;
+    try {
+      reservation = await usage().reserve(websiteId, limit);
+    } catch (err) {
+      log(`[keyword-finder-site] daily cap check failed, refusing the search: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(503).json({ success: false, error: 'Keyword search is unavailable right now. Please try again shortly.', code: 'KEYWORD_FINDER_UNAVAILABLE' });
+      return;
+    }
+    if (!reservation) {
+      res.status(429).json({ success: false, error: FINDER_DAILY_LIMIT_MESSAGE, code: FINDER_DAILY_LIMIT_CODE, limit });
+      return;
+    }
+
+    let delivered = false;
+    try {
+      const country = await geo().countryLocationCode(body.country_iso);
+      const step = body.town ? await resolveSiteLocation(geo(), body.country_iso, body.town, body.state_hint) : null;
+      const terms = nearMeTerms();
+      const result = await finder().discover({
+        seed: body.seed,
+        country_iso: body.country_iso,
+        country_location_code: country,
+        location_code: step?.location_code,
+        language_code: body.language_code,
+        mode: SITE_SEARCH.mode,
+        limit: SITE_SEARCH.limit,
+        serp_check: SITE_SEARCH.serp_check,
+        business: body.business,
+        near_me_terms: terms,
+      });
+      const view = toUserView(result, terms);
+      delivered = view.items.length > 0 || view.tip !== null;
+      log(
+        `[keyword-finder-site] website=${websiteId} seed="${body.seed}" town=${body.town ? `"${body.town}"` : 'none'} ` +
+          `resolved=${step ? step.location_name : 'national'} ideas=${view.items.length} near_me=${view.tip?.keywords.length ?? 0} ` +
+          `dropped=${result.excluded.length} cost_usd=${result.cost_usd.toFixed(4)} ai_cost_usd=${result.relevance.cost_usd ?? 'n/a'} used=${reservation.used}/${limit}`,
+      );
+      res.json({
+        success: true,
+        ...view,
+        town_found: body.town ? step !== null : null,
+        searches_left_today: Math.max(0, limit - (delivered ? reservation.used : reservation.used - 1)),
+      });
+    } catch (err) {
+      fail(res, err, log);
+    } finally {
+      if (!delivered) {
+        try {
+          await usage().release(websiteId, reservation.usageDate);
+        } catch (err) {
+          log(`[keyword-finder-site] could not hand back an unused search: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
     }
   });
 
