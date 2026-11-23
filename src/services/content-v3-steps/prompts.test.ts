@@ -83,13 +83,13 @@ describe('template definitions', () => {
   test('four DB-tunable templates, each falling back to its constant', async () => {
     assert.deepEqual(
       Object.values(V3_STEP_PROMPT_DEFS).map((d) => d.templateType),
-      ['content_v3_title', 'content_v3_title_keyword_data', 'content_v3_planner', 'content_v3_planner_keyword_data'],
+      ['content_v3_title', 'content_v3_title_keyword_data', 'content_v3_intelligence', 'content_v3_planner_keyword_data'], // Q-J: the Planner reads the canonical slot
     );
     assert.equal(V3_STEP_PROMPT_DEFS.title.fallback, TITLE_SYSTEM_V1);
     assert.equal(V3_STEP_PROMPT_DEFS.titleKeywordData.fallback, TITLE_SYSTEM_V2_KEYWORD_DATA);
     assert.equal(V3_STEP_PROMPT_DEFS.planner.fallback, PLANNER_SYSTEM_V1);
     assert.equal(V3_STEP_PROMPT_DEFS.plannerKeywordData.fallback, PLANNER_SYSTEM_V2_KEYWORD_DATA);
     const r = await fallbackStepPromptResolver(V3_STEP_PROMPT_DEFS.planner);
-    assert.deepEqual(r, { text: PLANNER_SYSTEM_V1, source: 'fallback', templateType: 'content_v3_planner', displayName: V3_STEP_PROMPT_DEFS.planner.displayName });
+    assert.deepEqual(r, { text: PLANNER_SYSTEM_V1, source: 'fallback', templateType: 'content_v3_intelligence', displayName: V3_STEP_PROMPT_DEFS.planner.displayName }); // Q-J
   });
 });

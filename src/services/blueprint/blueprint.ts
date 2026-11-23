@@ -31,6 +31,7 @@ import type { PostSize } from '../content-v3-steps/types.js';
 import {
   ACCENTS,
   BLUEPRINT_PIECES_V1,
+  pieceText,
   CLOSING_FORMATS,
   CLOSING_MOVES,
   LENGTH_PATTERNS,
@@ -224,7 +225,7 @@ const TYPED_NUMBERED_RE = new RegExp(
  * form is never numbered, whatever digits the title holds ("24 hour emergency plumber cost").
  * A typed title (no form) is numbered only when a number comes before a known item kind.
  */
-export function numberedFromTitle(title: string, form?: string | null, items?: number | null): { items: number; kind: string; min_words: number } | null {
+export function numberedFromTitle(title: string, form?: string | null, items?: number | null): { items: number; kind: string; min_words: number; requested: number } | null {
   const typed = TYPED_NUMBERED_RE.exec(title);
   let n: number | null = null;
   let kind = 'items';
@@ -242,7 +243,8 @@ export function numberedFromTitle(title: string, form?: string | null, items?: n
   let min = 60;
   if (/\b(steps?|stages?)\b/.test(t)) min = 40;
   else if (/\b(ideas?|examples?|questions? to ask)\b/.test(t)) min = 35;
-  return { items: Math.min(MAX_NUMBERED_ITEMS, n), kind, min_words: min };
+  // `requested` is the title's own number, uncapped: the title check (RO3) refuses a title above the cap.
+  return { items: Math.min(MAX_NUMBERED_ITEMS, n), kind, min_words: min, requested: n };
 }
 
 /** Step 3l: shares per section by length pattern (anchor 2/1; front/back linear 1.5↔0.5; alternating 1.4/0.7). */
@@ -613,18 +615,18 @@ export function assembleBlueprint(p: BlueprintPicks, input: Pick<BlueprintInput,
   const lines: string[] = [];
   lines.push(`ARTICLE TYPE: ${TYPE_NAME[p.article_type]}.\n${typePieceFor(p, pieces)}`);
   if (p.numbered) lines.push(`NUMBERED: ${numberedPieceFor(p.numbered, pieces)}`);
-  lines.push(`OPENING: ${pieces[p.opening]}`);
+  lines.push(`OPENING: ${pieceText(pieces, p.opening)}`);
   lines.push(summaryLine(p));
   if (p.numbered) {
     lines.push(`BODY: the ${p.numbered.items} ${p.numbered.kind}, at least ${p.numbered.min_words} words each.`);
   } else {
-    const body = [`BODY: ${p.sections} sections. ${pieces[p.length_pattern]} ${targetsSentence(p)}`.trim()];
+    const body = [`BODY: ${p.sections} sections. ${pieceText(pieces, p.length_pattern)} ${targetsSentence(p)}`.trim()];
     if (p.optional_elements.length) body.push(`Also cover: ${p.optional_elements.join('; ')}.`);
     const qs = input.bodyQuestions.slice(0, p.sections);
     if (qs.length) body.push(`Body questions, most important first:\n${numberedList(qs)}`);
     lines.push(body.join('\n'));
   }
-  lines.push(`FORMAT: ${pieces[p.accent]}`);
+  lines.push(`FORMAT: ${pieceText(pieces, p.accent)}`);
   const faq = input.faqQuestions.slice(0, p.faq_count);
   if (faq.length) {
     lines.push(`FAQ: these ${faq.length} questions, in this order:\n${numberedList(faq)}`);
@@ -632,7 +634,7 @@ export function assembleBlueprint(p: BlueprintPicks, input: Pick<BlueprintInput,
   } else {
     lines.push('FAQ: no FAQ section in this article.');
   }
-  lines.push(`CLOSING: ${pieces[p.closing_move]} ${pieces[p.closing_format]} Firmness: ${pieces[p.firmness]}`);
+  lines.push(`CLOSING: ${pieceText(pieces, p.closing_move)} ${pieceText(pieces, p.closing_format)} Firmness: ${pieceText(pieces, p.firmness)}`);
   return `<blueprint>\n${lines.join('\n')}\n</blueprint>`;
 }
 

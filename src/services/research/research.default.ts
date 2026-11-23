@@ -8,6 +8,7 @@ import { PromptManagementService } from '../prompt-management.service.js';
 import type { ContentV3Store } from '../content-v3/store.js';
 import { RESEARCH_PROMPT_DEF } from './prompt.js';
 import { runResearch, type ResearchRequest, type ResearchResult, type ResearchDeps } from './research.service.js';
+import { titleWithoutNumbers } from '../content-v3/planner-fallback.js';
 
 export async function liveResearchInstructions(svc: PromptManagementService = new PromptManagementService()): Promise<{ text: string; source: 'db' | 'fallback'; dbVersion?: number | null }> {
   try {
@@ -21,7 +22,8 @@ export async function liveResearchInstructions(svc: PromptManagementService = ne
 
 export function researchCacheKey(req: ResearchRequest): string {
   const n = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return [n(req.title), n(req.seed_keyword), n(req.reach), n(req.target_town), n(req.language)].join('|');
+  // RO4 / DC6: a number-only change to the approved title ("7 signs" → "9 signs") keeps research.
+  return [titleWithoutNumbers(req.title), n(req.seed_keyword), n(req.reach), n(req.target_town), n(req.language)].join('|');
 }
 
 export interface SessionResearch extends ResearchResult {

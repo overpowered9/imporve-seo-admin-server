@@ -25,6 +25,24 @@ export const SIZE_TARGETS: Readonly<Record<PostSize, { aim: number; fixed: numbe
 
 export const STRICTEST_WORDS_PER_ITEM = 60;
 
+/** A numbered title never promises more than this, whatever the size (decided 30 Oct). */
+export const NUMBERED_ITEMS_CAP = 15;
+
+/**
+ * RO3: the most items any size can hold: what Large holds at the strictest per-item minimum, never
+ * above the 15-item cap. A numbered title above this is the one title-check error ("an error only
+ * if even the largest size cannot fit them, with the fix of a smaller number").
+ */
+export function largestNumberedFit(): number {
+  const large = SIZE_TARGETS.large;
+  return Math.min(NUMBERED_ITEMS_CAP, Math.floor((large.aim - large.fixed) / STRICTEST_WORDS_PER_ITEM));
+}
+
+/** RO4: a title with every number blanked, so a number-only change compares equal. */
+export function titleWithoutNumbers(title: string): string {
+  return String(title ?? '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+}
+
 export function minimumSizeFor(titleForm: string | null | undefined, items: number | null | undefined): PostSize {
   if (titleForm !== 'numbered' || !items || items < 1) return 'small';
   for (const size of POST_SIZES) {

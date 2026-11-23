@@ -2,7 +2,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { repoDocBlocks } from '../content-v3/doc-blocks.js';
 import { piecesFromDoc } from './pieces-parse.js';
-import { BLUEPRINT_PIECES_V1, OPENINGS, CLOSING_MOVES, parseBlueprintPieces } from './pieces.js';
+import { createHash } from 'node:crypto';
+import { BLUEPRINT_PIECES_V1, BLUEPRINT_PIECE_CANONICAL_KEYS, OPENINGS, CLOSING_MOVES, parseBlueprintPieces, pieceText } from './pieces.js';
+import { CANONICAL_PIECES } from '../content-v3/canonical-prompts.generated.js';
 import {
   assembleBlueprint,
   buildBlueprint,
@@ -37,11 +39,18 @@ const BASE: BlueprintInput = {
   businessSupplied: true,
 };
 
-describe('pieces (B1) = the doc', () => {
-  test('every key, byte for byte', () => {
+describe('pieces (B1) = the canonical keyed pieces (Q-F)', () => {
+  test('every key, byte for byte: stored = canonical keyed text; rendered = the doc text (unchanged)', () => {
     const fromDoc = piecesFromDoc(repoDocBlocks());
     assert.deepEqual(Object.keys(BLUEPRINT_PIECES_V1).sort(), Object.keys(fromDoc).sort());
-    for (const k of Object.keys(fromDoc)) assert.equal(BLUEPRINT_PIECES_V1[k], fromDoc[k], k);
+    for (const [k, ck] of Object.entries(BLUEPRINT_PIECE_CANONICAL_KEYS)) {
+      assert.equal(BLUEPRINT_PIECES_V1[k], CANONICAL_PIECES[ck].text, `${k} stored`);
+      assert.equal(createHash('sha256').update(BLUEPRINT_PIECES_V1[k], 'utf8').digest('hex'), CANONICAL_PIECES[ck].sha256, `${k} hash`);
+      // What the Writer reads is unchanged by Q-F: the text after the "key: " prefix.
+      assert.equal(pieceText(BLUEPRINT_PIECES_V1, k), fromDoc[k], `${k} rendered`);
+    }
+    // A record edited in the panel before Q-F (no prefix) renders the same.
+    assert.equal(pieceText({ reader_situation: 'Open with X.' }, 'reader_situation'), 'Open with X.');
   });
 
   test('an edited record must keep every key; otherwise the default is used', () => {
@@ -201,11 +210,12 @@ describe('draw rules (B2–B7, B10, B11)', () => {
 
 describe('numbered titles (B6)', () => {
   test('item count, kind, minimum words; capped at 15', () => {
-    assert.deepEqual(numberedFromTitle('7 signs your water heater is failing'), { items: 7, kind: 'signs', min_words: 60 });
-    assert.deepEqual(numberedFromTitle('5 steps to winterize pipes'), { items: 5, kind: 'steps', min_words: 40 });
-    assert.deepEqual(numberedFromTitle('12 questions to ask a plumber'), { items: 12, kind: 'questions', min_words: 35 });
+    assert.deepEqual(numberedFromTitle('7 signs your water heater is failing'), { items: 7, kind: 'signs', min_words: 60, requested: 7 });
+    assert.deepEqual(numberedFromTitle('5 steps to winterize pipes'), { items: 5, kind: 'steps', min_words: 40, requested: 5 });
+    assert.deepEqual(numberedFromTitle('12 questions to ask a plumber'), { items: 12, kind: 'questions', min_words: 35, requested: 12 });
     assert.equal(numberedFromTitle('Water heater repair cost in 2026'), null);
     assert.equal(numberedFromTitle('25 tips for homeowners', 'numbered', 25)!.items, 15);
+    assert.equal(numberedFromTitle('25 tips for homeowners', 'numbered', 25)!.requested, 25, 'the uncapped number, for the RO3 title check');
   });
 
   test('B6: the Title step\'s form decides; a typed title needs a number before a known item kind', () => {
@@ -215,9 +225,9 @@ describe('numbered titles (B6)', () => {
     assert.equal(numberedFromTitle('24 hour plumber tips'), null);
     assert.equal(numberedFromTitle('What a 2 car garage door costs'), null);
     assert.equal(numberedFromTitle('How to save 20 percent on heating'), null);
-    assert.deepEqual(numberedFromTitle('7 Common Signs Your Water Heater Is Failing'), { items: 7, kind: 'signs', min_words: 60 });
-    assert.deepEqual(numberedFromTitle('Top 5 roofing mistakes in Santa Fe'), { items: 5, kind: 'mistakes', min_words: 60 });
-    assert.deepEqual(numberedFromTitle('6 signs your water heater is failing', 'numbered', 6), { items: 6, kind: 'signs', min_words: 60 });
+    assert.deepEqual(numberedFromTitle('7 Common Signs Your Water Heater Is Failing'), { items: 7, kind: 'signs', min_words: 60, requested: 7 });
+    assert.deepEqual(numberedFromTitle('Top 5 roofing mistakes in Santa Fe'), { items: 5, kind: 'mistakes', min_words: 60, requested: 5 });
+    assert.deepEqual(numberedFromTitle('6 signs your water heater is failing', 'numbered', 6), { items: 6, kind: 'signs', min_words: 60, requested: 6 });
     assert.equal(numberedFromTitle('7 signs your water heater is failing', 'question', null), null, 'the Title step said not numbered');
   });
 

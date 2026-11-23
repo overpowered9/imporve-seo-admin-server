@@ -116,7 +116,8 @@ describe('discovery', () => {
     assert.ok(seed, 'the seed must never silently disappear');
     assert.equal(seed.keyword, 'leather wallets', 'normalised');
     assert.equal(seed.opportunity_score, null);
-    assert.equal(seed.light, 'unknown');
+    assert.equal(seed.light, 'yellow'); // D5: no data at all is long-tail (Possible), never red
+    assert.equal(seed.long_tail, true);
   });
 
   test('an empty seed is refused rather than paid for', async () => {
@@ -248,8 +249,9 @@ describe('reasonFor', () => {
     assert.match(reasonFor({ ...row, keyword_difficulty: 40 }, null), /established pages to get past/);
     assert.match(reasonFor({ ...row, keyword_difficulty: 80 }, null), /dominated by strong sites/);
     assert.match(reasonFor({ ...row, keyword_difficulty: null }, null), /how hard it is to rank for is unknown/);
-    assert.match(reasonFor({ ...row, volume_used: 0 }, null), /Nobody appears to search this/);
-    assert.match(reasonFor({ ...row, volume_used: null, keyword_difficulty: null }, null), /nothing to judge it on/);
+    // D5 (23 Nov 2026): no figure (or a reported 0) at this level is long-tail, not "nobody searches".
+    assert.match(reasonFor({ ...row, volume_used: 0 }, null), /Long-tail: too few searches for Google to report a figure\. Difficulty 10\./);
+    assert.match(reasonFor({ ...row, volume_used: null, keyword_difficulty: null }, null), /Long-tail: .*Difficulty unknown\./);
   });
 
   test('names the town only when the figure is actually a town figure', () => {
@@ -302,8 +304,8 @@ describe('a reported difficulty of 0', () => {
 
     const blank = r.items.find((i) => i.keyword === 'vegan wallet alternatives')!;
     assert.equal(blank.difficulty_reported, null);
-    assert.equal(blank.light, 'unknown');
-    assert.match(blank.reason, /nothing to judge it on/);
+    assert.equal(blank.light, 'yellow'); // D5: a keyword with no data is long-tail (Possible)
+    assert.match(blank.reason, /Long-tail/);
   });
 });
 
@@ -404,7 +406,8 @@ describe('resilience', () => {
     // The seed is still present, just without its own figures.
     const seed = r.items.find((i) => i.is_seed)!;
     assert.equal(seed.keyword, 'leather wallets');
-    assert.equal(seed.light, 'unknown');
+    assert.equal(seed.light, 'yellow'); // D5: no data at all is long-tail (Possible), never red
+    assert.equal(seed.long_tail, true);
   });
 
   test('a failed related lookup does fail the search, because there is no list without it', async () => {
@@ -427,5 +430,99 @@ describe('resilience', () => {
     const r = await finder.discover({ seed: 'leather wallets', country_iso: 'us', country_location_code: US });
     // related_keywords costs 0.0156 in the fixture; the failed overview's 0.012 is not added.
     assert.equal(r.cost_usd, 0.0156);
+  });
+});
+
+describe('change 1 and change 3 (Nathan, 23 Nov 2026)', () => {
+  const ROWS: Row[] = [
+    { keyword: 'dentist cost', volume: 2400, kd: 20, intent: 'commercial' },
+    { keyword: 'dentist career path', volume: 390, kd: 7, intent: 'informational' },
+    { keyword: 'dentist website design', volume: 590, kd: 9, intent: 'commercial' },
+    { keyword: 'emergency dentist sunday', volume: 50, kd: 12, intent: 'transactional' },
+    { keyword: 'tooth pain after filling', volume: 880, kd: 18, intent: 'informational' },
+  ];
+  const DENTIST: Row = { keyword: 'dentist', volume: 1000000, kd: 45, intent: 'informational' };
+  const relevance = async (keywords: string[]) => ({
+    ran: true,
+    verdicts: new Map(keywords.map((k) => [k, { keyword: k, customer_search: /career|website/.test(k) ? false : k === 'tooth pain after filling' ? null : true, reason: /career/.test(k) ? 'wants to become a dentist' : /website/.test(k) ? 'dentists hiring web designers' : 'patient need', source: k === 'tooth pain after filling' ? 'unchecked' : 'model' }])) as any,
+    prompt_version: 'keyword_finder_relevance@code#3ee2eb18',
+    cost_usd: 0.002, model_calls: 1, cached: 0, unchecked: 1,
+  });
+  const BUSINESS = { niche: 'Dental/Orthodontics', business_type: 'Dentist' };
+
+  test('dropped and unchecked keywords leave the list (admin keeps them in excluded) and never get a paid lookup (D11)', async () => {
+    const geo = geoFor({ dentist: 480, 'dentist cost': 90, 'emergency dentist sunday': 10 });
+    let geoKeywords: string[] = [];
+    const orig = geo.localVolumes.bind(geo);
+    (geo as any).localVolumes = async (p: any) => { geoKeywords = p.keywords; return orig(p); };
+    const serpChecked: string[] = [];
+    const serp = { check: async (p: { keyword: string }) => { serpChecked.push(p.keyword); return { signal: { keyword: p.keyword, organic_count: 10, shopping_units: 0, has_ai_overview: false, ugc_results: 0, article_viable: true, top: [] }, cost_usd: 0.0035 }; } };
+    const finder = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), geo, serp, relevance, log: () => {} });
+    const r = await finder.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, location_code: AUSTIN.location_code, serp_check: 'top', business: BUSINESS });
+    const kept = r.items.map((i) => i.keyword).sort();
+    assert.deepEqual(kept, ['dentist', 'dentist cost', 'emergency dentist sunday']);
+    assert.deepEqual(r.excluded.map((e) => `${e.keyword}:${e.relevance.customer_search}`).sort(), ['dentist career path:false', 'dentist website design:false', 'tooth pain after filling:null']);
+    assert.equal(r.excluded.find((e) => e.keyword === 'dentist career path')!.relevance.reason, 'wants to become a dentist');
+    assert.deepEqual(geoKeywords.sort(), kept, 'Google Ads is asked only for kept keywords');
+    assert.ok(serpChecked.every((k) => kept.includes(k)), 'the first-page check never runs on a dropped keyword');
+    assert.deepEqual({ ran: r.relevance.ran, kept: r.relevance.kept, dropped: r.relevance.dropped, unchecked: r.relevance.unchecked }, { ran: true, kept: 3, dropped: 2, unchecked: 1 });
+    assert.ok(r.items.every((i) => i.relevance && i.relevance.customer_search === true));
+  });
+
+  test('long-tail (no figure, or a reported 0, at the level used) is kept, labelled, listed after real volume, never red for volume (change 3, D5)', async () => {
+    const geo = geoFor({ dentist: 480, 'dentist cost': 0, 'emergency dentist sunday': null });
+    const finder = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), geo, relevance, log: () => {} });
+    const r = await finder.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, location_code: AUSTIN.location_code, business: BUSINESS });
+    const order = r.items.map((i) => `${i.keyword}${i.long_tail ? ' (long-tail)' : ''}`);
+    assert.deepEqual(order, ['dentist', 'emergency dentist sunday (long-tail)', 'dentist cost (long-tail)'], 'real volume first; long-tail after, easier first (difficulty 12 before 20)');
+    const lt = r.items.filter((i) => i.long_tail);
+    assert.ok(lt.every((i) => i.volume_used === null && i.opportunity_score === null), 'missing volume is unknown, never 0');
+    assert.ok(lt.every((i) => i.light !== 'red'), 'never an automatic Skip for volume');
+    assert.equal(r.items.find((i) => i.keyword === 'dentist cost')!.local_volume, 0, 'the reported 0 is still there for the admin view');
+  });
+
+  test('without a business the check does not run and every keyword is kept, as before', async () => {
+    const finder = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), relevance, log: () => {} });
+    const r = await finder.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US });
+    assert.equal(r.relevance.ran, false);
+    assert.equal(r.items.length, ROWS.length + 1);
+    assert.deepEqual(r.excluded, []);
+  });
+});
+
+describe('change 4: near-me keywords (Nathan, 23 Nov 2026)', () => {
+  const ROWS: Row[] = [
+    { keyword: 'dentist near me', volume: 1830000, kd: 49, intent: 'commercial' },
+    { keyword: 'dentist cost', volume: 2400, kd: 20, intent: 'commercial' },
+    { keyword: 'closest emergency dentist', volume: 880, kd: 15, intent: 'transactional' },
+    { keyword: 'dental school near me', volume: 720, kd: 10, intent: 'informational' },
+  ];
+  const DENTIST: Row = { keyword: 'dentist', volume: 1000000, kd: 45, intent: 'informational' };
+  const relevance = async (keywords: string[]) => ({
+    ran: true,
+    verdicts: new Map(keywords.map((k) => [k, { keyword: k, customer_search: !/school/.test(k), reason: /school/.test(k) ? 'wants to train as a dentist' : 'patient need', source: 'model' }])) as any,
+    prompt_version: 'keyword_finder_relevance@code#3ee2eb18',
+    cost_usd: 0.002, model_calls: 1, cached: 0, unchecked: 0,
+  });
+
+  test('relevant near-me keywords leave the ideas for near_me, are never given the paid first-page check (D11), and an off-target one is dropped, not tipped', async () => {
+    const serpChecked: string[] = [];
+    const serp = { check: async (p: { keyword: string }) => { serpChecked.push(p.keyword); return { signal: { keyword: p.keyword, organic_count: 10, shopping_units: 0, has_ai_overview: false, ugc_results: 0, article_viable: true, top: [] }, cost_usd: 0.0035 }; } };
+    const finder = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), serp, relevance, log: () => {} });
+    const r = await finder.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, serp_check: 'top', business: { niche: 'Dental', business_type: 'Dentist' } });
+    assert.deepEqual(r.near_me.map((i) => i.keyword), ['dentist near me', 'closest emergency dentist']);
+    assert.ok(r.near_me.every((i) => i.serp === null && i.national_volume !== null), 'figures kept for the admin, no SERP check');
+    assert.deepEqual(r.items.map((i) => i.keyword).sort(), ['dentist', 'dentist cost']);
+    assert.ok(serpChecked.every((k) => !/near me|closest/.test(k)), 'no paid check on a near-me keyword');
+    assert.deepEqual(r.excluded.map((e) => e.keyword), ['dental school near me']);
+  });
+
+  test('the word list comes from the call, then the service, then the default; an empty list keeps everything as ideas', async () => {
+    const svc = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), nearMeTerms: ['cost'], log: () => {} });
+    const a = await svc.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US });
+    assert.deepEqual(a.near_me.map((i) => i.keyword), ['dentist cost']);
+    const b = await svc.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, near_me_terms: [] });
+    assert.deepEqual(b.near_me, []);
+    assert.equal(b.items.length, ROWS.length + 1);
   });
 });

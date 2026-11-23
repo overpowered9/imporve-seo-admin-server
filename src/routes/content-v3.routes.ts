@@ -86,7 +86,7 @@ import { liveNicheSettings } from '../services/niche-profile/niche-profile.defau
 import { createBlueprintRouter } from './content-v3-blueprint.handler.js';
 import { createTrailRouter } from './content-v3-trail.handler.js';
 import { createContentV3ArticleRouter, STALE_AFTER_MS, STALE_GRACE_MS } from './content-v3-article.handler.js';
-import { liveGenerateArticle } from '../services/writer/article.default.js';
+import { liveGenerateArticle, liveGenerateMeta } from '../services/writer/article.default.js';
 import { isContentV3Regeneration } from '../services/generation-history.js';
 import { reserveCredits, refundCredits, getLiveBalance, ISEO_CREDIT_TYPE } from '../models/user.models.js';
 import { priceOf, affordableWith } from '../services/credit-pricing.js';
@@ -204,6 +204,7 @@ router.use(
       },
     },
     generate: (input, opts) => liveGenerateArticle(input, opts),
+    generateMeta: (seed, html, { runId }) => liveGenerateMeta(seed, html, { runId }),
     insertGeneration: async (row) => {
       const rows = await sql`
         INSERT INTO user_generations (user_id, website_id, type, status, parameters, result, metadata, processing_time_ms, target_key, custom_instruction)

@@ -95,6 +95,8 @@ describe('competitor filter (R4) and location (R3)', () => {
     assert.equal(list[1], '-yelp.com');
     assert.equal(list.length, 20);
     assert.ok(!list.includes('-nm.gov'));
+    // P0-16: platform names from social results are not domains and never reach the filter.
+    assert.deepEqual(competitorDenylist(['reddit', 'homeguide.com', 'facebook'], skip), ['-homeguide.com']);
   });
 
   test('user_location: city, region from the state, two-letter country', () => {

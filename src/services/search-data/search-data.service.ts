@@ -24,6 +24,7 @@ import type { ScopedItem, SearchDataInput } from '../content-v3-steps/types.js';
 import type { LocationIndexProvider } from './locations.js';
 import { detectTownInKeyword, parseTown, resolveTown, stripTownFromKeyword, type TownResolution } from './towns.js';
 import { runTag } from '../run-context.js';
+import { extractSite } from '../keyword-data/serp-signal.service.js';
 
 export interface SerpParsed {
   titles: Array<{ text: string; domain: string; url: string }>;
@@ -43,7 +44,10 @@ export function parseSerp(results: DfsSerpResult[]): SerpParsed {
       if (!item || typeof item !== 'object') continue;
       if (item.type === 'organic') {
         const text = clean(item.title);
-        if (text) out.titles.push({ text, domain: clean(item.domain).toLowerCase().replace(/^www\./, ''), url: clean(item.url) });
+        // P0-16 (23 Nov 2026): DataForSEO returns `domain` "google.com" and a google.com/goto?url=…
+        // redirect for every organic result, so the domain is read the way the Keyword Finder reads
+        // it (extractSite: breadcrumb, then website_name). Nothing about the DataForSEO call changes.
+        if (text) out.titles.push({ text, domain: extractSite(item as { breadcrumb?: string | null; website_name?: string | null; domain?: string | null }), url: clean(item.url) });
       } else if (item.type === 'people_also_ask') {
         for (const el of item.items ?? []) {
           const q = typeof el === 'string' ? clean(el) : clean((el as DfsSerpItem).title);

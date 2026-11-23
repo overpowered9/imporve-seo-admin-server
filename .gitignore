@@ -113,6 +113,11 @@ add_stripe_price_id.sql
 # credits nobody paid for, so it demands an explicit --user, tags every lot it
 # creates, and --remove deletes exactly those.
 !/src/scripts/seed-expiring-credits.ts
+# Content v3 conformance (23 Nov 2026): canonical prompt generator and verify command.
+!/src/scripts/generate-canonical-prompts.ts
+!/src/scripts/generate-canonical-prompts.test.ts
+!/src/scripts/verify-prompts.ts
+!/src/scripts/keyword-relevance-accuracy.ts
 /claude reference
 email-previews/
 

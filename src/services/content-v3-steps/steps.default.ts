@@ -12,13 +12,25 @@ import { getKeywordDataService } from '../keyword-data/keyword-data.default.js';
 import type { StepPromptResolver } from './prompts.js';
 import type { ModelCall, StepDeps } from './step-common.js';
 
+const contractWarned = new Set<string>();
+
 export function liveStepPromptResolver(svc: PromptManagementService = new PromptManagementService()): StepPromptResolver {
   return async (def) => {
     const base = { templateType: def.templateType, displayName: def.displayName };
     try {
       const active = await svc.getPromptWithVersion(def.templateType);
-      if (active.text && active.text.trim()) return { ...base, text: active.text, source: 'db', dbVersion: active.version };
-      return { ...base, text: def.fallback, source: 'fallback' };
+      if (!active.text || !active.text.trim()) return { ...base, text: def.fallback, source: 'fallback' };
+      // Q-J: a slot shared with the legacy chain (content_v3_intelligence) may hold a text that is
+      // not this step's prompt; one without the step's output contract is never sent.
+      const contract = 'contract' in def ? def.contract : undefined;
+      if (contract && !active.text.includes(contract)) {
+        if (!contractWarned.has(def.templateType)) {
+          contractWarned.add(def.templateType);
+          console.warn(`[content-v3] ${def.templateType} v${active.version} is not a ${def.displayName} prompt (no output contract); using the canonical text from code. Run npm run migrate:v3-prompts-artifact.`);
+        }
+        return { ...base, text: def.fallback, source: 'fallback' };
+      }
+      return { ...base, text: active.text, source: 'db', dbVersion: active.version };
     } catch (e) {
       console.warn(`ℹ️ v3 step prompt ${def.templateType}: using in-code fallback (${(e as Error).message})`);
       return { ...base, text: def.fallback, source: 'fallback' };

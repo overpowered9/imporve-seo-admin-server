@@ -246,7 +246,7 @@ describe('POST /wizard/approve (W3, P1–P5, G2)', () => {
     assert.deepEqual(researchReqs[0].local_domains, ['a.com']);
     assert.equal(researchReqs[0].people_also_ask.length, 1);
     assert.match(plannerInputs[0].research!.facts![0].claim, /Tanks last/);
-    assert.equal(plannerInputs[0].minimum_size, 'small');
+    assert.equal(plannerInputs[0].minimum_size, undefined); // no number in the title: <minimum_size> left out (P0-5)
     assert.deepEqual(plannerInputs[0].size_options, { small: '600 to 1200 words', medium: '1200 to 2400 words', large: '2400 to 3600 words' });
     const s = await store.getSession(5, 9, KEY);
     assert.deepEqual((s!.plan as any).body_questions, ['What drives the price?']);
@@ -296,7 +296,7 @@ describe('POST /wizard/approve (W3, P1–P5, G2)', () => {
   test('B6: a typed title with a number that is not a list ("24 hour …") does not raise the minimum size', async () => {
     const { app, plannerInputs } = await startApprove();
     await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: '24 hour emergency plumber cost in Española', seed_keyword: '24 hour emergency plumber cost' }, PLUGIN_HEADERS);
-    assert.equal(plannerInputs[0].minimum_size, 'small');
+    assert.equal(plannerInputs[0].minimum_size, undefined); // no number in the title: <minimum_size> left out (P0-5)
   });
 
   test('minimum size from a numbered title; a typed title runs the lookup here (W2)', async () => {
@@ -304,6 +304,36 @@ describe('POST /wizard/approve (W3, P1–P5, G2)', () => {
     await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: '12 signs your water heater is failing' }, PLUGIN_HEADERS);
     assert.equal(plannerInputs[0].minimum_size, 'medium');
     assert.equal(sdReqs.length, 1);
+  });
+
+  test('RO3: a numbered title larger than Large can hold is the one title-check error, before any paid call', async () => {
+    const { app, plannerInputs, researchReqs, sdReqs } = await startApprove();
+    const r = await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: '20 signs your water heater is failing' }, PLUGIN_HEADERS);
+    assert.equal(r.status, 400);
+    assert.match(r.body.message, /promises 20 items, more than the largest post size can hold\. Change the number in the title to 15 or fewer\./);
+    assert.equal(sdReqs.length, 0);
+    assert.equal(researchReqs.length, 0);
+    assert.equal(plannerInputs.length, 0);
+    assert.equal((await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: '15 signs your water heater is failing' }, PLUGIN_HEADERS)).status, 200);
+  });
+
+  test('RO4 / DC6: changing only the number keeps research and the plan; the minimum size updates', async () => {
+    const { app, plannerInputs, researchReqs } = await startApprove();
+    const first = await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: '7 signs your water heater is failing' }, PLUGIN_HEADERS);
+    assert.equal(first.status, 200);
+    assert.equal(plannerInputs.length, 1);
+    assert.equal(researchReqs.length, 1);
+    const second = await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: '12 signs your water heater is failing' }, PLUGIN_HEADERS);
+    assert.equal(second.status, 200);
+    assert.equal(second.body.data.number_only, true);
+    assert.equal(second.body.data.plan.minimum_size, 'medium');
+    assert.equal(second.body.data.title, '12 signs your water heater is failing');
+    assert.equal(plannerInputs.length, 1, 'the Planner did not run again');
+    assert.equal(researchReqs.length, 1, 'research did not run again');
+    // A real title change (not only the number) reruns research and the Planner.
+    const third = await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: '12 reasons to replace your water heater' }, PLUGIN_HEADERS);
+    assert.equal(third.body.data.number_only, undefined);
+    assert.equal(plannerInputs.length, 2);
   });
 
   test('title check blocks an empty title with a plain message; notes pass through', async () => {

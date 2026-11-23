@@ -1,0 +1,40 @@
+/**
+ * Accuracy of the Keyword Finder relevance check on the labelled set
+ * (src/services/keyword-data/keyword-relevance.testset.json). Spends model money (ANTHROPIC_MODEL):
+ * about one call per 40 keywords. Writes nothing to any database (memory cache).
+ *
+ *   npm run keyword-relevance:accuracy [-- report.json]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { config } from '../config/config.js';
+import { anthropicProviderCall } from '../services/model-call.js';
+import { checkRelevance, createMemoryRelevanceCache } from '../services/keyword-data/keyword-relevance.js';
+
+dotenv.config({ quiet: true } as dotenv.DotenvConfigOptions);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const set = JSON.parse(fs.readFileSync(path.join(here, '../services/keyword-data/keyword-relevance.testset.json'), 'utf8')) as {
+  niches: Array<{ business: Record<string, string>; keywords: Array<[string, boolean, string]> }>;
+};
+
+const rows: Array<{ business_type: string; keyword: string; category: string; expected: boolean; got: boolean | null; reason: string; ok: boolean }> = [];
+let cost = 0;
+for (const n of set.niches) {
+  const r = await checkRelevance(n.keywords.map((k) => k[0]), n.business, { model: config.anthropicModel, call: anthropicProviderCall, cache: createMemoryRelevanceCache(), log: () => {} });
+  cost += r.cost_usd ?? 0;
+  for (const [keyword, expected, category] of n.keywords) {
+    const v = r.verdicts.get(keyword)!;
+    rows.push({ business_type: n.business.business_type, keyword, category, expected, got: v.customer_search, reason: v.reason, ok: v.customer_search === expected });
+  }
+}
+const pct = (xs: typeof rows) => (xs.length ? Math.round((xs.filter((x) => x.ok).length / xs.length) * 1000) / 10 : 0);
+const cats = [...new Set(rows.map((r) => r.category))];
+console.log(`model ${config.anthropicModel}, temperature 0 where the model accepts it; ${rows.length} keywords; accuracy ${pct(rows)}% (${rows.filter((r) => r.ok).length}/${rows.length}); unchecked ${rows.filter((r) => r.got === null).length}; cost_usd ${cost.toFixed(4)}`);
+for (const c of cats) console.log(`  ${c.padEnd(9)} ${pct(rows.filter((r) => r.category === c))}% (${rows.filter((r) => r.category === c && r.ok).length}/${rows.filter((r) => r.category === c).length})`);
+const misses = rows.filter((r) => !r.ok);
+console.log(misses.length ? 'misses:' : 'misses: none');
+for (const m of misses) console.log(`  [${m.business_type}] "${m.keyword}" expected ${m.expected} got ${m.got} (${m.category}) — ${m.reason}`);
+if (process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify({ model: config.anthropicModel, accuracy_pct: pct(rows), cost_usd: cost, rows }, null, 2));
+process.exit(0);

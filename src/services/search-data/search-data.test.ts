@@ -105,6 +105,18 @@ const NATIONAL = serp({
 });
 
 describe('parse, thin, merge', () => {
+  test('P0-16: organic results returned as google.com redirects keep their real site (breadcrumb, then website_name)', () => {
+    // The shape DataForSEO returned on 23 Nov 2026 for "water heater repair cost", Palo Alto.
+    const p = parseSerp([{ items: [
+      { type: 'organic', title: 'Cost to Repair a Hot Water Heater', domain: 'google.com', url: 'https://google.com/goto?url=CAESh1', breadcrumb: 'https://www.homeguide.com › costs › water-heater-repair-cost' },
+      { type: 'organic', title: 'Roughly how much should it cost…', domain: 'google.com', url: 'https://google.com/goto?url=CAESh2', breadcrumb: '120+ comments · 1 year ago', website_name: 'Reddit · r/HomeImprovement' },
+      { type: 'organic', title: 'Water heater repair', domain: 'google.com', url: 'https://google.com/goto?url=CAESh3', breadcrumb: '', website_name: 'bayflowplumbing.com' },
+      { type: 'organic', title: 'Old shape', domain: 'www.localplumber.com', url: 'https://www.localplumber.com/x' },
+    ] } as any]);
+    assert.deepEqual(p.titles.map((t) => t.domain), ['homeguide.com', 'reddit', 'bayflowplumbing.com', 'localplumber.com']);
+    assert.ok(!p.titles.some((t) => t.domain === 'google.com'), 'google.com is the redirect, never the ranking site');
+  });
+
   test('parseSerp reads organic title/domain, PAA element titles and related strings', () => {
     const p = parseSerp(RICH);
     assert.deepEqual(p.titles[0], { text: 'Water heater repair in Espanola', domain: 'localplumber.com', url: 'https://www.localplumber.com/x' });
