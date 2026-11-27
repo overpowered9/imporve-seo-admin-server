@@ -110,7 +110,7 @@ export function contentV3Config(env: NodeJS.ProcessEnv = process.env): ContentV3
       search_data: intEnv(env, 'CONTENT_V3_TIMEOUT_SEARCH_DATA_MS', 30_000, 1_000, 120_000),
       title: intEnv(env, 'CONTENT_V3_TIMEOUT_TITLE_MS', 60_000, 5_000, 300_000),
       research: intEnv(env, 'CONTENT_V3_TIMEOUT_RESEARCH_MS', 120_000, 5_000, 600_000),
-      planner: intEnv(env, 'CONTENT_V3_TIMEOUT_PLANNER_MS', 90_000, 5_000, 300_000),
+      planner: intEnv(env, 'CONTENT_V3_TIMEOUT_PLANNER_MS', 150_000, 5_000, 300_000),
       writer: intEnv(env, 'CONTENT_V3_TIMEOUT_WRITER_MS', 300_000, 30_000, 900_000),
       meta: intEnv(env, 'CONTENT_V3_TIMEOUT_META_MS', 60_000, 5_000, 300_000),
       cleanup: intEnv(env, 'CONTENT_V3_TIMEOUT_CLEANUP_MS', 150_000, 30_000, 600_000),

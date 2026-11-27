@@ -103,7 +103,10 @@ export interface PlannerStepResult extends StepResultBase {
 // claude-sonnet-5 (2026-11-13): the Planner's JSON is ~250-450 tokens but calls used 1,119-1,843
 // output tokens, and with a 2,000 cap some attempts came back empty or cut mid-JSON. Billing is
 // per token used, so a higher cap costs nothing extra when it is not needed.
-export const PLANNER_MAX_TOKENS = 8000;
+// 27 Nov (STOP 2, Waleed's OK): the 23 Nov Planner prompt (up to 10 ranked owner questions, each body
+// question tied to a specific) used 3,560-7,604 output tokens for ~700 visible, 39-81 s; one attempt
+// came within 400 tokens of the old 8,000 cap. 16,000, with the timeout raised to 150 s.
+export const PLANNER_MAX_TOKENS = 16000;
 export const BODY_QUESTIONS_MAX = 9;
 export const FAQ_QUESTIONS_MAX = 5;
 export const OWNER_QUESTIONS_MAX = 10;
@@ -265,7 +268,7 @@ export async function runPlannerStep(input: PlannerStepInput, deps: StepDeps): P
     system: prompt.text,
     user,
     maxTokens: PLANNER_MAX_TOKENS,
-    timeoutMs: deps.timeoutMs ?? 90_000,
+    timeoutMs: deps.timeoutMs ?? 150_000,
     maxAttempts: deps.maxAttempts,
     call: (o) => deps.model(o),
     parse: (text) => normalizePlannerOutput(parseJsonLoose(text)),

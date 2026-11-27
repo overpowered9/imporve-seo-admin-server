@@ -8,7 +8,12 @@ The design is `docs/content-v3-prompt-drafts.md` (a byte-identical copy of the p
 |---|---|
 | `CONTENT_V3_ENABLED` | Master switch. Only `true` turns it on. Each site must ALSO switch on "Use Content v3" in the plugin. Off = every site uses v2: **this is the rollback**, with no data loss. |
 | `CONTENT_V3_MAX_ATTEMPTS` | 1–3, default 3. |
-| `CONTENT_V3_TIMEOUT_*_MS` | Per-attempt timeout per step (search data 30 s, title 60 s, research 120 s, planner 90 s, writer 300 s, meta 60 s). |
+| `CONTENT_V3_TIMEOUT_*_MS` | Per-attempt timeout per step (search data 30 s, title 60 s, research 120 s, planner 150 s, writer 300 s, meta 60 s, cleanup 150 s, repair 150 s). |
+| `CONTENT_V3_CLEANUP` | Cleanup (#11) after the Writer: `on` (default), `audit_only` (the audit is used, the Writer's article is kept), `off` (skipped). |
+| `CONTENT_V3_REPAIR` | Repair (#12), once, on a validator or swap-test failure: `prompt` (default), `writer` (the old second Writer run, a rollback), `off`. A too-short article is reported, never sent to Repair (10.5). |
+| `CONTENT_V3_RANKING_HEADINGS` | Headings of up to 3 ranking article pages, for the Planner only (2.1). On unless `off`/`false`/`0`/`no`. |
+| `PERPLEXITY_MAX_STEPS` | Research's `max_steps` (1–50); unset = not sent. Open question for Zaid (13.7). |
+| `ORIGINALITY_API_KEY`, `ORIGINALITY_API_URL` | AI-detector score after the article (13.8): logged only, never blocks. Unset = `skipped_no_key`. |
 | `CONTENT_V3_SESSION_TTL_DAYS` | Abandoned wizard sessions are purged after this (default 7). |
 | `MODEL_PRICES_JSON` | Optional price table override for the cost log. |
 | `ISEO_V3_KEYWORD_DATA` | Unchanged meaning (docs/KEYWORD_DATA_V3.md). |
