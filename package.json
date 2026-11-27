@@ -52,6 +52,7 @@
     "migrate:content-v3-runs": "tsx src/migrations/024-content-v3-runs.ts",
     "migrate:rank-tracker": "tsx src/migrations/025-rank-tracker.ts",
     "migrate:v3-prompts-artifact": "tsx src/migrations/026-content-v3-prompts-artifact.ts",
+    "migrate:v3-prompts-nov23": "tsx src/migrations/029-content-v3-prompts-nov23.ts",
     "migrate:keyword-relevance-cache": "tsx src/migrations/027-keyword-relevance-cache.ts",
     "migrate:keyword-finder-site-usage": "tsx src/migrations/028-keyword-finder-site-usage.ts",
     "prompts:generate": "tsx src/scripts/generate-canonical-prompts.ts",

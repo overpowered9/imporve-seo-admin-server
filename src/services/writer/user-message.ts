@@ -37,15 +37,20 @@ export interface WriterUserInput {
   business_name?: string;
   niche?: string;
   reach?: string;
+  /** F15 (23 Nov): the post's proof level; the no-invention line reads it. */
+  proof_level?: string;
   target_town?: string;
   featured_service?: string;
   business_description?: string;
   stand_out?: string;
+  /** 7.2 / 11.1 (23 Nov): what the business can back up (years, jobs, licences, results). */
+  proof?: string;
   ideal_client?: string;
   tone?: string;
   point_of_view?: PointOfView;
   cta?: { text?: string; url?: string; phone?: string };
-  post_answers?: Array<{ question: string; answer: string }>;
+  /** 7.1 / 11.2: the owner's answers; each gets an ID (O1, O2…) the Writer cites in facts_used. */
+  post_answers?: Array<{ question: string; answer: string; id?: string }>;
   anything_else?: string;
   searcher_profile?: SearcherProfile | null;
   research?: MappedResearch | null;
@@ -75,10 +80,21 @@ export function writerResearchBlock(r: MappedResearch | null | undefined): strin
   return `<research>\n${children.map(nest).join('\n')}\n</research>`;
 }
 
-export function postAnswersBlock(answers: WriterUserInput['post_answers']): string {
-  const lines = (answers ?? [])
+/**
+ * 11.2 (23 Nov): code gives each answer an ID, O1, O2… in order; the IDs go into facts_used and
+ * Cleanup's owner_answers_used, never into the article. F14: the question and the answer travel
+ * inside the tag, as "Question: … Answer: …".
+ */
+export function withAnswerIds(answers: WriterUserInput['post_answers']): Array<{ id: string; question: string; answer: string }> {
+  return (answers ?? [])
     .filter((a) => a && !isBlank(a.answer))
-    .map((a) => `<answer${attrString({ question: a.question })}>${inline(a.answer)}</answer>`);
+    .map((a, i) => ({ id: a.id && /^O\d+$/.test(a.id) ? a.id : `O${i + 1}`, question: String(a.question ?? ''), answer: String(a.answer) }));
+}
+
+export function postAnswersBlock(answers: WriterUserInput['post_answers']): string {
+  const lines = withAnswerIds(answers).map((a) =>
+    `<answer id="${a.id}">${inline(isBlank(a.question) ? `Answer: ${a.answer}` : `Question: ${a.question} Answer: ${a.answer}`)}</answer>`,
+  );
   return listTag('post_answers', lines);
 }
 
@@ -98,10 +114,12 @@ export function buildWriterUserMessage(i: WriterUserInput): string {
     tag('business_name', i.business_name),
     tag('niche', i.niche),
     tag('reach', i.reach),
+    tag('proof_level', i.proof_level),
     tag('target_town', i.target_town),
     tag('featured_service', i.featured_service),
     tag('business_description', i.business_description),
     tag('stand_out', i.stand_out),
+    tag('proof', i.proof),
     tag('ideal_client', i.ideal_client),
     tag('tone', i.tone),
     tag('point_of_view', i.point_of_view ? POV_TEXT[i.point_of_view] : undefined),

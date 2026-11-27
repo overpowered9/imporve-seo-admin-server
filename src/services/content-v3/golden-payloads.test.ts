@@ -99,11 +99,15 @@ describe('golden payload: Planner (P3.system + P3.data)', () => {
     const u = buildPlannerUserMessage({
       title: '7 signs your water heater is failing', seed_keyword: 'water heater failing', language: 'English (US)', niche: 'Plumbing', reach: 'local',
       proof_level: 'standard', ideal_client: 'Homeowners', target_town: 'Palo Alto', featured_service: 'Water heater repair', business_description: 'Family plumbers.',
-      search_data: SEARCH_DATA, research: { facts: [{ claim: 'Repairs cost $150 to $600.', scope: 'national', token: 'S1' }] } as any,
+      stand_out: 'Written quotes.', proof: 'Licensed since 2009.',
+      search_data: SEARCH_DATA, ranking_headings: [{ scope: 'national', headings: ['Signs of failure', 'Repair or replace'] }], research: { facts: [{ claim: 'Repairs cost $150 to $600.', scope: 'national', token: 'S1' }] } as any,
       size_options: DEFAULT_SIZE_OPTIONS, minimum_size: 'medium',
     }, null, []);
     assert.deepEqual(topTags(u), topTags(template));
     assert.match(u, /<size_options>small: 600 to 1200 words \| medium: 1200 to 2400 words \| large: 2400 to 3600 words<\/size_options>/);
+    // 2.1 / 5.4: one <page> per ranking page, headings joined by " · ", scope kept.
+    assert.match(u, /<ranking_headings>\n {2}<page scope="national">Signs of failure · Repair or replace<\/page>\n<\/ranking_headings>/);
+    assert.deepEqual(childTags(u, 'ranking_headings'), childTags(template, 'ranking_headings'));
     assert.equal(lastLine(u), lastLine(template));
     noBlankTags(u, 'planner');
   });
@@ -127,14 +131,15 @@ describe('golden payload: Writer (P4.core + six rules blocks + P4.user)', () => 
     assert.deepEqual(WRITER_BLOCK_ORDER.map(([n]) => n), ['rules_no_invention', 'rules_reader_first', 'rules_human_style', 'rules_formatting', 'rules_seo', 'rules_local_seo']);
     // Identical for every article (the prompt cache depends on it). Pinned: any change to a block, the
     // order (Q-A) or the separator changes this hash, on purpose.
-    assert.equal(sha(s), '65aec39b76859e695b683c3dca19d92a0dc1b96257786e789eefe24747a85735');
+    // 27 Nov 2026: the 23 Nov changes applied (was 65aec39b… with the 25 Oct text).
+    assert.equal(sha(s), '52176e1d25a7d7afc1fc62c6521adf3c848b2e30fd2f1bb27e0fa9ee3a9721e1');
   });
   test('full input: tags in template order, <searcher_profile> with six children, research facts S1… and <local_conditions>; no <article_type>', () => {
     const input: WriterUserInput = {
       nicheProfile: '<niche_profile>\nNICHE: Plumbing.\n</niche_profile>', blueprint: '<blueprint>\nARTICLE TYPE: Cost guide.\n</blueprint>', recentHeadings: '<recent_headings>\n  <heading>A</heading>\n</recent_headings>',
       title: 'Water heater repair cost in Palo Alto', seed_keyword: 'water heater repair cost', language: 'English (US)', post_size: 'medium',
       business_name: 'Bay Flow Plumbing', niche: 'Plumbing', reach: 'local', target_town: 'Palo Alto', featured_service: 'Water heater repair',
-      business_description: 'Family plumbers.', stand_out: 'Written quotes.', ideal_client: 'Homeowners', tone: 'Friendly', point_of_view: 'we',
+      business_description: 'Family plumbers.', stand_out: 'Written quotes.', proof: 'Licensed since 2009.', proof_level: 'standard', ideal_client: 'Homeowners', tone: 'Friendly', point_of_view: 'we',
       cta: { text: 'Book a check', url: 'https://example.com', phone: '650-555-0100' }, post_answers: [{ question: 'Typical cost?', answer: '$250 to $450.' }],
       anything_else: 'Mention tankless units.',
       searcher_profile: { situation: 's', main_concern: 'm', desired_outcome: 'd', readiness: 'comparing', their_words: ['leaking'], reassurance: 'r' },
@@ -146,6 +151,12 @@ describe('golden payload: Writer (P4.core + six rules blocks + P4.user)', () => 
     assert.match(u, /<research>\n {2}<facts>\n {4}<fact id="S1" scope="national">/);
     assert.match(u, /<local_conditions>\n {4}<condition id="S2">/);
     assert.match(u, /<cta url="https:\/\/example\.com" phone="650-555-0100">Book a check<\/cta>/);
+    // 11.2 / F14: answers carry IDs O1…; question and answer travel inside the tag.
+    assert.deepEqual(childTags(u, 'post_answers'), childTags(template, 'post_answers').slice(0, 1));
+    assert.match(u, /<post_answers>\n {2}<answer id="O1">Question: Typical cost\? Answer: \$250 to \$450\.<\/answer>\n<\/post_answers>/);
+    // 1.2 / F15: the proof level the no-invention line refers to; 7.2: proof after stand_out.
+    assert.match(u, /<reach>local<\/reach>\n<proof_level>standard<\/proof_level>/);
+    assert.match(u, /<stand_out>Written quotes\.<\/stand_out>\n<proof>Licensed since 2009\.<\/proof>/);
     assert.doesNotMatch(u, /<article_type>/);
     assert.equal(lastLine(u), lastLine(template));
     noBlankTags(u, 'writer');

@@ -9,11 +9,24 @@ import type { ContentV3Store } from '../content-v3/store.js';
 import { RESEARCH_PROMPT_DEF } from './prompt.js';
 import { runResearch, type ResearchRequest, type ResearchResult, type ResearchDeps } from './research.service.js';
 import { titleWithoutNumbers } from '../content-v3/planner-fallback.js';
+import { supersededByCode } from '../content-v3/prompt-artifact.js';
+
+let supersededWarned = false;
 
 export async function liveResearchInstructions(svc: PromptManagementService = new PromptManagementService()): Promise<{ text: string; source: 'db' | 'fallback'; dbVersion?: number | null }> {
   try {
     const active = await svc.getPromptWithVersion(RESEARCH_PROMPT_DEF.templateType);
-    if (active.text && active.text.trim()) return { text: active.text, source: 'db', dbVersion: active.version };
+    if (active.text && active.text.trim()) {
+      // R6: a value still labelled by migration 026 predates the changes of 23 Nov.
+      if (supersededByCode(active.label, active.text, RESEARCH_PROMPT_DEF.fallback)) {
+        if (!supersededWarned) {
+          supersededWarned = true;
+          console.warn(`[content-v3] ${RESEARCH_PROMPT_DEF.templateType} v${active.version}: stored 23 Nov artifact superseded by code text (run migration 029: npm run migrate:v3-prompts-nov23).`);
+        }
+        return { text: RESEARCH_PROMPT_DEF.fallback, source: 'fallback' };
+      }
+      return { text: active.text, source: 'db', dbVersion: active.version };
+    }
   } catch {
     // No template yet (not seeded) or Mongo unavailable: the in-code text, which equals the doc.
   }

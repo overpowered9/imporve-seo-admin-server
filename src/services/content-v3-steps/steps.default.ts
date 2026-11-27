@@ -11,6 +11,7 @@ import { PromptManagementService } from '../prompt-management.service.js';
 import { getKeywordDataService } from '../keyword-data/keyword-data.default.js';
 import type { StepPromptResolver } from './prompts.js';
 import type { ModelCall, StepDeps } from './step-common.js';
+import { supersededByCode } from '../content-v3/prompt-artifact.js';
 
 const contractWarned = new Set<string>();
 
@@ -20,6 +21,14 @@ export function liveStepPromptResolver(svc: PromptManagementService = new Prompt
     try {
       const active = await svc.getPromptWithVersion(def.templateType);
       if (!active.text || !active.text.trim()) return { ...base, text: def.fallback, source: 'fallback' };
+      // R6: a value still labelled by migration 026 predates the changes of 23 Nov.
+      if (supersededByCode(active.label, active.text, def.fallback)) {
+        if (!contractWarned.has(`${def.templateType}:superseded`)) {
+          contractWarned.add(`${def.templateType}:superseded`);
+          console.warn(`[content-v3] ${def.templateType} v${active.version}: stored 23 Nov artifact superseded by code text (run migration 029: npm run migrate:v3-prompts-nov23).`);
+        }
+        return { ...base, text: def.fallback, source: 'fallback' };
+      }
       // Q-J: a slot shared with the legacy chain (content_v3_intelligence) may hold a text that is
       // not this step's prompt; one without the step's output contract is never sent.
       const contract = 'contract' in def ? def.contract : undefined;

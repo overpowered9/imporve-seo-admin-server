@@ -133,7 +133,7 @@ describe('Writer prompt texts = the doc (WR1)', () => {
       searcher_profile: PLAN.searcher_profile,
       research: RESEARCH,
     });
-    const order = ['<niche_profile>', '<blueprint>', '<title>T</title>', '<seed_keyword>', '<language>', '<post_size>medium: 1200 to 2400 words</post_size>', '<business_name>', '<reach>', '<target_town>', '<tone>', '<point_of_view>we / our</point_of_view>', '<cta url="https://acme.example/book">Book a visit</cta>', '<post_answers>', '<answer question="Typical cost?">About $300 with parts.</answer>', '<searcher_profile>', '<their_words>no hot water; leaking</their_words>', '<research>', '<fact id="S1" scope="national">', '<local_conditions>', '<condition id="S4">', 'Write the article.'];
+    const order = ['<niche_profile>', '<blueprint>', '<title>T</title>', '<seed_keyword>', '<language>', '<post_size>medium: 1200 to 2400 words</post_size>', '<business_name>', '<reach>', '<target_town>', '<tone>', '<point_of_view>we / our</point_of_view>', '<cta url="https://acme.example/book">Book a visit</cta>', '<post_answers>', '<answer id="O1">Question: Typical cost? Answer: About $300 with parts.</answer>', '<searcher_profile>', '<their_words>no hot water; leaking</their_words>', '<research>', '<fact id="S1" scope="national">', '<local_conditions>', '<condition id="S4">', 'Write the article.'];
     let at = 0;
     for (const part of order) {
       const i = u.indexOf(part, at);

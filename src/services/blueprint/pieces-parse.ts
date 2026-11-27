@@ -53,8 +53,14 @@ export function parseTypePieces(text: string): Record<string, string> {
 }
 
 export function piecesFromDoc(blocks: DocBlock[]): Record<string, string> {
+  // 23 Nov: the openings block ends with "EVERY OPENING" / "rule: …" (code key opening_rule), and
+  // the summary pieces block holds "quick_answer: …" (code key summary_quick_answer).
+  const { rule, ...openings } = parseKeyed(docBlock(blocks, H2, 'Text pieces: openings'));
+  const { quick_answer } = parseKeyed(docBlock(blocks, H2, 'Text pieces: summary'));
   return {
-    ...parseKeyed(docBlock(blocks, H2, 'Text pieces: openings')),
+    ...openings,
+    opening_rule: rule,
+    summary_quick_answer: quick_answer,
     ...parseKeyed(docBlock(blocks, H2, 'Text pieces: length patterns and accents')),
     ...parseKeyed(docBlock(blocks, H2, 'Text pieces: closing moves')),
     ...parseTypePieces(docBlock(blocks, H2, 'Text pieces: the four article types')),

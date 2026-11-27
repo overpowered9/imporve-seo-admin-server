@@ -5,7 +5,8 @@
  */
 import { PromptManagementService, PRE_V3_LABEL } from '../prompt-management.service.js';
 import { DOC_VERSION_LABEL } from '../prompt-seed.v3.js';
-import { ARTIFACT_BACKUP_LABEL, ARTIFACT_LABEL } from '../content-v3/prompt-artifact.js';
+import { ARTIFACT_BACKUP_LABEL, ARTIFACT_LABEL, NOV23_BACKUP_LABEL, NOV23_LABEL, supersededByCode } from '../content-v3/prompt-artifact.js';
+import { AUDIT_PROMPT_DEFS, type AuditPart } from './audit-prompts.js';
 import { config } from '../../config/config.js';
 import { contentV3Config } from '../../config/content-v3.config.js';
 import { anthropicProviderCall } from '../model-call.js';
@@ -25,7 +26,8 @@ import { generateMetaV3, type MetaResult } from './meta.js';
 export const LEGACY_SHARED_PARTS: ReadonlySet<WriterPart> = new Set(['core', 'rules_seo', 'rules_reader_first']);
 // Migration 026 (23 Nov 2026) applies the canonical artifact text with ARTIFACT_LABEL; after it the
 // stored value is the artifact's, so it is used (and later panel edits take effect).
-const REPLACED_LABELS = [DOC_VERSION_LABEL, PRE_V3_LABEL, ARTIFACT_LABEL, ARTIFACT_BACKUP_LABEL];
+// Migration 029 (27 Nov 2026) stores the 23 Nov text with NOV23_LABEL.
+const REPLACED_LABELS = [DOC_VERSION_LABEL, PRE_V3_LABEL, ARTIFACT_LABEL, ARTIFACT_BACKUP_LABEL, NOV23_LABEL, NOV23_BACKUP_LABEL];
 
 export interface WriterPartsSvc {
   getPromptWithVersion: PromptManagementService['getPromptWithVersion'];
@@ -47,6 +49,11 @@ export async function liveWriterParts(svc: WriterPartsSvc = new PromptManagement
       try {
         const v = await svc.getPromptWithVersion(def.templateType);
         if (!v.text || !v.text.trim()) return code;
+        // R6: a value still labelled by migration 026 predates the changes of 23 Nov.
+        if (supersededByCode(v.label, v.text, def.fallback)) {
+          warnOnce(`${def.templateType}:superseded`, `[content-v3] ${def.templateType} v${v.version}: stored 23 Nov artifact superseded by code text (run migration 029: npm run migrate:v3-prompts-nov23).`, log);
+          return code;
+        }
         if (LEGACY_SHARED_PARTS.has(part) && !(await svc.hasVersionLabelled(def.templateType, REPLACED_LABELS))) {
           warnOnce(def.templateType, `[content-v3] ${def.templateType} still holds the pre-v3 text; using the doc text from code. Run POST /api/v1/content-v3/prompts/seed?mode=replace.`, log);
           return code;
@@ -69,9 +76,36 @@ export function __resetWriterPartWarnings(): void {
   warned.clear();
 }
 
+/**
+ * Cleanup (#11) core, Repair (#12) core and <rules_audit>, each from the registry with the code text
+ * as fallback. A stored text without its output contract (content_v3_humanize still holds the
+ * legacy humanizer until migration 029) is never sent.
+ */
+export async function liveAuditParts(svc: Pick<WriterPartsSvc, 'getPromptWithVersion'> = new PromptManagementService(), log: (l: string) => void = (l) => console.warn(l)): Promise<Record<AuditPart, { text: string; source: 'db' | 'fallback'; dbVersion?: number }>> {
+  const entries = await Promise.all(
+    (Object.keys(AUDIT_PROMPT_DEFS) as AuditPart[]).map(async (part) => {
+      const def = AUDIT_PROMPT_DEFS[part];
+      const code = [part, { text: def.fallback, source: 'fallback' as const }] as const;
+      try {
+        const v = await svc.getPromptWithVersion(def.templateType);
+        if (!v.text || !v.text.trim()) return code;
+        if (!v.text.includes(def.contract)) {
+          warnOnce(`${def.templateType}:contract`, `[content-v3] the active ${def.templateType} v${v.version} is not the ${def.displayName} (no "${def.contract}"); using the code text. Run npm run migrate:v3-prompts-nov23.`, log);
+          return code;
+        }
+        return [part, { text: v.text, source: 'db' as const, dbVersion: v.version }] as const;
+      } catch {
+        return code;
+      }
+    }),
+  );
+  return Object.fromEntries(entries) as Record<AuditPart, { text: string; source: 'db' | 'fallback'; dbVersion?: number }>;
+}
+
 export async function liveBlueprintPieces(svc = new PromptManagementService()): Promise<Readonly<Record<string, string>>> {
   try {
     const v = await svc.getPromptWithVersion(BLUEPRINT_DIRECTIVES_DEF.templateType);
+    if (supersededByCode(v.label, v.text, BLUEPRINT_DIRECTIVES_DEF.fallback)) return BLUEPRINT_PIECES_V1;
     return parseBlueprintPieces(v.text) ?? BLUEPRINT_PIECES_V1;
   } catch {
     return BLUEPRINT_PIECES_V1;

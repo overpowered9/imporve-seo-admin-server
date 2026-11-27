@@ -6,8 +6,8 @@ import { CANONICAL_PIECES, type CanonicalPieceKey } from '../content-v3/canonica
  * under its own key — this object is its fallback and the seed value.
  *
  * Keys: openings (5), length patterns (4), accents (4), closing moves (4), closing formats (2),
- * firmness levels (3), the four article type pieces plus "Cost guide, no figure available", and the
- * numbered piece.
+ * firmness levels (3), the four article type pieces plus "Cost guide, no figure available", the
+ * numbered piece, and (23 Nov) the opening rule added to every opening and the quick answer piece.
  */
 /**
  * Code key → canonical keyed piece (CONTENT_V3_PROMPTS_CANONICAL.md, items B.openings,
@@ -46,7 +46,16 @@ export const BLUEPRINT_PIECE_CANONICAL_KEYS = Object.freeze({
   question_guide: 'type.question_guide',
   topic_guide: 'type.topic_guide',
   numbered: 'numbered_titles',
+  // Changes of 23 Nov 2026: 6.4 (added to every OPENING) and 6.3 (the quick answer SUMMARY piece).
+  opening_rule: 'opening.rule',
+  summary_quick_answer: 'summary.quick_answer',
 } as const satisfies Record<string, CanonicalPieceKey>);
+
+/**
+ * Keys added on 23 Nov 2026. A record stored before them (migration 026, or edited in the panel)
+ * lacks them; parseBlueprintPieces() fills them from code instead of discarding the whole record.
+ */
+export const NOV23_PIECE_KEYS: readonly string[] = ['opening_rule', 'summary_quick_answer'];
 
 export const BLUEPRINT_PIECES_V1: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(Object.entries(BLUEPRINT_PIECE_CANONICAL_KEYS).map(([k, ck]) => [k, CANONICAL_PIECES[ck].text])),
@@ -58,7 +67,13 @@ export const BLUEPRINT_PIECES_V1: Readonly<Record<string, string>> = Object.free
  */
 export function pieceText(pieces: Readonly<Record<string, string>>, key: string): string {
   const raw = pieces[key] ?? '';
-  return raw.startsWith(`${key}: `) ? raw.slice(key.length + 2) : raw;
+  // The canonical prefix is the last part of the canonical key ("opening.rule" → "rule: "); for the
+  // older keys it equals the code key ("reader_situation: ").
+  const canonical = (BLUEPRINT_PIECE_CANONICAL_KEYS as Record<string, string>)[key];
+  for (const prefix of [`${key}: `, canonical ? `${canonical.split('.').pop()}: ` : null]) {
+    if (prefix && raw.startsWith(prefix)) return raw.slice(prefix.length);
+  }
+  return raw;
 }
 
 export const OPENINGS = ['reader_situation', 'reader_stakes', 'direct_question', 'contrarian_claim', 'myth_correction'] as const;
@@ -82,11 +97,15 @@ export const BLUEPRINT_DIRECTIVES_DEF = {
   fallback: JSON.stringify(BLUEPRINT_PIECES_V1, null, 2),
 };
 
-/** An admin-edited record: every known key must be a non-empty string, else the default is used. */
+/**
+ * An admin-edited record: every known key must be a non-empty string, else the default is used.
+ * The keys added on 23 Nov (NOV23_PIECE_KEYS) are taken from code when the record lacks them.
+ */
 export function parseBlueprintPieces(raw: string | null | undefined): Record<string, string> | null {
   if (!raw || !raw.trim()) return null;
   try {
-    const v = JSON.parse(raw) as Record<string, unknown>;
+    const v = { ...(JSON.parse(raw) as Record<string, unknown>) };
+    for (const k of NOV23_PIECE_KEYS) if (typeof v[k] !== 'string' || !(v[k] as string).trim()) v[k] = BLUEPRINT_PIECES_V1[k];
     for (const k of Object.keys(BLUEPRINT_PIECES_V1)) if (typeof v[k] !== 'string' || !(v[k] as string).trim()) return null;
     return v as Record<string, string>;
   } catch {

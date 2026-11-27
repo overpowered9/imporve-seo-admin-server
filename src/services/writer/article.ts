@@ -55,6 +55,8 @@ export interface ArticleV3Input {
   ideal_client?: string;
   business_name?: string;
   stand_out?: string;
+  /** 7.2 / 11.1 (23 Nov): what the business can back up. */
+  proof?: string;
   business_pricing?: string;
   business_proof_level: 'standard' | 'regulated';
   /** The post-level check suggested Regulated (topics list or Planner). */
@@ -70,7 +72,7 @@ export interface ArticleV3Input {
   point_of_view?: PointOfView;
   tone?: string;
   cta?: { text?: string; url?: string; phone?: string };
-  post_answers?: Array<{ question: string; answer: string }>;
+  post_answers?: Array<{ question: string; answer: string; id?: string }>;
   anything_else?: string;
   pins?: BlueprintPins;
   /** The site's last 20 v3 posts (newest first) plus this bulk batch's earlier ones. */
@@ -264,10 +266,12 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     business_name: input.business_name,
     niche: niche.context.nicheLabel,
     reach: input.reach,
+    proof_level: proof_level,
     target_town: input.reach === 'local' ? input.target_town : undefined,
     featured_service: input.featured_service,
     business_description: input.business_description,
     stand_out: input.stand_out,
+    proof: input.proof,
     ideal_client: input.ideal_client,
     tone: input.tone,
     point_of_view: input.point_of_view,

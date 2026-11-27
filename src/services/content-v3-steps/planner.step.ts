@@ -4,7 +4,10 @@
  * Runs on "Approve title" with the low-cost model. Code builds the data tags, the model answers
  * JSON, and code checks it per the doc: valid JSON, post_size not below <minimum_size>, FAQ
  * questions 1–5 when there is evidence (0–5 without, conflict C2) and none repeating a body
- * question, at most 2 owner questions; up to 3 attempts.
+ * question, at most 10 owner questions (5.1, 23 Nov; was 2), ranked; up to 3 attempts.
+ *
+ * 23 Nov: the data adds <stand_out> and <proof> (5.2: body questions tie to a business specific)
+ * and <ranking_headings> (2.1/5.4: the subtopics ranking pages cover; Planner only).
  *
  * Option B adds, only when keyword data is in effect AND available (V2 prompt):
  *   <keyword_data>   30 related keywords, in the USER message
@@ -23,8 +26,8 @@ import { promptVersionLabel, runModelCall } from '../model-call.js';
 import { V3_STEP_PROMPT_DEFS } from './prompts.js';
 import { selectRecentPosts, type ScoredPost } from './recent-posts.js';
 import { normalizeQuestion, resolveStepKeywordData, str, strList, type StepDeps, type StepResultBase } from './step-common.js';
-import { DEFAULT_SIZE_OPTIONS, POST_SIZES, type PostSize, type RecentPost, type ResearchInput, type SearchDataInput } from './types.js';
-import { joinBlocks, recentPostsBlock, researchBlock, searchDataBlock, tag } from './xml.js';
+import { DEFAULT_SIZE_OPTIONS, POST_SIZES, type PostSize, type RankingHeadingsPage, type RecentPost, type ResearchInput, type SearchDataInput } from './types.js';
+import { joinBlocks, rankingHeadingsBlock, recentPostsBlock, researchBlock, searchDataBlock, tag } from './xml.js';
 
 export interface PlannerStepInput {
   title: string;
@@ -37,7 +40,10 @@ export interface PlannerStepInput {
   target_town?: string;
   featured_service?: string;
   business_description?: string;
+  stand_out?: string;
+  proof?: string;
   search_data?: SearchDataInput;
+  ranking_headings?: RankingHeadingsPage[];
   research?: ResearchInput;
   size_options?: Partial<Record<PostSize, string>>;
   minimum_size?: PostSize;
@@ -100,7 +106,7 @@ export interface PlannerStepResult extends StepResultBase {
 export const PLANNER_MAX_TOKENS = 8000;
 export const BODY_QUESTIONS_MAX = 9;
 export const FAQ_QUESTIONS_MAX = 5;
-export const OWNER_QUESTIONS_MAX = 2;
+export const OWNER_QUESTIONS_MAX = 10;
 export const THEIR_WORDS_MAX = 8;
 export const DEMAND_NOTES_MAX_CHARS = 240;
 export const OVERLAP_REASON_MAX_CHARS = 300;
@@ -124,7 +130,10 @@ export function buildPlannerUserMessage(
     tag('target_town', input.target_town),
     tag('featured_service', input.featured_service),
     tag('business_description', input.business_description),
+    tag('stand_out', input.stand_out),
+    tag('proof', input.proof),
     searchDataBlock(input.search_data),
+    rankingHeadingsBlock(input.ranking_headings),
     researchBlock(input.research),
     tag('size_options', POST_SIZES.map((s) => `${s}: ${sizes[s]}`).join(' | ')),
     tag('minimum_size', input.minimum_size), // left out when the title has no number (data contract)
