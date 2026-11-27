@@ -8,6 +8,7 @@ import {
   guardedGet,
   isPrivateAddress,
   resolveRankingUrl,
+  urlFromBreadcrumb,
   GuardError,
   type RankingCandidate,
   type RawResponse,
@@ -133,5 +134,29 @@ describe('2.1 ranking headings: the headings', () => {
     assert.equal(unresolved.pages.length, 0);
     const off = await collectRankingHeadings(local, async () => [], { enabled: false });
     assert.equal(off.status, 'disabled');
+  });
+
+  test("Google's bot check on the redirect: the page address is rebuilt from a whole-path breadcrumb (Phase 7)", async () => {
+    assert.equal(urlFromBreadcrumb('https://www.homeguide.com › costs › water-heater-repair-cost'), 'https://www.homeguide.com/costs/water-heater-repair-cost');
+    assert.equal(urlFromBreadcrumb('https://www.yelp.com › Active Life'), null, 'display text with a space');
+    assert.equal(urlFromBreadcrumb('120+ comments · 1 year ago'), null);
+    assert.equal(urlFromBreadcrumb('https://www.example.com › … › repair-cost'), null, 'a cut path');
+    assert.equal(urlFromBreadcrumb('https://www.example.com'), null, 'a host alone');
+    assert.equal(urlFromBreadcrumb('https://beardedbrothersroofingtx.com › roof-leak-repair...'), null, 'cut with three dots (seen live)');
+    assert.equal(urlFromBreadcrumb('https://getroofsmart.com › Blog'), null, 'a section page, not the article (seen live)');
+    assert.equal(urlFromBreadcrumb('https://www.elocal.com › resources › roofing › cost-guide'), 'https://www.elocal.com/resources/roofing/cost-guide');
+    assert.equal(urlFromBreadcrumb('ftp://x.com › a'), null);
+    assert.equal(urlFromBreadcrumb(undefined), null);
+    const logs: string[] = [];
+    const page = `<article><h2>One</h2><h2>Two</h2></article>`;
+    const fetched: string[] = [];
+    const r = await collectRankingHeadings(
+      [{ ...cand('homeguide.com', 'Cost'), breadcrumb: 'https://www.homeguide.com › costs › water-heater-repair-cost' }, cand('b.com', 'B'), cand('c.com', 'C')],
+      async () => [],
+      { resolve: async (u) => (u.includes('homeguide') ? null : u.replace('https://google.com/goto?url=', 'https://')), get: async (u) => { fetched.push(u); return { url: u, status: 200, contentType: 'text/html', body: page, location: null }; }, log: (l) => logs.push(l) },
+    );
+    assert.ok(fetched.includes('https://www.homeguide.com/costs/water-heater-repair-cost'));
+    assert.deepEqual(r.tried.map((t) => `${t.site}:${t.result}:${t.via}`), ['homeguide.com:ok:breadcrumb', 'b.com:ok:redirect', 'c.com:ok:redirect']);
+    assert.match(logs[0], /homeguide\.com:ok\(breadcrumb\)/);
   });
 });

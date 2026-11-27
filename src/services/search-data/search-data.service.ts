@@ -28,7 +28,8 @@ import { runTag } from '../run-context.js';
 import { extractSite } from '../keyword-data/serp-signal.service.js';
 
 export interface SerpParsed {
-  titles: Array<{ text: string; domain: string; url: string }>;
+  /** breadcrumb: as DataForSEO gives it; ranking headings rebuild a URL from it when Google blocks the redirect. */
+  titles: Array<{ text: string; domain: string; url: string; breadcrumb?: string }>;
   questions: string[];
   related: string[];
   /** 13.6: titles, descriptions and addresses of organic, local pack and maps items (state check). */
@@ -55,7 +56,8 @@ export function parseSerp(results: DfsSerpResult[]): SerpParsed {
         // P0-16 (23 Nov 2026): DataForSEO returns `domain` "google.com" and a google.com/goto?url=…
         // redirect for every organic result, so the domain is read the way the Keyword Finder reads
         // it (extractSite: breadcrumb, then website_name). Nothing about the DataForSEO call changes.
-        if (text) out.titles.push({ text, domain: extractSite(item as { breadcrumb?: string | null; website_name?: string | null; domain?: string | null }), url: clean(item.url) });
+        const breadcrumb = clean((item as { breadcrumb?: unknown }).breadcrumb);
+        if (text) out.titles.push({ text, domain: extractSite(item as { breadcrumb?: string | null; website_name?: string | null; domain?: string | null }), url: clean(item.url), ...(breadcrumb ? { breadcrumb } : {}) });
       } else if (item.type === 'people_also_ask') {
         for (const el of item.items ?? []) {
           const q = typeof el === 'string' ? clean(el) : clean((el as DfsSerpItem).title);
@@ -268,8 +270,8 @@ export async function lookupSearchData(req: SearchDataRequest, deps: SearchDataD
 
   const local_domains = [...new Set(lt.titles.map((t) => t.domain).filter(Boolean))];
   const ranking_pages: RankingCandidate[] = [
-    ...lt.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'local' as const })),
-    ...nt.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'national' as const })),
+    ...lt.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'local' as const, ...(t.breadcrumb ? { breadcrumb: t.breadcrumb } : {}) })),
+    ...nt.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'national' as const, ...(t.breadcrumb ? { breadcrumb: t.breadcrumb } : {}) })),
   ];
   const expectedState =
     'location_name' in resolution && resolution.location_name ? stateName(resolution.location_name.split(',')[1]) : stateName(parseTown(target, req.state_hint).state);

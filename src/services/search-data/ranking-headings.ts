@@ -38,6 +38,8 @@ export interface RankingCandidate {
   /** extractSite(): the real host, from the breadcrumb or website_name. */
   site: string;
   scope: Scope;
+  /** As DataForSEO gives it ("https://www.homeguide.com › costs › water-heater-repair-cost"). */
+  breadcrumb?: string;
 }
 
 export type PageKind = 'article' | 'directory' | 'video' | 'social' | 'shop';
@@ -258,6 +260,35 @@ export async function resolveRankingUrl(url: string, o: GuardedGetOptions = {}):
   }
 }
 
+/**
+ * The page address rebuilt from a breadcrumb that is a whole path: "https://www.homeguide.com ›
+ * costs › water-heater-repair-cost" → https://www.homeguide.com/costs/water-heater-repair-cost.
+ * Null for display text ("120+ comments · 1 year ago"), a cut path ("… › repair-cost",
+ * "roof-leak-repair..."), a host alone, a section ("› Blog": the last segment must look like a slug),
+ * or anything that is not a plain path segment.
+ *
+ * Found in the Phase 7 10-keyword run (27 Nov): for about half the results Google answers the
+ * google.com/goto redirect with its "Verifying your request" check (HTTP 200, JavaScript) instead
+ * of a 302, so the redirect cannot be followed; the breadcrumb is then the only route to the page.
+ */
+export function urlFromBreadcrumb(breadcrumb: string | null | undefined): string | null {
+  const parts = String(breadcrumb ?? '').split(/\s+›\s+/).map((p) => p.trim());
+  if (parts.length < 2) return null;
+  let base: URL;
+  try {
+    base = new URL(parts[0]);
+  } catch {
+    return null;
+  }
+  if ((base.protocol !== 'https:' && base.protocol !== 'http:') || base.pathname !== '/' || base.search || base.hash) return null;
+  const segs = parts.slice(1);
+  if (segs.some((s) => !/^[\p{L}\p{N}._~%+-]+$/u.test(s) || /\.\.|…/.test(s))) return null;
+  // The last segment must look like an article slug ("water-heater-repair-cost"): "› Blog" or
+  // "› Resources" would rebuild a section page, whose headings are other posts' titles.
+  if (!/[-_]/.test(segs[segs.length - 1])) return null;
+  return `${base.origin}/${segs.join('/')}`;
+}
+
 // ------------------------------------------------------------------ headings
 
 const BOILERPLATE = /^(?:related (?:posts|articles)|recent (?:posts|articles)|leave a (?:reply|comment)|comments?|share(?: this)?|categories|tags|subscribe|newsletter|about (?:us|the author)|follow us|contact(?: us)?|search|menu|navigation|footer|sidebar|you may also like|more from|popular posts|table of contents|in this article|sign up|log in|cookie)/i;
@@ -287,7 +318,8 @@ export interface RankingHeadingsResult {
   status: 'ok' | 'no_articles' | 'unavailable' | 'disabled';
   used: 'local' | 'national' | 'none';
   /** Per candidate tried: site and what happened (for the log and the tester). */
-  tried: Array<{ site: string; scope: Scope; result: 'ok' | 'unresolved' | 'fetch_failed' | 'no_headings' }>;
+  /** via: how the real page address was found (the redirect, or rebuilt from the breadcrumb). */
+  tried: Array<{ site: string; scope: Scope; result: 'ok' | 'unresolved' | 'fetch_failed' | 'no_headings'; via?: 'redirect' | 'breadcrumb' }>;
   ms: number;
 }
 
@@ -312,7 +344,8 @@ export async function collectRankingHeadings(
   const started = now();
   if (deps.enabled === false) return { pages: [], status: 'disabled', used: 'none', tried: [], ms: 0 };
   const maxPages = deps.maxPages ?? 3;
-  const timeoutMs = deps.timeoutMs ?? 5_000;
+  // 8 s, as for the redirect: a normal article page measured 5.1 s from here (27 Nov).
+  const timeoutMs = deps.timeoutMs ?? 8_000;
   const get = deps.get ?? ((u: string) => guardedGet(u, { timeoutMs }));
   const resolve = deps.resolve ?? ((u: string) => resolveRankingUrl(u, { timeoutMs: Math.max(timeoutMs, 8_000) }));
 
@@ -323,27 +356,30 @@ export async function collectRankingHeadings(
   const candidates = chosen.pages.slice(0, maxPages + 2);
   const results = await Promise.all(
     candidates.map(async (c) => {
-      const real = await resolve(c.url).catch(() => null);
+      const resolved = await resolve(c.url).catch(() => null);
+      const fromCrumb = resolved ? null : urlFromBreadcrumb(c.breadcrumb);
+      const real = resolved ?? fromCrumb;
+      const via = resolved ? ('redirect' as const) : ('breadcrumb' as const);
       if (!real) return { c, result: 'unresolved' as const, headings: [] as string[] };
       try {
         const r = await get(real);
-        if (r.status !== 200 || !r.body) return { c, result: 'fetch_failed' as const, headings: [] };
+        if (r.status !== 200 || !r.body) return { c, result: 'fetch_failed' as const, headings: [], via };
         const headings = extractHeadings(r.body);
-        return { c, result: headings.length >= 2 ? ('ok' as const) : ('no_headings' as const), headings };
+        return { c, result: headings.length >= 2 ? ('ok' as const) : ('no_headings' as const), headings, via };
       } catch {
-        return { c, result: 'fetch_failed' as const, headings: [] };
+        return { c, result: 'fetch_failed' as const, headings: [], via };
       }
     }),
   );
   for (const r of results) {
-    tried.push({ site: r.c.site, scope: r.c.scope, result: r.result });
+    tried.push({ site: r.c.site, scope: r.c.scope, result: r.result, ...('via' in r && r.via ? { via: r.via } : {}) });
     if (r.result === 'ok' && pages.length < maxPages) pages.push({ scope: r.c.scope, headings: r.headings });
   }
   const status: RankingHeadingsResult['status'] = pages.length ? 'ok' : chosen.used === 'none' ? 'no_articles' : 'unavailable';
   const ms = now() - started;
   log(
     `[content-v3] ranking-headings run=${deps.runId ?? '-'} status=${status} used=${chosen.used} local_articles=${chosen.localArticles} ` +
-      `pages=${pages.length}/${candidates.length} tried=${tried.map((t) => `${t.site}:${t.result}`).join(',') || '-'} ms=${ms}`,
+      `pages=${pages.length}/${candidates.length} tried=${tried.map((t) => `${t.site}:${t.result}${t.via === 'breadcrumb' ? '(breadcrumb)' : ''}`).join(',') || '-'} ms=${ms}`,
   );
   return { pages, status, used: chosen.used, tried, ms };
 }
