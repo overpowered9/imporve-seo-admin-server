@@ -685,6 +685,52 @@ describe('23 Nov chain: Writer → Cleanup → integrity → validator → Repai
     assert.match(logs.join('\n'), /cleanup run=- failed: .* keeping the Writer's article/);
   });
 
+  test('a note before the article (seen in the STOP 2 Repair probes) is dropped and logged, not a failed attempt', async () => {
+    const { parseRepairOutput, parseCleanupOutput } = await import('./audit-steps.js');
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const html = htmlOf(writerText(input));
+    const note = 'Looking at the failures:\n\n1. **word_count**: I can add a detail inside an existing <p> paragraph.\n\n';
+    const r = parseRepairOutput(`${note}${repairText(html)}`);
+    assert.equal(r.html, html);
+    assert.equal(r.preamble_chars, note.length);
+    assert.equal(parseCleanupOutput(cleanupText(html)).preamble_chars, 0);
+    assert.throws(() => parseRepairOutput(`I could not repair it.\n${REPAIR_MARKER}\n{"not_fixed":[]}`), /text before the article/);
+    // Through the chain: the swap-test Repair still runs on its first attempt.
+    const w = writerText(input);
+    const s = scripted([w, cleanupText(htmlOf(w), { ...AUDIT_OK, swap_test: { pass: false, reason: 'x' } }), `${note}${repairText(htmlOf(w).replace('</p><p>', ' Most of our repairs are a thermostat or an element.</p><p>'))}`]);
+    const logs: string[] = [];
+    const out = await generateArticleV3({ ...input, post_answers: answers } as ArticleV3Input, NEW_DEPS(s.call, logs));
+    assert.equal(s.systems.length, 3, 'no second Repair attempt');
+    assert.equal(out.repair.status, 'ok');
+    assert.match(logs.join('\n'), /repair run=- note before the article dropped \(\d+ chars\)/);
+  });
+
+  test('10.5: a too-short article is reported, never sent to Repair as a failure (STOP 2 probes P7, P8 padded)', async () => {
+    const input = INPUT({ meta_on_approve: true, post_size: 'large' } as Partial<ArticleV3Input>);
+    const w = writerText(input, (h) => h, 130); // far below Large's 2,400
+    const s = scripted([w, cleanupText(htmlOf(w))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    assert.equal(s.systems.length, 2, 'Writer + Cleanup, no Repair');
+    assert.deepEqual(r.validator.issues.filter((i) => i.severity === 'error').map((i) => i.code), ['word_count']);
+    assert.equal(r.repair.status, 'skipped');
+    assert.equal(r.repair.ran, false);
+    assert.equal(r.repair.not_fixed.length, 1);
+    assert.equal(r.repair.not_fixed[0].check, 'word_count');
+    assert.match(r.repair.not_fixed[0].reason, /^\d+ words; this size needs 2400 to 3600$/);
+    assert.equal(r.repair.not_fixed[0].message, 'The article is shorter or longer than its size; it was not padded or cut.');
+    assert.match(logs.join('\n'), /repair run=- skipped: the article is only too short .* reported, not padded \(10\.5\)/);
+    // Too short AND a failed swap test: Repair runs for the swap test only; the shortfall is reported.
+    const s2 = scripted([w, cleanupText(htmlOf(w), { ...AUDIT_OK, swap_test: { pass: false, reason: 'x' } }), repairText(htmlOf(w))]);
+    const r2 = await generateArticleV3({ ...input, post_answers: answers } as ArticleV3Input, NEW_DEPS(s2.call));
+    assert.equal(s2.systems.length, 3);
+    assert.equal(r2.repair.ran, true);
+    assert.ok(r2.repair.failures.some((f) => f.check === 'swap_test'));
+    assert.ok(!r2.repair.failures.some((f) => f.check === 'word_count'), 'no word_count failure sent to Repair');
+    assert.doesNotMatch(s2.users[2], /check="word_count"/);
+    assert.deepEqual(r2.repair.not_fixed.map((x) => x.check), ['word_count'], 'still short after Repair: reported');
+  });
+
   test('swap test failed → Repair runs once with check="swap_test"; the repaired article is kept', async () => {
     const input = INPUT({ meta_on_approve: true, post_answers: answers } as Partial<ArticleV3Input>);
     const w = writerText(input);
@@ -779,6 +825,11 @@ describe('23 Nov: integrity check, validator additions, link dedupe', async () =
     assert.equal(copiedRun('Beginners are better off leaving advanced poses like headstands for later.', claim), null);
     // Numbers and units do not break a run: a copy with another figure is still a copy.
     assert.ok(copiedRun('A little yoga every day, even 15 minutes, is better than once every few weeks.', 'A little yoga every day, even 10 minutes, is better than once every few weeks.') !== null);
+    // Quoted in the paragraph's own wording, function words and token-free (what Repair is told to rewrite).
+    assert.equal(
+      copiedRun('Good news: on a first visit you most likely don\u2019t need to bring anything but water and a towel [S16], since studios rent mats.', 'On a first visit you most likely don\'t need to bring anything but water and a towel, and many studios rent mats.'),
+      "first visit you most likely don't need to bring anything but water and a towel",
+    );
   });
 
   test('phrase lists come from <rules_human_style>; the connective limit leaves "and", "but", "so" alone', () => {
@@ -803,6 +854,12 @@ describe('23 Nov: integrity check, validator additions, link dedupe', async () =
     assert.ok(c.some((x) => x.startsWith('limit_overused@section 3')));
     assert.ok(c.some((x) => x.startsWith('limit_connectives@section 3')));
     assert.ok(c.some((x) => x.startsWith('spelling_variant@section 3')));
+    // One spelling issue for the article, naming every word and place (not one line per paragraph).
+    const r3 = v('<h2 data-iseo="body">Repair or replace</h2><p>The colour changes.</p><p>Labour is billed by the hour.</p><h2 data-iseo="body">Older tanks</h2><p>Mould grows.</p>');
+    const sp = r3.issues.filter((i) => i.code === 'spelling_variant');
+    assert.equal(sp.length, 1);
+    assert.equal(sp[0].detail, 'colour, labour, mould');
+    assert.equal(sp[0].where, 'section 2 (Repair or replace), paragraph 1; section 2 (Repair or replace), paragraph 2; section 3 (Older tanks), paragraph 1');
     const r2 = v('<h2 data-iseo="body">Why repairs cost more?</h2><p>A part costs more.</p><h2 data-iseo="body">Repair or replace</h2><p>Older tanks often leak.</p>');
     assert.ok(!codes(r2).some((x) => x.startsWith('question_headings')), 'one of two is a question: allowed (no more than half)');
     assert.ok(!codes(r2).some((x) => x.startsWith('business_name')), 'the intro and the closing do not count');

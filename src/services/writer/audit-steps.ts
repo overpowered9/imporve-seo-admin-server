@@ -127,19 +127,34 @@ export const repairJsonSchema = z.object({
 });
 export type RepairJson = z.infer<typeof repairJsonSchema>;
 
-/** Article, marker, JSON — the same rules as the Writer's output (nothing before, JSON last). */
-function splitOutput<S extends z.ZodTypeAny>(text: string, marker: string, schema: S): { html: string; json: z.infer<S> } {
+/** A line that opens the article: a block element at the start of a line. */
+const ARTICLE_START = /(^|\n)[ \t]*(?=<(?:p|h2|h3|ul|ol|table|div|section|blockquote)\b)/i;
+
+/**
+ * Article, marker, JSON — the Writer's output rules (JSON last), with one difference: a note before
+ * the article is dropped, not a failed attempt. In the STOP 2 Repair probes the writing model opened
+ * 3 of 8 outputs, on both attempts, with its own plan ("Looking at the failures: …"), so the step
+ * failed and the article went out unrepaired. What follows the note is still checked (integrity,
+ * validator), and `preamble_chars` goes to the log.
+ */
+function splitOutput<S extends z.ZodTypeAny>(text: string, marker: string, schema: S): { html: string; json: z.infer<S>; preamble_chars: number } {
   const raw = String(text ?? '');
   const at = raw.lastIndexOf(marker);
   if (at < 0) throw new Error(`missing ${marker}`);
-  const html = raw.slice(0, at).replace(/^\s*```(?:html)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
-  if (!html.startsWith('<')) throw new Error('text before the article');
+  let html = raw.slice(0, at).replace(/^\s*```(?:html)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+  let preamble_chars = 0;
+  if (!html.startsWith('<')) {
+    const m = ARTICLE_START.exec(html);
+    if (!m) throw new Error('text before the article');
+    preamble_chars = m.index + m[0].length;
+    html = html.slice(preamble_chars).trim();
+  }
   if (html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().length < 200) throw new Error('article too short');
   const tail = raw.slice(at + marker.length);
   const start = tail.indexOf('{');
   const end = tail.lastIndexOf('}');
   if (start < 0 || end < start) throw new Error('no JSON after the marker');
-  return { html, json: schema.parse(JSON.parse(tail.slice(start, end + 1))) };
+  return { html, json: schema.parse(JSON.parse(tail.slice(start, end + 1))), preamble_chars };
 }
 
 export const parseCleanupOutput = (text: string) => splitOutput(text, AUDIT_MARKER, cleanupAuditSchema);
@@ -175,11 +190,11 @@ export interface AuditStepResult<T> {
   prompt_version: string;
 }
 
-async function runAuditStep<T>(step: 'cleanup' | 'repair', templateType: string, user: string, parse: (t: string) => { html: string; json: T }, d: AuditStepDeps): Promise<AuditStepResult<T>> {
+async function runAuditStep<T>(step: 'cleanup' | 'repair', templateType: string, user: string, parse: (t: string) => { html: string; json: T; preamble_chars?: number }, d: AuditStepDeps): Promise<AuditStepResult<T>> {
   const now = d.now ?? (() => Date.now());
   const t0 = now();
   const promptVersion = promptVersionLabel({ templateType, source: d.source, dbVersion: d.dbVersion, text: d.system });
-  const r = await runModelCall<{ html: string; json: T }>({
+  const r = await runModelCall<{ html: string; json: T; preamble_chars?: number }>({
     step,
     model: d.model,
     promptVersion,
@@ -195,6 +210,7 @@ async function runAuditStep<T>(step: 'cleanup' | 'repair', templateType: string,
     now,
     deadlineAt: d.deadlineAt,
   });
+  if (r.value.preamble_chars) d.log?.(`[content-v3] ${step} run=${d.runId ?? '-'} note before the article dropped (${r.value.preamble_chars} chars)`);
   // The same allowlist as the Writer's article (tokens kept; links only to the CTA).
   const clean = sanitizeArticle(r.value.html, { ctaUrl: d.ctaUrl });
   return { html: clean.html, json: r.value.json, cost_usd: r.cost_usd, usage: r.usage, attempts: r.attempts.length, ms: now() - t0, prompt_version: promptVersion };

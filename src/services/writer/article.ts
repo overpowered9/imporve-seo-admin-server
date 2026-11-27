@@ -154,6 +154,18 @@ export function skipSecondRun(report: ValidatorReport, sourceCount: number): boo
   return codes.length > 0 && codes.every((c) => c === 'regulated_sources') && sourceCount < 3;
 }
 
+/**
+ * 10.5 "undersize is reported, never padded": an article shorter than its size never goes to Repair
+ * as a failure; the shortfall is reported instead. Repair's own rule says the same ("The article is
+ * shorter than its size range: report it. Never pad."), yet in the STOP 2 probes it padded every
+ * time it was given the failure: +18.5% words when the shortfall was the only failure (P8), +22.7%
+ * with the CDC arrival figures when it came with a failed swap test (P7). Repair still gets every
+ * other failure; an article that is too long still goes to it.
+ */
+export function isUndersize(report: ValidatorReport, size: PostSize): boolean {
+  return report.word_count < SIZE_RANGE[size][0] && report.issues.some((i) => i.severity === 'error' && i.code === 'word_count');
+}
+
 export interface ArticleV3Result {
   content: string;
   meta_title: string;
@@ -496,11 +508,22 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
       repair.status = 'skipped';
       log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — repair skipped (regulated sources need research: ${Object.keys(sources).length} source(s))`);
     } else if (repairMode === 'prompt') {
-      if (timeLeft() < AUDIT_STEP_MIN_MS) {
+      // 10.5: a shortfall is reported, never sent to Repair (see isUndersize).
+      const [lo, hi] = SIZE_RANGE[input.post_size];
+      const shortItem = (r: ValidatorReport) => {
+        const item = { check: 'word_count', reason: `${r.word_count} words; this size needs ${lo} to ${hi}` };
+        return { ...item, message: notFixedMessage(item) };
+      };
+      const undersize = isUndersize(best.report, input.post_size);
+      const failures = failuresFrom(best.report.issues.filter((x) => !(undersize && x.code === 'word_count')), swapFailed, audit?.swap_test.reason);
+      if (!failures.length) {
+        repair.status = 'skipped';
+        repair.not_fixed = [shortItem(best.report)];
+        log(`[content-v3] repair run=${deps.runId ?? '-'} skipped: the article is only too short (${best.report.word_count} words; this size needs ${lo} to ${hi}); reported, not padded (10.5)`);
+      } else if (timeLeft() < AUDIT_STEP_MIN_MS) {
         repair.status = 'skipped';
         log(`[content-v3] repair run=${deps.runId ?? '-'} skipped (deadline: ${Math.round(timeLeft() / 1000)} s left)`);
       } else {
-        const failures = failuresFrom(best.report.issues, swapFailed, audit?.swap_test.reason);
         repair.failures = failures;
         repair.ran = true;
         try {
@@ -526,6 +549,7 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
             repair.status = 'ok';
             if (better) best = { ...best, html: r.html, report: next };
           }
+          if (isUndersize(best.report, input.post_size) && !repair.not_fixed.some((x) => x.check === 'word_count')) repair.not_fixed.push(shortItem(best.report));
           log(
             `[content-v3] repair run=${deps.runId ?? '-'} failures=${failures.map((f) => f.check).join(',')} status=${repair.status} kept=${repair.kept} ` +
               `integrity=${integrity.ok ? 'ok' : `broken items=[${integrity.broken.map((b) => b.item).join(',')}]`} not_fixed=${notFixed.map((x) => `${x.check}:${x.reason}`).join(',') || '-'} ` +

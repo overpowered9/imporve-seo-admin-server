@@ -238,12 +238,24 @@ export function spellingVariant(language: string | undefined): 'us' | 'uk' | nul
 const UNITS = new Set(['percent', 'feet', 'foot', 'ft', 'inch', 'inches', 'miles', 'mile', 'hours', 'hour', 'minutes', 'minute', 'days', 'day', 'weeks', 'week', 'months', 'month', 'years', 'year', 'dollars', 'dollar', 'pounds', 'gallons', 'gallon', 'degrees', 'meters', 'metres', 'kg', 'lbs', 'mph', 'sq']);
 /** Short function words: not counted, so a run is 8 CONTENT words (see COPIED_RUN). */
 const FUNCTION_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'of', 'to', 'in', 'on', 'at', 'for', 'by', 'with', 'from', 'as', 'is', 'are', 'be', 'it', 'its', 'that', 'this', 'such']);
-/** Words of a text for the copied-wording check: numbers, units, names and function words dropped. */
-function runWords(t: string, names: Set<string>): string[] {
-  return apos(t).toLowerCase().replace(/\[\s*s\d{1,3}[^\]]*\]/g, ' ').split(/[^\p{L}\p{N}']+/u)
-    .map((w) => w.replace(/^'+|'+$/g, ''))
-    .filter((w) => w && !/\d/.test(w) && !UNITS.has(w) && !names.has(w) && !FUNCTION_WORDS.has(w));
+/**
+ * Words of a text for the copied-wording check: numbers, units, names and function words dropped.
+ * Each word keeps its place in apos(t), so a run can be quoted in the text's own wording.
+ */
+function runTokens(t: string, names: Set<string>): Array<{ w: string; start: number; end: number }> {
+  const s = apos(t).replace(/\[\s*[Ss]\d{1,3}[^\]]*\]/g, (m) => ' '.repeat(m.length));
+  const out: Array<{ w: string; start: number; end: number }> = [];
+  for (const m of s.matchAll(/[\p{L}\p{N}']+/gu)) {
+    const raw = m[0];
+    const lead = raw.length - raw.replace(/^'+/, '').length;
+    const trail = raw.length - raw.replace(/'+$/, '').length;
+    const w = raw.slice(lead, raw.length - trail).toLowerCase();
+    if (!w || /\d/.test(w) || UNITS.has(w) || names.has(w) || FUNCTION_WORDS.has(w)) continue;
+    out.push({ w, start: (m.index ?? 0) + lead, end: (m.index ?? 0) + raw.length - trail });
+  }
+  return out;
 }
+const runWords = (t: string, names: Set<string>): string[] => runTokens(t, names).map((x) => x.w);
 /** Capitalised words inside a claim (not its first word): names, to be ignored. */
 function namesIn(claim: string): string[] {
   return claim.split(/\s+/).slice(1).filter((w) => /^[A-Z][\p{L}'-]+/u.test(w)).map((w) => w.toLowerCase().replace(/[^\p{L}'-]/gu, ''));
@@ -255,17 +267,25 @@ function namesIn(claim: string): string[] {
  * Nathan in the threshold report.
  */
 export const COPIED_RUN = 8;
-/** 10.2: the first run of COPIED_RUN words a paragraph shares with a claim, or null. */
+/**
+ * 10.2: the first run of COPIED_RUN or more words a paragraph shares with a claim (the whole copied
+ * stretch), or null. Returned in the paragraph's own wording, function words included: Repair is
+ * told what to rewrite (the STOP 2 run had sent it the bare content words, "you most likely don't
+ * need bring anything bring").
+ */
 export function copiedRun(paragraph: string, claim: string, n = COPIED_RUN): string | null {
   const names = new Set(namesIn(claim));
   const c = runWords(claim, names);
   if (c.length < n) return null;
   const grams = new Set<string>();
   for (let i = 0; i + n <= c.length; i++) grams.add(c.slice(i, i + n).join(' '));
-  const p = runWords(paragraph, names);
+  const p = runTokens(paragraph, names);
+  const at = (k: number) => grams.has(p.slice(k, k + n).map((x) => x.w).join(' '));
   for (let i = 0; i + n <= p.length; i++) {
-    const g = p.slice(i, i + n).join(' ');
-    if (grams.has(g)) return g;
+    if (!at(i)) continue;
+    let j = i;
+    while (j + 1 + n <= p.length && at(j + 1)) j++;
+    return apos(paragraph).slice(p[i].start, p[j + n - 1].end);
   }
   return null;
 }
@@ -431,14 +451,20 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   const rare = countPhrases(allText, LIMIT_RARE);
   if (rare > 2) err('limit_rare', 'Stock metaphors or hype words are used more than twice.', foundPhrases(allText, LIMIT_RARE).join(', '), 'whole article');
 
-  // Spelling for <language>.
+  // Spelling for <language>: one issue for the article, naming every word and place (one per
+  // paragraph had shown the owner the same line many times in the STOP 2 compatibility run).
   const variant = spellingVariant(i.language);
   if (variant) {
     const wrong = variant === 'us' ? UK_ONLY : US_ONLY;
+    const words = new Set<string>();
+    const places: string[] = [];
     for (const p of paras) {
       const hits = foundPhrases(p.text, wrong);
-      if (hits.length) err('spelling_variant', `Spelling does not follow ${variant === 'us' ? 'US' : 'UK'} English.`, hits.join(', '), p.where);
+      if (!hits.length) continue;
+      hits.forEach((h) => words.add(h));
+      places.push(p.where);
     }
+    if (places.length) err('spelling_variant', `Spelling does not follow ${variant === 'us' ? 'US' : 'UK'} English.`, [...words].join(', '), places.join('; '));
   }
 
   // Word count inside the size's range (source tokens are not words).
