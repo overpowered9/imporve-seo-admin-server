@@ -37,13 +37,36 @@ export const NOV23_LABEL = 'content-v3 changes 2026-11-23';
 export const NOV23_BACKUP_LABEL = 'pre-changes-2026-11-23';
 
 /**
- * R6 (27 Nov 2026): an active stored value still labelled by migration 026 predates the changes of
- * 23 Nov. When it differs from the code text it is superseded: the code text (the 23 Nov canonical
- * text) is used until migration 029 stores the new text. A version edited in the panel carries
- * another label, so panel edits still win.
+ * The 25 Oct canonical text of each slot, by sha256 (as migration 026 stored it), computed from
+ * origin/main 409ff94 on 27 Nov 2026.
+ */
+export const OCT25_SLOT_SHA256: Readonly<Record<string, string>> = Object.freeze({
+  content_v3_title: 'd0881236521221e777c1c44b2163ced47d4b1ec96c8f88699fae9de38f40e487',
+  content_v3_research: '215b9a5596165443785bc1afd1202d50fb080ab7e8808040f6dd9fa77faa0ad9',
+  content_v3_intelligence: '85e5204b3fad2737dbc09bbc79e35eb3cfddd169b66614a9199cfdf9a7379ee7',
+  content_v3_system: '9e9990574ae08747c05c5fbb231bc0eb71641437b9b09bd1fbe111706baaacc0',
+  content_v3_blueprint_directives: '5093e1d4743bc36ae3bbe7104238401045ad1db7bb7a6db0830d76d37693c9ba',
+  content_v3_niche_standard_piece: '8d3af7e718117f8a31a216489d3468fc1cee0d6c978a53ef016bd727617b8fb6',
+  content_v3_niche_regulated_piece: 'd9c1ffcc94109579df821cf2740d77d4ace3abb40183d0ce93dd84033b519271',
+  content_v3_seo_rules: '0c2b30bddbe16ff8113dd575b7ee71e927236fbf3f77559ef75dd864460ef855',
+  content_v3_rules_local_seo: '0f67a34bc38749d4dd21ea1468da160adff4370ec0c5a80fffec243ce5b55c7b',
+  content_v3_rules_no_invention: '1b97980e58708b01aa6664ee0ae1da7c6690035d0f76b93774aafc52b0f356fe',
+  content_v3_business_context: '8c66342cdfc15ade2fdc0633ca10b86a3eb37c68f408d3565a1498315fc018ce',
+  content_v3_rules_human_style: 'd8c1435f32fd1a690ec5b79532c87a18e3f0b7529a94d5bdde050d80435f6d11',
+  content_v3_rules_formatting: '41ae927867f72ad7eee0275af15b27779219a4ccd907e1d09960669ae7df34f4',
+});
+const OCT25_HASHES = new Set(Object.values(OCT25_SLOT_SHA256));
+
+/**
+ * R6 (27 Nov 2026): a stored value from before the changes of 23 Nov is superseded by the code text
+ * (the 23 Nov canonical text) until migration 029 stores the new text. "From before" = still
+ * labelled by migration 026, or byte for byte the 25 Oct canonical text under any label (found on
+ * the production copy: the Planner holds the 25 Oct text under a panel label, "Version
+ * 11/19/2026"). A real panel edit differs from both, so it still wins.
  */
 export function supersededByCode(label: string | null | undefined, stored: string, code: string): boolean {
-  return label === ARTIFACT_LABEL && stored !== code;
+  if (stored === code) return false;
+  return label === ARTIFACT_LABEL || OCT25_HASHES.has(sha256(stored));
 }
 
 export const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
