@@ -41,6 +41,7 @@
  */
 
 import { collectRankingHeadings } from '../services/search-data/ranking-headings.js';
+import { runBenchmarkChecks } from '../services/content-v3/benchmark/benchmark-checks.js';
 import { nationalRankingPages } from '../services/search-data/search-data.service.js';
 import { scanArticleText } from '../services/content-v3/detector.js';
 import { Router, Request, Response } from 'express';
@@ -561,6 +562,20 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
         cleanup: a.cleanup,
         repair: a.repair,
         owner_answers: a.owner_answers,
+        // Case study 1's checks (CS1–CS19, CS-v) when its fixtures were used (the preset's inputs).
+        benchmark: req.body?.fixtures === 'case-study-1'
+          ? runBenchmarkChecks({
+              html: a.content,
+              validator: a.validator,
+              audit: a.audit,
+              plan: r.plan,
+              writerJson: a.writer_json as { facts_used?: Array<{ from?: unknown }> } | null,
+              postSize: variantFromWords(params!.nos_of_words ?? '1200 to 2400 words'),
+              ctaUrl: params!.cta_url ?? prof.cta_url,
+              sections: a.picks?.sections ?? null,
+              faqCount: a.picks?.faq_count ?? null,
+            })
+          : undefined,
         diagnostics: {
           prompts: r.prompts,
           blueprint_directive: a.messages.blueprint,

@@ -59,6 +59,7 @@
     "prompts:verify": "tsx src/scripts/verify-prompts.ts",
     "keyword-relevance:accuracy": "tsx src/scripts/keyword-relevance-accuracy.ts",
     "v3:ten-keywords": "tsx src/scripts/content-v3-ten-keywords.ts",
+    "v3:benchmark": "tsx src/scripts/content-v3-benchmark.ts",
     "email:preview": "tsx src/scripts/preview-emails.ts",
     "email:requeue": "tsx src/scripts/requeue-blocked-emails.ts",
     "email:test": "tsx src/scripts/send-test-email.ts"
