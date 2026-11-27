@@ -3,7 +3,7 @@
  *
  *   POST /api/v1/content-v3/wizard/title        Generate / Regenerate title (W2, W12, W15, T1–T9)
  *     search data lookup (session-cached) → PROMPT 1 · Title. Only the title goes back to the user;
- *     form, items, main_concern and page_kind are logged and kept in the session for the Planner.
+ *     form, items, main_concern and ranking_pages (3.1, 23 Nov; was page_kind) are logged and kept in the session.
  *     On Regenerate the titles already shown in this session for this keyword are sent as
  *     <previous_titles>. After 3 failed attempts the answer is 200 with title "" and failed: true,
  *     so the title box is left empty for the user to type (T6).
@@ -33,6 +33,7 @@ import { sessionKeySchema } from './content-v3-plugin.handler.js';
 import type { SearchDataRequest } from '../services/search-data/search-data.service.js';
 import type { CachedSearchData } from '../services/search-data/search-data.default.js';
 import type { LocationIndexProvider } from '../services/search-data/locations.js';
+import type { RankingHeadingsResult } from '../services/search-data/ranking-headings.js';
 import { detectTownInKeyword, parseTown } from '../services/search-data/towns.js';
 import { isLocalPost } from '../services/search-data/search-data.service.js';
 import type { PlannerStepInput, PlannerStepOutput, PlannerStepResult } from '../services/content-v3-steps/planner.step.js';
@@ -92,6 +93,10 @@ export const approveSchema = z.object({
   ideal_client: optText(300),
   featured_service: optText(200),
   business_description: optText(1000),
+  /** 5.2 (23 Nov): the Planner ties body questions to these business specifics. */
+  stand_out: optText(600),
+  /** 11.1 (23 Nov): "Proof you can back up" (Planner, Writer, Cleanup, Repair). */
+  proof: optText(600),
   target_town: z.string().trim().max(120).nullable().optional(),
   not_about_location: z.boolean().optional(),
   state_hint: z.string().trim().max(40).nullable().optional(),
@@ -114,6 +119,8 @@ export interface ContentV3WizardDeps {
   runTitle: (input: TitleStepInput, opts: { runId: string; deadlineAt?: number }) => Promise<TitleStepResult>;
   research?: (store: ContentV3Store, ids: Ids, req: ResearchRequest, opts?: { deadlineAt?: number }) => Promise<SessionResearch>;
   runPlanner?: (input: PlannerStepInput, opts: { runId: string; deadlineAt?: number }) => Promise<PlannerStepResult>;
+  /** 2.1 (23 Nov): h2/h3 headings of the ranking pages, for the Planner only. Unset = none. */
+  rankingHeadings?: (store: ContentV3Store, ids: Ids, req: SearchDataRequest, meta: CachedSearchData['meta']) => Promise<RankingHeadingsResult & { cached?: boolean }>;
   /** The editable regulated topics list (registry template), default when unset or invalid. */
   regulatedList?: () => Promise<RegulatedTopicsList>;
   /** The niche settings (registry JSON); for the niche's watch terms in the regulated check. */
@@ -236,12 +243,12 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
       const list = [...shown, o.title].slice(-MAX_PREVIOUS_TITLES);
       await store.mergeSession(userId, websiteId, b.session_key, {
         titles: { keyword: kw, list },
-        title_step: { title: o.title, form: o.form, items: o.items, main_concern: o.main_concern, page_kind: o.page_kind, prompt: result.prompt.label },
+        title_step: { title: o.title, form: o.form, items: o.items, main_concern: o.main_concern, ranking_pages: o.ranking_pages, prompt: result.prompt.label },
         cost: addCost(addCost(session.cost, 'search_data', sd.cached ? 0 : sd.meta.cost_usd), 'title', result.cost_usd),
       });
       // W15: only the title is shown; the rest is logged for testing.
       log(
-        `[content-v3] title run=${b.session_key} form=${o.form} items=${o.items ?? '-'} page_kind="${o.page_kind.slice(0, 120)}" ` +
+        `[content-v3] title run=${b.session_key} form=${o.form} items=${o.items ?? '-'} ranking_pages="${o.ranking_pages.slice(0, 120)}" ` +
           `main_concern="${o.main_concern.slice(0, 120)}" previous=${previous_titles.length} search_data=${sd.cached ? 'session' : 'fresh'} ` +
           `keyword_data=${result.keyword_data.used ? 'used' : 'off'} attempts=${result.attempts.length} cost_usd=${result.cost_usd ?? 'null'} ms=${now() - (deadlineAt - titleMs)}`,
       );
@@ -350,6 +357,11 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
       });
       cost = addCost(cost, 'search_data', sd.cached ? 0 : sd.meta.cost_usd);
 
+      // 2.1: the ranking headings run beside Research (no extra wait); the Planner gets both.
+      const headingsP = deps.rankingHeadings
+        ? deps.rankingHeadings(store, ids, { seed_keyword: b.seed_keyword, language: b.language, reach: b.reach, target_town: b.target_town, not_about_location: b.not_about_location, state_hint: b.state_hint }, sd.meta)
+            .catch((): RankingHeadingsResult => ({ pages: [], status: 'unavailable', used: 'none', tried: [], ms: 0 }))
+        : Promise.resolve(null);
       const research = await deps.research(store, ids, {
         title: check.title,
         seed_keyword: b.seed_keyword,
@@ -364,6 +376,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
       }, { deadlineAt: researchDeadlineAt });
       cost = addCost(cost, 'research', research.cached ? 0 : research.cost_usd);
       const researchInput = research.research ? toResearchInput(research.research) : undefined;
+      const headings = await headingsP;
 
 
       const plannerNiche = deps.nicheSettings ? resolveNiche(b.niche, await deps.nicheSettings().catch(() => DEFAULT_NICHE_SETTINGS)) : resolveNiche(b.niche);
@@ -378,7 +391,10 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         target_town: town,
         featured_service: b.featured_service,
         business_description: b.business_description,
+        stand_out: b.stand_out,
+        proof: b.proof,
         search_data: sd.block ?? undefined,
+        ranking_headings: headings?.pages,
         research: researchInput,
         size_options: DEFAULT_SIZE_OPTIONS,
         // P3.data / data contract: <minimum_size> is "left out when the title has no number".
@@ -431,10 +447,12 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
           proof_level: b.proof_level ?? null,
           featured_service: b.featured_service ?? null,
           business_description: b.business_description ?? null,
+          stand_out: b.stand_out ?? null,
+          proof: b.proof ?? null,
           ideal_client: b.ideal_client ?? null,
         },
         plan,
-        plan_meta: { fallback, minimum_size, prompt: plannerPrompt, research_status: research.status },
+        plan_meta: { fallback, minimum_size, prompt: plannerPrompt, research_status: research.status, ranking_headings: headings ? { status: headings.status, used: headings.used, pages: headings.pages.length } : null },
         ...(b.bulk_batch ? { bulk_batch: b.bulk_batch } : {}),
         regulated,
         cost,
@@ -444,7 +462,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         `[content-v3] approve run=${b.session_key} niche=${nicheRow?.key ?? 'unknown'} proof=${b.proof_level ?? '-'} type=${plan.article_type} size=${plan.post_size} min=${minimum_size} ` +
           `body=${plan.body_questions.length} faq=${plan.faq_questions.length} owner=${plan.owner_questions.length} ` +
           `regulated=${regulated.suggested ? regulated.by : 'no'} research=${research.status}${research.cached ? '(session)' : ''} fallback=${fallback ? 'yes' : 'no'} ` +
-          `research_ms=${research.ms} ms=${now() - (deadlineAt - approveMs)}`,
+          `headings=${headings ? `${headings.status}/${headings.pages.length}` : 'off'} research_ms=${research.ms} ms=${now() - (deadlineAt - approveMs)}`,
       );
 
       return res.json({
@@ -467,6 +485,9 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
           },
           fallback,
           town_check: sd.meta.town_mismatch,
+          // 13.6 (23 Nov), detection only; the plugin may show it later.
+          state_mismatch: sd.meta.state_mismatch ?? null,
+          ranking_headings: headings ? { status: headings.status, pages: headings.pages.length } : null,
         },
       });
     } catch (err) {

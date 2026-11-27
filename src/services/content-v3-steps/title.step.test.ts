@@ -28,7 +28,7 @@ const GOOD = JSON.stringify({
   form: 'statement',
   items: null,
   main_concern: 'what it will cost',
-  page_kind: 'cost breakdowns',
+  ranking_pages: 'cost breakdowns',
 });
 
 function fakeModel(outputs: Array<string | Error>) {
@@ -165,7 +165,7 @@ describe('user message', () => {
 });
 
 describe('code checks and retries', () => {
-  const LONG = JSON.stringify({ title: 'A'.repeat(71), form: 'statement', items: null, main_concern: '', page_kind: '' });
+  const LONG = JSON.stringify({ title: 'A'.repeat(71), form: 'statement', items: null, main_concern: '', ranking_pages: '' });
 
   test('a title over 70 characters is a failed attempt; the retry is used and both usages are kept', async () => {
     const m = fakeModel([LONG, GOOD]);
@@ -199,7 +199,7 @@ describe('code checks and retries', () => {
   });
 
   test('validateTitleOutput: numbered form needs items, within max_list_items', () => {
-    const base = { title: 'Seven signs', main_concern: '', page_kind: '' };
+    const base = { title: 'Seven signs', main_concern: '', ranking_pages: '' };
     assert.equal(validateTitleOutput({ ...base, form: 'numbered', items: null }, {}), 'numbered_without_items');
     assert.equal(validateTitleOutput({ ...base, form: 'numbered', items: 9 }, { max_list_items: 7 }), 'items_exceed_max_list_items: 9 > 7');
     assert.equal(validateTitleOutput({ ...base, form: 'numbered', items: 5 }, { max_list_items: 7 }), null);
@@ -209,8 +209,13 @@ describe('code checks and retries', () => {
 
   test('normalizeTitleOutput coerces form case and numeric strings, rejects non-objects', () => {
     const o = normalizeTitleOutput({ title: '  Seven   signs ', form: 'Numbered', items: '7' });
-    assert.deepEqual(o, { title: 'Seven signs', form: 'numbered', items: 7, main_concern: '', page_kind: '' });
+    assert.deepEqual(o, { title: 'Seven signs', form: 'numbered', items: 7, main_concern: '', ranking_pages: '' });
     assert.throws(() => normalizeTitleOutput(['x']), /not a JSON object/);
     assert.throws(() => normalizeTitleOutput(null), /not a JSON object/);
   });
+});
+
+test('3.1 (23 Nov): the output field is ranking_pages; an answer from the old prompt (page_kind) is still read', () => {
+  assert.equal(normalizeTitleOutput({ title: 'T', form: 'statement', ranking_pages: 'a directory list of studios' }).ranking_pages, 'a directory list of studios');
+  assert.equal(normalizeTitleOutput({ title: 'T', form: 'statement', page_kind: 'cost guides' }).ranking_pages, 'cost guides');
 });

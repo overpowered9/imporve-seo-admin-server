@@ -14,7 +14,7 @@
  * U1: the old humanizer is skipped on this path (it breaks tokens, the em-dash rule and the sections).
  */
 import { runModelCall, promptVersionLabel, type ProviderCall } from '../model-call.js';
-import { buildBlueprint, priceAvailable, recentHeadingsBlock, rescaledBlueprint, type BlueprintPins, type BlueprintPicks, type HistoryPost } from '../blueprint/blueprint.js';
+import { buildBlueprint, servicePriceAvailable, recentHeadingsBlock, rescaledBlueprint, type BlueprintPins, type BlueprintPicks, type HistoryPost } from '../blueprint/blueprint.js';
 import { BLUEPRINT_PIECES_V1 } from '../blueprint/pieces.js';
 import { buildNicheProfile, DEFAULT_NICHE_SETTINGS, type NicheSettings } from '../niche-profile/niche-profile.js';
 import { disclaimerFor } from '../niche-profile/niche-profile.default.js';
@@ -57,6 +57,8 @@ export interface ArticleV3Input {
   stand_out?: string;
   /** 7.2 / 11.1 (23 Nov): what the business can back up. */
   proof?: string;
+  /** 6.1 (23 Nov): the site's table of contents setting (Auto / Include / Omit). */
+  toc_pref?: 'auto' | 'include' | 'omit';
   business_pricing?: string;
   business_proof_level: 'standard' | 'regulated';
   /** The post-level check suggested Regulated (topics list or Planner). */
@@ -240,7 +242,9 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
       bodyQuestions: input.plan.body_questions,
       faqQuestions: input.plan.faq_questions,
       firmest: niche.firmest,
-      priceAvailable: priceAvailable([...(input.research?.facts.map((f) => f.claim) ?? []), input.business_pricing]),
+      // 6.2 (23 Nov): service_price facts, or a business detail stating the price.
+      priceAvailable: servicePriceAvailable(input.research?.facts, [input.business_pricing, input.featured_service, input.business_description]),
+      tocPref: input.toc_pref,
       businessSupplied: !!(input.business_description || input.stand_out || input.featured_service),
       pins: input.pins,
       history: input.history,

@@ -11,7 +11,7 @@ import type { KeywordDataService, PromptKeywordData, SeedWithRelated } from '../
 import type { ModelCall, StepDeps } from '../content-v3-steps/step-common.js';
 
 const USAGE = { input_tokens: 100, output_tokens: 20 };
-const TITLE = (t: string) => JSON.stringify({ title: t, form: 'statement', items: null, main_concern: 'c', page_kind: 'k' });
+const TITLE = (t: string) => JSON.stringify({ title: t, form: 'statement', items: null, main_concern: 'c', ranking_pages: 'k' });
 const PLAN = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({
     article_type: 'cost', type_reason: '', post_size: 'medium', size_reason: '', body_questions: ['How much?', 'What drives it?'], faq_questions: ['Worth it?'],

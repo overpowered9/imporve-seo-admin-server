@@ -27,7 +27,7 @@ const SD: CachedSearchData = {
 
 function titleResult(title: string): TitleStepResult {
   return {
-    output: { title, form: 'statement', items: null, main_concern: 'price', page_kind: 'cost guides' },
+    output: { title, form: 'statement', items: null, main_concern: 'price', ranking_pages: 'cost guides' },
     attempts: [{ attempt: 1, ok: true, reason: null, ms: 1, raw_length: 10 }],
     usage: [{ input_tokens: 10, output_tokens: 5 }],
     cost_usd: 0.001,
@@ -92,7 +92,7 @@ describe('POST /wizard/title', () => {
     assert.equal(inputs[0].max_list_items, MAX_LIST_ITEMS);
     assert.deepEqual(inputs[0].previous_titles, []);
     assert.equal(inputs[0].search_data?.location, 'Española, NM');
-    assert.match(logs.join('\n'), /\[content-v3\] title run=iseo_tk_\w+ form=statement items=- page_kind="cost guides" main_concern="price"/);
+    assert.match(logs.join('\n'), /\[content-v3\] title run=iseo_tk_\w+ form=statement items=- ranking_pages="cost guides" main_concern="price"/);
     const s = await store.getSession(5, 9, KEY);
     assert.deepEqual((s!.titles as any).list, ['Water heater repair cost in Española']);
     assert.equal((s!.title_step as any).form, 'statement');
@@ -194,10 +194,10 @@ const RESEARCH_OK: SessionResearch = {
     facts: [{ token: 'S1', claim: 'Tanks last 8 to 12 years.', scope: 'national', conflict: false, source: { url: 'https://energy.gov', title: 't', date: null } }],
     follow_up_questions: [], local_conditions: [], notes: '', sources: { S1: { url: 'https://energy.gov', title: 't', date: null } }, dropped: { facts: 0, questions: 0, conditions: 0 },
   },
-  status: 'ok', attempts: 1, cost_usd: 0.03, ms: 1, prompt_version: 'r', request_meta: { domain_filter: [], user_location: null, effort: 'low', model: null },
+  status: 'ok', attempts: 1, cost_usd: 0.03, ms: 1, prompt_version: 'r', request_meta: { domain_filter: [], user_location: null, effort: 'low', model: null, max_steps: null },
 };
 
-async function startApprove(opts: { planner?: Array<PlannerStepOutput | Error>; research?: SessionResearch; session?: Record<string, unknown> } = {}) {
+async function startApprove(opts: { planner?: Array<PlannerStepOutput | Error>; research?: SessionResearch; session?: Record<string, unknown>; headings?: any } = {}) {
   const store = createMemoryContentV3Store();
   if (opts.session) await store.mergeSession(5, 9, KEY, opts.session);
   const plannerInputs: PlannerStepInput[] = [];
@@ -223,6 +223,7 @@ async function startApprove(opts: { planner?: Array<PlannerStepOutput | Error>; 
       if (p instanceof Error) throw p;
       return plannerResult(p);
     },
+    ...(opts.headings ? { rankingHeadings: async () => opts.headings } : {}),
     locations: staticLocationIndexProvider(INDEX),
     env: ON,
     log: (l) => logs.push(l),
@@ -253,6 +254,31 @@ describe('POST /wizard/approve (W3, P1–P5, G2)', () => {
     assert.equal((s!.approved as any).title, 'Water heater repair cost in Española');
     assert.deepEqual(s!.cost, { search_data: 0.002, research: 0.03, planner: 0.004 });
     assert.match(logs.join('\n'), /\[content-v3\] approve run=\w+ niche=unknown proof=- type=cost size=medium min=small body=1 faq=2 owner=1 regulated=no research=ok fallback=no/);
+  });
+
+  test('23 Nov: stand_out and proof reach the Planner (5.2, 11.1); ranking headings too (2.1); up to 10 owner questions come back (5.1)', async () => {
+    const ten = Array.from({ length: 10 }, (_, i) => `Owner question ${i + 1}?`);
+    const headings = { pages: [{ scope: 'national', headings: ['What to wear', 'What to bring'] }], status: 'ok', used: 'national', tried: [], ms: 5 };
+    const { app, store, plannerInputs, logs } = await startApprove({ planner: [{ ...PLAN, owner_questions: ten }], headings });
+    const r = await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, stand_out: 'Written quotes.', proof: 'Licensed since 2009.' }, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.equal(plannerInputs[0].stand_out, 'Written quotes.');
+    assert.equal(plannerInputs[0].proof, 'Licensed since 2009.');
+    assert.deepEqual(plannerInputs[0].ranking_headings, headings.pages);
+    assert.deepEqual(r.body.data.plan.owner_questions, ten);
+    assert.deepEqual(r.body.data.ranking_headings, { status: 'ok', pages: 1 });
+    const s = await store.getSession(5, 9, KEY);
+    assert.equal((s!.approved as any).proof, 'Licensed since 2009.');
+    assert.equal((s!.approved as any).stand_out, 'Written quotes.');
+    assert.match(logs.join('\n'), /headings=ok\/1/);
+  });
+
+  test('2.1: without the ranking-headings step (or when it fails) the Planner runs as before', async () => {
+    const { app, plannerInputs } = await startApprove();
+    const r = await app.post('/api/v1/content-v3/wizard/approve', APPROVE, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.equal(plannerInputs[0].ranking_headings, undefined);
+    assert.equal(r.body.data.ranking_headings, null);
   });
 
   test('P4: three Planner failures → the fallback plan, still 200', async () => {

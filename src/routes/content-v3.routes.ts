@@ -69,7 +69,7 @@ import { checkV3Prompts, v3DocPromptDefs } from '../services/prompt-seed.v3.js';
 import { PromptManagementService } from '../services/prompt-management.service.js';
 import { createSearchDataRouter } from './content-v3-search-data.handler.js';
 import { lookupSearchData } from '../services/search-data/search-data.service.js';
-import { liveSearchDataDeps, sessionSearchData } from '../services/search-data/search-data.default.js';
+import { liveSearchDataDeps, sessionSearchData, sessionRankingHeadings } from '../services/search-data/search-data.default.js';
 import { createContentV3WizardRouter } from './content-v3-wizard.handler.js';
 import { validateApiAccess } from '../middleware/apiAuth.middleware.js';
 import { rateLimitPerUser } from '../middleware/rateLimit.middleware.js';
@@ -274,6 +274,7 @@ router.use(
     rateLimit: rateLimitPerUser({ limit: 30, windowMs: 60_000, keyPrefix: 'content-v3-wizard', message: 'Too many requests in a short time. Please wait a minute and try again.' }),
     store: getContentV3Store,
     searchData: (store, ids, req) => sessionSearchData(store, ids, req),
+    rankingHeadings: (store, ids, req, meta) => sessionRankingHeadings(store, ids, req, meta),
     runTitle: (input, { runId, deadlineAt }) => runTitleStep(input, { ...liveTitleDeps(), runId, deadlineAt }),
     research: (store, ids, req, opts) => sessionResearch(store, ids, req, { deadlineAt: opts?.deadlineAt }),
     runPlanner: (input, { runId, deadlineAt }) => runPlannerStep(input, { ...livePlannerDeps(), runId, deadlineAt }),

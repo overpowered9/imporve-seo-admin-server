@@ -110,7 +110,7 @@ describe('competitor filter (R4) and location (R3)', () => {
 describe('mapping (R5, R6, R10)', () => {
   test('unmatched sources dropped; first matching source kept; tokens S1… then local conditions continue', () => {
     const m = mapResearch(
-      { ...ANSWER, facts: ANSWER.facts.map((f) => ({ ...f, scope: f.scope as any })) },
+      { ...ANSWER, facts: ANSWER.facts.map((f) => ({ ...f, scope: f.scope as any, service_price: false })) },
       RESULTS,
       { allowLocalConditions: true },
     );
@@ -132,7 +132,7 @@ describe('mapping (R5, R6, R10)', () => {
   });
 
   test('caps: 15 facts, 10 questions, 6 local conditions', () => {
-    const facts = Array.from({ length: 20 }, (_, i) => ({ claim: `fact ${i}`, scope: 'general' as const, source_ids: [1], conflict: false }));
+    const facts = Array.from({ length: 20 }, (_, i) => ({ claim: `fact ${i}`, scope: 'general' as const, source_ids: [1], conflict: false, service_price: false }));
     const qs = Array.from({ length: 14 }, (_, i) => ({ question: `q ${i}?`, source_ids: [3] }));
     const conds = Array.from({ length: 9 }, (_, i) => ({ claim: `c ${i}`, source_ids: [2] }));
     const m = mapResearch({ facts, follow_up_questions: qs, local_conditions: conds, notes: '' }, RESULTS, { allowLocalConditions: true });
@@ -261,5 +261,30 @@ describe('runResearch', () => {
     assert.equal(researchConfig({ PERPLEXITY_EFFORT: 'turbo' }).effort, 'low');
     assert.equal(researchConfig({ PERPLEXITY_MODEL: 'x/y' }).model, 'x/y');
     assert.ok(researchConfig({ RESEARCH_FILTER_SKIP_DOMAINS: 'angi.com, www.homeadvisor.com' }).skipDomains.includes('homeadvisor.com'));
+  });
+});
+
+describe('23 Nov: service_price (4.4) and the search limit (4.3, 13.7)', () => {
+  test('service_price is required by the schema, parsed, defaults to false and reaches the facts', async () => {
+    assert.ok((RESEARCH_OUTPUT_SCHEMA.properties.facts.items.required as readonly string[]).includes('service_price'));
+    const answer = { ...ANSWER, facts: [{ ...ANSWER.facts[0], service_price: true }, ANSWER.facts[2]] };
+    const f = fakeFetch([response(answer)]);
+    const r = await runResearch(REQ, { config: CFG, fetchImpl: f.impl, log: () => {} });
+    assert.equal(r.research!.facts[0].service_price, true);
+    assert.equal(r.research!.facts[1].service_price, false, 'missing → false');
+    assert.equal(toResearchInput(r.research!).facts![0].service_price, true);
+  });
+
+  test('max_steps is sent only when PERPLEXITY_MAX_STEPS is set (clamped 1–50); the log names the limit', async () => {
+    const f = fakeFetch([response(ANSWER)]);
+    const logs: string[] = [];
+    await runResearch(REQ, { config: CFG, fetchImpl: f.impl, log: (l) => logs.push(l) });
+    assert.equal('max_steps' in f.calls[0].body, false);
+    assert.match(logs.join('\n'), /limit=none/);
+    const g = fakeFetch([response(ANSWER)]);
+    await runResearch(REQ, { config: { ...CFG, maxSteps: 8 }, fetchImpl: g.impl, log: () => {} });
+    assert.equal(g.calls[0].body.max_steps, 8);
+    assert.equal(researchConfig({ PERPLEXITY_MAX_STEPS: '99' }).maxSteps, 50);
+    assert.equal(researchConfig({}).maxSteps, null);
   });
 });

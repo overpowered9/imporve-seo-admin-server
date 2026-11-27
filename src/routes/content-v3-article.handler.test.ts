@@ -419,3 +419,33 @@ describe('POST /content-v3/article', () => {
     assert.equal(r2.status, 400);
   });
 });
+
+describe('23 Nov additions and the stale-research fix', async () => {
+  const { researchCacheKey } = await import('../services/research/research.default.js');
+  const FACTS = { facts: [{ token: 'S1', claim: 'Tanks last 8 to 12 years.', scope: 'national', conflict: false, source: { url: 'https://e.gov', title: 't', date: null } }], follow_up_questions: [], local_conditions: [], notes: '', sources: {}, dropped: { facts: 0, questions: 0, conditions: 0 } };
+  const keyFor = (title: string) => researchCacheKey({ title, seed_keyword: 'water heater repair cost', reach: 'local', target_town: 'Española', language: 'US English' });
+
+  test('research stored for the approved title is used; research left from an earlier title is not', async () => {
+    const good = await start({ session: { ...SESSION, research: { key: keyFor(SESSION.approved.title), result: { research: FACTS } } } });
+    await good.app.post('/api/v1/content-v3/article', BODY, PLUGIN_HEADERS);
+    assert.equal(good.inputs[0].research?.facts.length, 1);
+    await good.app.close?.();
+    const stale = await start({ session: { ...SESSION, research: { key: keyFor('Some earlier title'), result: { research: FACTS } } } });
+    await stale.app.post('/api/v1/content-v3/article', BODY, PLUGIN_HEADERS);
+    assert.equal(stale.inputs[0].research, null);
+    assert.match(stale.logs.join('\n'), /stored research is for another title; writing without it/);
+  });
+
+  test('proof (request, else Approve), toc_pref and up to 10 owner answers reach the article input', async () => {
+    const { app, inputs } = await start({ session: { ...SESSION, approved: { ...SESSION.approved, proof: 'Licensed since 2009.', stand_out: 'Written quotes.' } } });
+    const answers = Array.from({ length: 6 }, (_, i) => ({ question: `Q${i}?`, answer: `A${i}.` }));
+    const r = await app.post('/api/v1/content-v3/article', { ...BODY, owner_answers: answers, toc_pref: 'omit' }, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.equal(inputs[0].proof, 'Licensed since 2009.');
+    assert.equal(inputs[0].stand_out, 'Written quotes.');
+    assert.equal(inputs[0].toc_pref, 'omit');
+    assert.equal(inputs[0].post_answers?.length, 6);
+    const over = await app.post('/api/v1/content-v3/article', { ...BODY, request_id: 'too_many_answers_01', owner_answers: Array.from({ length: 11 }, () => answers[0]) }, PLUGIN_HEADERS);
+    assert.equal(over.status, 400);
+  });
+});

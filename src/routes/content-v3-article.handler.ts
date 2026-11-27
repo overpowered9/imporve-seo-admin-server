@@ -32,6 +32,7 @@ import type { ArticleV3Input, ArticleV3Result } from '../services/writer/article
 import type { PlannerStepOutput } from '../services/content-v3-steps/planner.step.js';
 import type { ResearchResult } from '../services/research/research.service.js';
 import type { BlueprintPins } from '../services/blueprint/blueprint.js';
+import { researchCacheKey } from '../services/research/research.default.js';
 import { createCostLedger } from '../services/model-call.js';
 import type { MetaResult } from '../services/writer/meta.js';
 import { runContext } from '../services/run-context.js';
@@ -54,13 +55,18 @@ export const articleRequestSchema = z.object({
   language: txt(40),
   business_name: txt(120),
   stand_out: txt(600),
+  /** 7.2 / 11.1 (23 Nov): "Proof you can back up"; the value sent at Approve title is the fallback. */
+  proof: txt(600),
   /** FD11: step 2's per-post description (collapsed, editable); the Planner had the saved one at Approve. */
   business_description: txt(1000),
   business_pricing: txt(600),
   cta_text: txt(300),
   cta_url: z.string().trim().max(500).regex(/^(https?:\/\/|mailto:|tel:)/i, 'cta_url must be a web, mailto or tel link').optional().or(z.literal('')),
   cta_phone: txt(40),
-  owner_answers: z.array(z.object({ question: z.string().trim().max(400), answer: z.string().trim().max(600) })).max(2).optional(),
+  /** 5.1 / 11.3 (23 Nov): the wizard shows 5 of up to 10 questions; accepted up to 10. */
+  owner_answers: z.array(z.object({ question: z.string().trim().max(400), answer: z.string().trim().max(600) })).max(10).optional(),
+  /** 6.1 (23 Nov): the site's table of contents setting (Auto / Include / Omit); absent = Auto. */
+  toc_pref: z.enum(['auto', 'include', 'omit']).optional(),
   anything_else: txt(1000),
   /** RO7: the single wizard asks for meta on Approve Content (POST /meta) instead. Bulk leaves this out. */
   meta_on_approve: z.boolean().optional(),
@@ -176,12 +182,14 @@ interface SessionShape {
     proof_level?: string | null;
     featured_service?: string | null;
     business_description?: string | null;
+    stand_out?: string | null;
+    proof?: string | null;
     ideal_client?: string | null;
   };
   plan?: PlannerStepOutput;
   plan_meta?: { minimum_size?: (typeof SIZES)[number] | null };
   regulated?: { suggested?: boolean; by?: string | null };
-  research?: { result?: ResearchResult };
+  research?: { key?: string; result?: ResearchResult };
   title_step?: { title?: string; form?: string; items?: number | null };
   cost?: Record<string, number>;
   bulk_batch?: string;
@@ -339,6 +347,12 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
 
         // C9: the blueprint keeps the last 20 posts of the article's type, so read enough rows to find them.
         const history = historyFor(await store.recentPosts(userId, websiteId ?? 0, 100));
+        // Found 27 Nov: research is stored only when it succeeds, so after a title change whose
+        // research failed the session still holds the OLD title's facts. Use research only when its
+        // key is the approved title's.
+        const wantKey = researchCacheKey({ title: a.title, seed_keyword: a.seed_keyword, reach: a.reach ?? undefined, target_town: a.target_town ?? undefined, language: a.language ?? undefined });
+        const researchForTitle = session.research?.key === wantKey ? session.research?.result?.research ?? null : null;
+        if (session.research?.result?.research && !researchForTitle) log(`[content-v3] article run=${b.session_key} stored research is for another title; writing without it`);
         const started = now();
         const generation = deps.generate(
           {
@@ -353,7 +367,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             business_description: b.business_description || a.business_description || undefined,
             ideal_client: a.ideal_client || undefined,
             business_name: b.business_name,
-            stand_out: b.stand_out,
+            stand_out: b.stand_out || a.stand_out || undefined,
+            proof: b.proof || a.proof || undefined,
             business_pricing: b.business_pricing,
             business_proof_level: a.proof_level === 'regulated' ? 'regulated' : 'standard',
             regulated_suggested: !!session.regulated?.suggested,
@@ -361,13 +376,14 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             plan: session.plan,
             title_form: session.title_step?.title === a.title ? session.title_step.form : null,
             title_items: session.title_step?.title === a.title ? session.title_step.items ?? null : null,
-            research: session.research?.result?.research ?? null,
+            research: researchForTitle,
             article_type: b.article_type,
             post_size: variant,
             point_of_view: b.point_of_view,
             tone: b.tone,
             cta: { text: b.cta_text, url: b.cta_url || undefined, phone: b.cta_phone },
             post_answers: b.owner_answers?.filter((x) => x.answer),
+            toc_pref: b.toc_pref,
             anything_else: b.anything_else,
             history,
             meta_on_approve: b.meta_on_approve,

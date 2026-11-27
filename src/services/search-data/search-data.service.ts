@@ -22,7 +22,8 @@ import { MERGE_CAPS, SERP_DEPTH, SERP_PAA_CLICK_DEPTH, languageCodeFor, searchDa
 import type { DataForSeoSerpClient, DfsSerpItem, DfsSerpResult } from '../keyword-data/dataforseo.client.js';
 import type { ScopedItem, SearchDataInput } from '../content-v3-steps/types.js';
 import type { LocationIndexProvider } from './locations.js';
-import { detectTownInKeyword, parseTown, resolveTown, stripTownFromKeyword, type TownResolution } from './towns.js';
+import { US_STATES, detectTownInKeyword, parseTown, resolveTown, stateName, stripTownFromKeyword, type TownResolution } from './towns.js';
+import type { RankingCandidate } from './ranking-headings.js';
 import { runTag } from '../run-context.js';
 import { extractSite } from '../keyword-data/serp-signal.service.js';
 
@@ -30,6 +31,8 @@ export interface SerpParsed {
   titles: Array<{ text: string; domain: string; url: string }>;
   questions: string[];
   related: string[];
+  /** 13.6: titles, descriptions and addresses of organic, local pack and maps items (state check). */
+  places?: string[];
 }
 
 function clean(s: unknown): string {
@@ -38,10 +41,15 @@ function clean(s: unknown): string {
 
 /** DataForSEO SERP result → the three lists the block needs, in SERP order. */
 export function parseSerp(results: DfsSerpResult[]): SerpParsed {
-  const out: SerpParsed = { titles: [], questions: [], related: [] };
+  const out: SerpParsed = { titles: [], questions: [], related: [], places: [] };
   for (const r of results ?? []) {
     for (const item of r?.items ?? []) {
       if (!item || typeof item !== 'object') continue;
+      if (item.type === 'organic' || item.type === 'local_pack' || item.type === 'maps') {
+        const x = item as { title?: unknown; description?: unknown; address?: unknown };
+        const place = [clean(x.title), clean(x.description), clean(x.address)].filter(Boolean).join(' · ');
+        if (place) out.places!.push(place);
+      }
       if (item.type === 'organic') {
         const text = clean(item.title);
         // P0-16 (23 Nov 2026): DataForSEO returns `domain` "google.com" and a google.com/goto?url=…
@@ -126,6 +134,10 @@ export interface SearchDataMeta {
   counts: { titles: number; questions: number; related: number };
   /** Domains of the LOCAL ranking pages only (S7, R4). */
   local_domains: string[];
+  /** 2.1 (23 Nov): the ranking pages, local first, for the ranking-headings step. */
+  ranking_pages?: RankingCandidate[];
+  /** 13.6 (23 Nov), detection only: results that name the town in another state. Never blocks. */
+  state_mismatch?: { town: string; expected: string; seen: string[] } | null;
   cost_usd: number;
   ms: number;
 }
@@ -255,6 +267,14 @@ export async function lookupSearchData(req: SearchDataRequest, deps: SearchDataD
     : null;
 
   const local_domains = [...new Set(lt.titles.map((t) => t.domain).filter(Boolean))];
+  const ranking_pages: RankingCandidate[] = [
+    ...lt.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'local' as const })),
+    ...nt.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'national' as const })),
+  ];
+  const expectedState =
+    'location_name' in resolution && resolution.location_name ? stateName(resolution.location_name.split(',')[1]) : stateName(parseTown(target, req.state_hint).state);
+  const state_mismatch = mode === 'local' && expectedState ? stateMismatch(lt.places ?? [], targetName, expectedState) : null;
+  if (state_mismatch) log(`[search-data]${runTag()} town-state-mismatch town="${state_mismatch.town}" expected=${state_mismatch.expected} seen=${state_mismatch.seen.join(',')} (detection only)`);
   const cost_usd = Math.round(calls.reduce((s, c) => s + (c.cost_usd || 0), 0) * 1_000_000) / 1_000_000;
   const meta: SearchDataMeta = {
     mode,
@@ -266,6 +286,8 @@ export async function lookupSearchData(req: SearchDataRequest, deps: SearchDataD
     calls,
     counts: { titles: ranking_titles.length, questions: people_also_ask.length, related: related_searches.length },
     local_domains,
+    ranking_pages,
+    state_mismatch,
     cost_usd,
     ms: now() - started,
   };
@@ -280,6 +302,55 @@ export async function lookupSearchData(req: SearchDataRequest, deps: SearchDataD
   );
 
   return { block, meta };
+}
+
+/**
+ * 13.6 (23 Nov), detection only: local results that name the town together with another US state
+ * ("Santa Fe, TX" for Santa Fe, NM). Returns null when none do.
+ */
+export function stateMismatch(places: string[], town: string, expectedState: string): { town: string; expected: string; seen: string[] } | null {
+  const t = String(town ?? '').trim();
+  if (!t) return null;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const seen = new Set<string>();
+  for (const [abbr, name] of Object.entries(US_STATES)) {
+    if (name === expectedState) continue;
+    const reAbbr = new RegExp(`\\b${esc(t)}\\s*,\\s*${abbr}\\b`);
+    const reName = new RegExp(`\\b${esc(t)}\\s*,\\s*${esc(name)}\\b`, 'i');
+    // The two-letter form must be upper case ("Santa Fe, TX"); the state name in any case.
+    for (const p of places) if (reAbbr.test(p) || reName.test(p)) seen.add(abbr);
+  }
+  return seen.size ? { town: t, expected: expectedState, seen: [...seen].sort() } : null;
+}
+
+/**
+ * 2.1: the national ranking pages for the ranking-headings step. Reused from the lookup when the
+ * national call already ran; otherwise ONE town-trimmed country call (13.2 default: only when the
+ * headings need it). Never throws: [] on any failure.
+ */
+export async function nationalRankingPages(req: SearchDataRequest, meta: SearchDataMeta | null | undefined, deps: SearchDataDeps): Promise<RankingCandidate[]> {
+  const have = (meta?.ranking_pages ?? []).filter((p) => p.scope === 'national');
+  if (have.length || meta?.calls?.some((c) => c.scope === 'national' && c.ok)) return have;
+  if (!deps.client) return [];
+  const cfg = deps.config ?? searchDataConfig();
+  const log = deps.log ?? ((line: string) => console.log(line));
+  const keyword = stripTownFromKeyword(String(req.seed_keyword ?? '').replace(/\s+/g, ' ').trim(), String(req.target_town ?? '').trim());
+  try {
+    const r = await deps.client.serpOrganicAdvanced({
+      keyword,
+      language_code: languageCodeFor(req.language),
+      location_code: cfg.countryCode,
+      depth: SERP_DEPTH,
+      people_also_ask_click_depth: SERP_PAA_CLICK_DEPTH,
+      timeoutMs: cfg.timeoutMs,
+    });
+    const p = parseSerp(r.result);
+    log(`[search-data]${runTag()} national call for ranking headings keyword="${keyword}" titles=${p.titles.length} cost_usd=${r.cost}`);
+    return p.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'national' as const }));
+  } catch (err) {
+    log(`[search-data]${runTag()} national call for ranking headings failed: ${(err as { kind?: string })?.kind ?? 'error'}`);
+    return [];
+  }
 }
 
 /** The session cache key: same keyword + place + language reuses the stored result (S9, W12). */

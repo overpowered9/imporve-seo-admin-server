@@ -77,7 +77,7 @@ export function searchResults(r: PplxAgentResponse): PplxSearchResult[] {
 const ids = z.array(z.number().int()).default([]);
 export const researchOutputSchema = z.object({
   facts: z
-    .array(z.object({ claim: z.string(), scope: z.enum(['local', 'state', 'national', 'general']).catch('general'), source_ids: ids, conflict: z.boolean().default(false) }))
+    .array(z.object({ claim: z.string(), scope: z.enum(['local', 'state', 'national', 'general']).catch('general'), source_ids: ids, conflict: z.boolean().default(false), service_price: z.boolean().catch(false).default(false) }))
     .default([]),
   follow_up_questions: z.array(z.object({ question: z.string(), source_ids: ids })).default([]),
   local_conditions: z.array(z.object({ claim: z.string(), source_ids: ids })).default([]),
@@ -94,7 +94,8 @@ export interface ResearchSource {
 }
 
 export interface MappedResearch {
-  facts: Array<{ token: string; claim: string; scope: 'local' | 'state' | 'national' | 'general'; conflict: boolean; source: ResearchSource }>;
+  /** service_price (4.4, 23 Nov): the fact states the price of the service itself; feeds the price check (6.2). */
+  facts: Array<{ token: string; claim: string; scope: 'local' | 'state' | 'national' | 'general'; conflict: boolean; service_price?: boolean; source: ResearchSource }>;
   follow_up_questions: Array<{ question: string; source: ResearchSource }>;
   local_conditions: Array<{ token: string; claim: string; source: ResearchSource }>;
   notes: string;
@@ -137,7 +138,7 @@ export function mapResearch(out: ResearchOutput, results: PplxSearchResult[], op
     if (facts.length >= RESEARCH_CAPS.facts) break;
     const token = `S${++n}`;
     sources[token] = source;
-    facts.push({ token, claim, scope: f.scope, conflict: !!f.conflict, source });
+    facts.push({ token, claim, scope: f.scope, conflict: !!f.conflict, service_price: !!f.service_price, source });
   }
 
   const follow_up_questions: MappedResearch['follow_up_questions'] = [];
@@ -176,7 +177,7 @@ export function mapResearch(out: ResearchOutput, results: PplxSearchResult[], op
 /** The mapped research in the shape the existing <research> builder takes (tokens kept). */
 export function toResearchInput(m: MappedResearch): ResearchInput {
   return {
-    facts: m.facts.map((f) => ({ claim: f.claim, scope: f.scope, conflict: f.conflict, token: f.token })),
+    facts: m.facts.map((f) => ({ claim: f.claim, scope: f.scope, conflict: f.conflict, token: f.token, service_price: !!f.service_price })),
     follow_up_questions: m.follow_up_questions.map((q) => ({ question: q.question })),
     local_conditions: m.local_conditions.map((c) => ({ claim: c.claim, token: c.token })),
     notes: m.notes || undefined,
@@ -235,7 +236,7 @@ export interface ResearchResult {
   cost_usd: number | null;
   ms: number;
   prompt_version: string;
-  request_meta: { domain_filter: string[]; user_location: ReturnType<typeof userLocation>; effort: string; model: string | null };
+  request_meta: { domain_filter: string[]; user_location: ReturnType<typeof userLocation>; effort: string; model: string | null; max_steps: number | null };
 }
 
 export interface ResearchDeps {
@@ -297,7 +298,7 @@ export async function runResearch(req: ResearchRequest, deps: ResearchDeps = {})
   const domainFilter = competitorDenylist(req.local_domains ?? [], cfg.skipDomains);
   const instr = deps.resolveInstructions ? await deps.resolveInstructions() : { text: RESEARCH_PROMPT_DEF.fallback, source: 'fallback' as const };
   const promptVersion = promptVersionLabel({ templateType: RESEARCH_PROMPT_DEF.templateType, source: instr.source, dbVersion: instr.dbVersion, text: instr.text });
-  const meta = { domain_filter: domainFilter, user_location: location, effort: cfg.effort, model: cfg.model };
+  const meta = { domain_filter: domainFilter, user_location: location, effort: cfg.effort, model: cfg.model, max_steps: cfg.maxSteps };
   const modelLabel = `perplexity:${cfg.model ?? cfg.effort}`;
 
   if (!cfg.apiKey) {
@@ -314,6 +315,8 @@ export async function runResearch(req: ResearchRequest, deps: ResearchDeps = {})
     tools: [tool],
     response_format: { type: 'json_schema', json_schema: { name: 'research', schema: RESEARCH_OUTPUT_SCHEMA } },
     max_output_tokens: cfg.maxOutputTokens,
+    // 4.3 / 13.7: the search limit, only when PERPLEXITY_MAX_STEPS is set.
+    ...(cfg.maxSteps !== null ? { max_steps: cfg.maxSteps } : {}),
   };
   const input = buildResearchInput({ ...req, target_town: town, reach: req.reach });
 
@@ -342,6 +345,7 @@ export async function runResearch(req: ResearchRequest, deps: ResearchDeps = {})
       `[research] run=${deps.runId ?? '-'} facts=${research.facts.length} questions=${research.follow_up_questions.length} ` +
         `local_conditions=${research.local_conditions.length} dropped=${research.dropped.facts}/${research.dropped.questions}/${research.dropped.conditions} ` +
         `results=${r.value.results.length} filter=${domainFilter.length} location=${location ? `"${location.city}${location.region ? `, ${location.region}` : ''}"` : 'none'} ` +
+        `service_price=${research.facts.filter((f) => f.service_price).length} limit=${cfg.maxSteps ?? 'none'} ` +
         `attempts=${r.attempts.length} cost_usd=${r.cost_usd ?? 'null'} ms=${now() - started}`,
     );
     return { research, status: 'ok', attempts: r.attempts.length, cost_usd: r.cost_usd, ms: now() - started, prompt_version: promptVersion, request_meta: meta };

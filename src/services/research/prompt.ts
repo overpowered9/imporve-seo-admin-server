@@ -35,8 +35,10 @@ export const RESEARCH_OUTPUT_SCHEMA = {
           scope: { type: 'string', enum: ['local', 'state', 'national', 'general'] },
           source_ids: { type: 'array', items: { type: 'integer' } },
           conflict: { type: 'boolean' },
+          // 4.4 (23 Nov): the fact states the price of the service itself.
+          service_price: { type: 'boolean' },
         },
-        required: ['claim', 'scope', 'source_ids', 'conflict'],
+        required: ['claim', 'scope', 'source_ids', 'conflict', 'service_price'],
         additionalProperties: false,
       },
     },
