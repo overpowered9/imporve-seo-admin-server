@@ -107,6 +107,8 @@ export interface ContentV3ArticleDeps {
   store: () => Promise<ContentV3Store>;
   billing: BillingDeps;
   generate: (input: ArticleV3Input, opts: { runId: string; deadlineAt?: number }) => Promise<ArticleV3Result>;
+  /** 13.8: the detector scan, run after the answer when the article says it is pending. */
+  detect?: (text: string, title: string) => Promise<{ provider: string; status: string; score: number | null; ms: number }>;
   insertGeneration: (row: GenerationRow) => Promise<number | null>;
   /** B-3: the run ledger (migration 024). Absent or unavailable → the in-process lock only. */
   runs?: RunsStore;
@@ -410,6 +412,11 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             validator: r.validator,
             needs_review: r.needs_review,
             repaired: r.repaired,
+            // 23 Nov (section 15): the audit and the repair step, logged with the article.
+            cleanup: { status: r.cleanup.status, integrity: r.cleanup.integrity ?? null },
+            audit: r.audit,
+            repair: { ran: r.repair.ran, status: r.repair.status, kept: r.repair.kept, failures: r.repair.failures.map((f) => f.check), not_fixed: r.repair.not_fixed },
+            owner_answers: r.owner_answers,
             billed: { action, variant, cost },
           },
           processing_time_ms: processing,
@@ -434,6 +441,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         const ledger = createCostLedger();
         for (const [step, usd] of Object.entries(session.cost ?? {})) ledger.add(step, Number(usd) || 0);
         ledger.add('writer', r.cost.writer, r.usage.writer as never);
+        ledger.add('cleanup', r.cost.cleanup, r.usage.cleanup as never);
+        ledger.add('repair', r.cost.repair, r.usage.repair as never);
         ledger.add('meta', r.cost.meta, r.usage.meta as never);
         log(ledger.line(b.session_key));
         // D: a warning when one article cost us more than its size's ceiling (billing unchanged).
@@ -442,7 +451,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         if (spent !== null && spent > ceiling) {
           log(`[content-v3] cost over ceiling run=${b.session_key} size=${variant} total=${spent.toFixed(4)} ceiling=${ceiling.toFixed(2)} credits=${cost}`);
         }
-        log(`[content-v3] latency run=${b.session_key} route=article ms=${now() - startedAt} writer_ms=${r.timings.writer_ms} meta_ms=${r.timings.meta_ms} writer_attempts=${r.writer_attempts}`);
+        log(`[content-v3] latency run=${b.session_key} route=article ms=${now() - startedAt} writer_ms=${r.timings.writer_ms} cleanup_ms=${r.timings.cleanup_ms} repair_ms=${r.timings.repair_ms} meta_ms=${r.timings.meta_ms} writer_attempts=${r.writer_attempts}`);
         await store.mergeSession(userId, websiteId ?? 0, b.session_key, {
           last_article: { generation_id: generationId, fingerprint: r.fingerprint, proof_level: r.proof_level, needs_review: r.needs_review, meta_on_approve: !!b.meta_on_approve, meta_calls: 0 },
         });
@@ -465,6 +474,12 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
               word_count: r.validator.word_count,
               issues: r.validator.issues.map((i) => ({ code: i.code, severity: i.severity, message: i.message })),
             },
+            // 11.2 (23 Nov): "The article uses N of your M answers" on step 4.
+            owner_answers: { used: r.owner_answers.used.length, given: r.owner_answers.given },
+            // Section 15: Repair's not_fixed in plain words, for step 4.
+            repair: { ran: r.repair.ran, not_fixed: r.repair.not_fixed.map((x) => x.message) },
+            // 13.6 (detection only), from the search data of this session.
+            state_mismatch: (session as { search_data?: { result?: { meta?: { state_mismatch?: unknown } } } }).search_data?.result?.meta?.state_mismatch ?? null,
           },
           metadata: {
             method: 'claude-v3',
@@ -480,8 +495,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
           runs.succeeded(id, {
             generation_id: generationId,
             response: body,
-            step_costs: { ...(session.cost ?? {}), writer: r.cost.writer ?? 0, meta: r.cost.meta ?? 0 },
-            timings: { total_ms: now() - startedAt, writer_ms: r.timings.writer_ms, meta_ms: r.timings.meta_ms },
+            step_costs: { ...(session.cost ?? {}), writer: r.cost.writer ?? 0, cleanup: r.cost.cleanup ?? 0, repair: r.cost.repair ?? 0, meta: r.cost.meta ?? 0 },
+            timings: { total_ms: now() - startedAt, writer_ms: r.timings.writer_ms, cleanup_ms: r.timings.cleanup_ms, repair_ms: r.timings.repair_ms, meta_ms: r.timings.meta_ms },
           }),
         );
         // B-5: count the delivered article (raises today's allowance for the free steps).
@@ -491,7 +506,14 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             .then((q) => q.countArticle(userId))
             .catch((err) => log(`[content-v3] article not counted run=${b.session_key}: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`));
         }
-        return res.json(body);
+        res.json(body);
+        // 13.8: the detector score, logged only, after the answer (never delays or blocks it).
+        if (r.detector.status === 'pending' && deps.detect) {
+          deps.detect(r.content, a.title)
+            .then((d) => log(`[content-v3] detector run=${b.session_key} provider=${d.provider} status=${d.status} score=${d.score ?? 'null'} ms=${d.ms}`))
+            .catch(() => undefined);
+        }
+        return;
       } catch (err) {
         shutdownHooks.delete(stop);
         let refundFailed = false;

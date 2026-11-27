@@ -26,7 +26,7 @@ function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: num
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-export type V3Step = 'search_data' | 'title' | 'research' | 'planner' | 'writer' | 'meta';
+export type V3Step = 'search_data' | 'title' | 'research' | 'planner' | 'writer' | 'meta' | 'cleanup' | 'repair';
 
 export interface ContentV3Config {
   enabled: boolean;
@@ -48,6 +48,17 @@ export interface ContentV3Config {
   titleDeadlineMs: number;
   /** B-3: the approve request's budget (plugin waits 420 s). CONTENT_V3_APPROVE_DEADLINE_MS. */
   approveDeadlineMs: number;
+  /**
+   * Cleanup (#11, 23 Nov). on: its HTML replaces the Writer's when the integrity check passes.
+   * audit_only: its audit is used (swap test → Repair, owner answers) but the Writer's HTML is kept
+   * (R4 fallback). off: skipped (the old interim U1). CONTENT_V3_CLEANUP, default on.
+   */
+  cleanupMode: 'on' | 'audit_only' | 'off';
+  /**
+   * Repair (#12, 23 Nov). prompt: the Repair prompt; writer: the old interim U2 (one more Writer run),
+   * kept as a rollback; off: no repair step. CONTENT_V3_REPAIR, default prompt.
+   */
+  repairMode: 'prompt' | 'writer' | 'off';
 }
 
 export const DEFAULT_TARGET_CALIBRATION = { small: 1.0, medium: 1.3, large: 1.6 } as const;
@@ -102,11 +113,15 @@ export function contentV3Config(env: NodeJS.ProcessEnv = process.env): ContentV3
       planner: intEnv(env, 'CONTENT_V3_TIMEOUT_PLANNER_MS', 90_000, 5_000, 300_000),
       writer: intEnv(env, 'CONTENT_V3_TIMEOUT_WRITER_MS', 300_000, 30_000, 900_000),
       meta: intEnv(env, 'CONTENT_V3_TIMEOUT_META_MS', 60_000, 5_000, 300_000),
+      cleanup: intEnv(env, 'CONTENT_V3_TIMEOUT_CLEANUP_MS', 150_000, 30_000, 600_000),
+      repair: intEnv(env, 'CONTENT_V3_TIMEOUT_REPAIR_MS', 150_000, 30_000, 600_000),
     },
     sessionTtlDays: intEnv(env, 'CONTENT_V3_SESSION_TTL_DAYS', 7, 1, 90),
     targetCalibration: targetCalibration(env),
     articleDeadlineMs: intEnv(env, 'CONTENT_V3_ARTICLE_DEADLINE_MS', 480_000, 60_000, 570_000),
     titleDeadlineMs: intEnv(env, 'CONTENT_V3_TITLE_DEADLINE_MS', 200_000, 30_000, 230_000),
     approveDeadlineMs: intEnv(env, 'CONTENT_V3_APPROVE_DEADLINE_MS', 360_000, 60_000, 400_000),
+    cleanupMode: (['on', 'audit_only', 'off'] as const).find((m) => m === String(env.CONTENT_V3_CLEANUP ?? '').trim().toLowerCase()) ?? 'on',
+    repairMode: (['prompt', 'writer', 'off'] as const).find((m) => m === String(env.CONTENT_V3_REPAIR ?? '').trim().toLowerCase()) ?? 'prompt',
   };
 }

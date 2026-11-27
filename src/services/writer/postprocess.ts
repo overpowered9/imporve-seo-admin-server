@@ -210,8 +210,11 @@ export interface TokenReport {
 }
 
 /**
- * The first use of up to 4 different sources becomes " (<a href=url>domain</a>)"; every other
- * token is removed. Tokens inside headings are removed, never linked (headings carry no links).
+ * 10.6 / 13.4 (23 Nov): links are deduplicated by URL (two tokens of one page are one source), and
+ * when more than 4 sources are used, the 4 with the lowest S-numbers (the research list's order)
+ * are linked, each at its first use, as " (<a href=url>domain</a>)"; every other token is removed.
+ * (Before 23 Nov: the first 4 tokens met in the text, by token.) Tokens inside headings are
+ * removed, never linked (headings carry no links).
  *
  * B-4/WR7: works on the DOM's text nodes (never a regex over the HTML string, which an attribute
  * holding ">" could break), accepts token lists ([S1, S2], [S1; S3]) in any case, links a source
@@ -234,6 +237,24 @@ export function linkSourceTokens(html: string, sources: Record<string, ResearchS
     }
   };
   walk($.root()[0], false, false);
+  // Which URLs get a link: the sources used outside headings and links, one per URL, lowest S first.
+  const urlOf = (token: string): string | null => {
+    const src = sources[token];
+    const url = src ? normalizeUrl(src.url) : null;
+    return url && /^https?:/i.test(url) ? url : null;
+  };
+  const firstToken = new Map<string, number>();
+  for (const { node, inHeading, inLink } of textNodes) {
+    if (inHeading || inLink) continue;
+    for (const m of String(node.data ?? '').matchAll(TOKEN_GROUP_RE)) {
+      for (const t of m[0].matchAll(/[Ss](\d{1,3})/g)) {
+        const url = urlOf(`S${Number(t[1])}`);
+        if (url) firstToken.set(url, Math.min(firstToken.get(url) ?? Infinity, Number(t[1])));
+      }
+    }
+  }
+  const allowed = new Set([...firstToken.entries()].sort((a, b) => a[1] - b[1]).slice(0, max).map(([u]) => u));
+  const linkedUrls = new Set<string>();
   for (const { node, inHeading, inLink } of textNodes) {
     const text: string = node.data ?? '';
     if (!/\[\s*[Ss]\d/.test(text)) continue;
@@ -247,17 +268,17 @@ export function linkSourceTokens(html: string, sources: Record<string, ResearchS
       const tokens = [...m[0].matchAll(/[Ss](\d{1,3})/g)].map((t) => `S${Number(t[1])}`);
       const links: string[] = [];
       for (const token of tokens) {
-        const src = sources[token];
-        const url = src ? normalizeUrl(src.url) : null;
-        if (!src || !url || !/^https?:/i.test(url)) {
+        const url = urlOf(token);
+        if (!url) {
           report.unknown.push(token);
           continue;
         }
-        if (inHeading || inLink || linked.has(token) || linked.size >= max) {
+        if (inHeading || inLink || !allowed.has(url) || linkedUrls.has(url)) {
           report.removed++;
           continue;
         }
         linked.add(token);
+        linkedUrls.add(url);
         report.linked.push({ token, url });
         links.push(`<a href="${escAttr(url)}" target="_blank" rel="noopener">${escText(domainOf(url))}</a>`);
       }

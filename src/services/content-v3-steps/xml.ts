@@ -27,7 +27,8 @@ export function attrString(attrs?: Record<string, AttrValue>): string {
   if (!attrs) return '';
   return Object.entries(attrs)
     .filter(([, v]) => !(v === undefined || v === null || v === ''))
-    .map(([k, v]) => ` ${k}="${inline(typeof v === 'boolean' ? (v ? 'yes' : 'no') : v)}"`)
+    // A double quote inside a value would end the attribute early (27 Nov): escaped.
+    .map(([k, v]) => ` ${k}="${inline(typeof v === 'boolean' ? (v ? 'yes' : 'no') : v).replace(/"/g, '&quot;')}"`)
     .join('');
 }
 

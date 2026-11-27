@@ -40,6 +40,9 @@
  * account tied to the articles delivered that day (services/content-v3/quota.ts).
  */
 
+import { collectRankingHeadings } from '../services/search-data/ranking-headings.js';
+import { nationalRankingPages } from '../services/search-data/search-data.service.js';
+import { scanArticleText } from '../services/content-v3/detector.js';
 import { Router, Request, Response } from 'express';
 import {
   GenerateV3Params,
@@ -69,7 +72,7 @@ import { checkV3Prompts, v3DocPromptDefs } from '../services/prompt-seed.v3.js';
 import { PromptManagementService } from '../services/prompt-management.service.js';
 import { createSearchDataRouter } from './content-v3-search-data.handler.js';
 import { lookupSearchData } from '../services/search-data/search-data.service.js';
-import { liveSearchDataDeps, sessionSearchData, sessionRankingHeadings } from '../services/search-data/search-data.default.js';
+import { liveSearchDataDeps, rankingHeadingsEnabled, sessionSearchData, sessionRankingHeadings } from '../services/search-data/search-data.default.js';
 import { createContentV3WizardRouter } from './content-v3-wizard.handler.js';
 import { validateApiAccess } from '../middleware/apiAuth.middleware.js';
 import { rateLimitPerUser } from '../middleware/rateLimit.middleware.js';
@@ -190,6 +193,8 @@ router.use(
   createContentV3ArticleRouter({
     auth: validateApiAccess,
     store: getContentV3Store,
+    // 13.8: logged only; a no-op without ORIGINALITY_API_KEY.
+    detect: (html, title) => scanArticleText(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), { title }),
     billing: {
       isRegeneration: (userId, key) => isContentV3Regeneration(userId, key),
       price: (action, variant) => priceOf(action, variant),
@@ -484,10 +489,23 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
         post_size: variantFromWords(params!.nos_of_words ?? '1200 to 2400 words'),
         language: params!.content_lang,
         reach,
-        target_town: reach === 'local' ? prof.locations_served?.[0] : undefined,
+        target_town: reach === 'local' ? (typeof req.body?.target_town === 'string' && req.body.target_town.trim() ? req.body.target_town.trim().slice(0, 120) : prof.locations_served?.[0]) : undefined,
         business_name: prof.business_name,
         business_description: [prof.description, prof.own_words].filter(Boolean).join(' ') || undefined,
-        stand_out: prof.differentiators?.join('; ') || undefined,
+        stand_out: (typeof req.body?.stand_out === 'string' && req.body.stand_out.trim() ? req.body.stand_out.trim().slice(0, 600) : prof.differentiators?.join('; ')) || undefined,
+        // 23 Nov: proof (11.1), owner answers with IDs (11.2), the TOC setting (6.1), the town.
+        proof: typeof req.body?.proof === 'string' && req.body.proof.trim() ? req.body.proof.trim().slice(0, 600) : undefined,
+        post_answers: Array.isArray(req.body?.owner_answers)
+          ? req.body.owner_answers
+              .filter((x: unknown) => x && typeof (x as { answer?: unknown }).answer === 'string')
+              .slice(0, 10)
+              .map((x: { question?: unknown; answer: string }) => ({ question: String(x.question ?? '').slice(0, 400), answer: x.answer.slice(0, 600) }))
+          : undefined,
+        toc_pref: ['auto', 'include', 'omit'].includes(req.body?.toc_pref) ? req.body.toc_pref : undefined,
+        stage: ['plan', 'write', 'full'].includes(req.body?.stage) ? req.body.stage : 'full',
+        plan_state: req.body?.stage === 'write' && req.body?.plan_state && typeof req.body.plan_state === 'object' ? req.body.plan_state : undefined,
+        fixtures: req.body?.fixtures === 'case-study-1' ? 'case-study-1' : undefined,
+        plan_mode: req.body?.plan_mode === 'fixed' ? 'fixed' : 'live',
         ideal_client: prof.ideal_client,
         featured_service: params!.services_selected?.[0] ?? prof.services?.[0]?.name,
         business_pricing: [prof.price_range, nicheDetails].filter(Boolean).join('; ') || undefined,
@@ -495,7 +513,7 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
         tone,
         point_of_view: pov,
         cta: { text: params!.call_to_action ?? prof.call_to_action, url: params!.cta_url ?? prof.cta_url, phone: prof.phone },
-        anything_else: params!.custom_instruction,
+        anything_else: (typeof req.body?.anything_else === 'string' && req.body.anything_else.trim() ? req.body.anything_else.trim().slice(0, 1000) : params!.custom_instruction) || undefined,
         pins: pins.pins,
         seed,
       },
@@ -505,9 +523,18 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
         research: (q) => runResearch(q, { resolveInstructions: () => liveResearchInstructions() }),
         planner: (input) => runPlannerStep(input, livePlannerDeps()),
         generate: (input) => liveGenerateArticle(input, { runId: `iseo_test_${Date.now()}` }),
+        rankingHeadings: (meta, q) => collectRankingHeadings((meta.ranking_pages ?? []).filter((x) => x.scope === 'local'), () => nationalRankingPages(q, meta, liveSearchDataDeps()), { enabled: rankingHeadingsEnabled() }),
       },
     );
     const a = r.article;
+    if (!a) {
+      // stage 'plan': the plan only (owner questions, research, ranking headings), for step 2.
+      return res.json({
+        success: true,
+        data: { stage: 'plan', title: r.title, plan: r.plan, plan_fallback: r.plan_fallback, plan_state: r.plan_state, regulated: r.regulated, research: r.research, research_detail: r.plan_state.research, ranking_headings: r.ranking_headings, search_data: r.search_data, diagnostics: { prompts: r.prompts } },
+        metadata: { method: 'claude-v3', timings: r.timings, cost: { title: r.step_cost.title, planner: r.step_cost.planner, research: r.research.cost_usd }, totalTime: Date.now() - start },
+      });
+    }
     res.json({
       success: true,
       data: {
@@ -523,9 +550,17 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
         validator: a.validator,
         plan: r.plan,
         plan_fallback: r.plan_fallback,
+        plan_state: r.plan_state,
         regulated: r.regulated,
         research: r.research,
+        research_detail: r.plan_state.research,
+        ranking_headings: r.ranking_headings,
         search_data: r.search_data,
+        // 23 Nov (section 15): Cleanup's audit, the integrity checks, Repair, owner answers used.
+        audit: a.audit,
+        cleanup: a.cleanup,
+        repair: a.repair,
+        owner_answers: a.owner_answers,
         diagnostics: {
           prompts: r.prompts,
           blueprint_directive: a.messages.blueprint,
@@ -546,7 +581,7 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
           linked_sources: a.linked_sources,
         },
       },
-      metadata: { method: 'claude-v3', timings: { ...r.timings, ...a.timings }, cost: a.cost, prompt_version: a.prompt_version, model: a.model, totalTime: Date.now() - start },
+      metadata: { method: 'claude-v3', timings: { ...r.timings, ...a.timings }, cost: { ...a.cost, title: r.step_cost.title, planner: r.step_cost.planner, research: r.research.cost_usd }, prompt_version: a.prompt_version, model: a.model, totalTime: Date.now() - start },
     });
   } catch (e) {
     console.error('❌ [v3] test chain error:', e);

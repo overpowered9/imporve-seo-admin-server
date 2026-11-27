@@ -16,6 +16,9 @@
  * picks, the checks, cost and timings, the article and its meta, next to the doc's own
  * "What to check in testing" lists.
  */
+import { collectRankingHeadings } from '../services/search-data/ranking-headings.js';
+import { nationalRankingPages } from '../services/search-data/search-data.service.js';
+import { rankingHeadingsEnabled } from '../services/search-data/search-data.default.js';
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,9 +42,11 @@ interface Case {
   target_town?: string;
   proof_level?: 'standard' | 'regulated';
   post_size: 'small' | 'medium' | 'large';
-  business?: { business_name?: string; description?: string; stand_out?: string; featured_service?: string; ideal_client?: string };
+  business?: { business_name?: string; description?: string; stand_out?: string; featured_service?: string; ideal_client?: string; proof?: string };
   tone?: string;
   cta?: { text?: string; url?: string; phone?: string };
+  /** 23 Nov: invented owner answers (question + answer), like the case study's; absent = none given. */
+  owner_answers?: Array<{ question: string; answer: string }>;
 }
 
 const arg = (name: string) => {
@@ -108,6 +113,9 @@ async function main() {
       business_name: c.business?.business_name,
       business_description: c.business?.description,
       stand_out: c.business?.stand_out,
+      // 23 Nov: proof and owner answers (invented for 7 of the 10 cases, like the case study).
+      proof: c.business?.proof,
+      post_answers: c.owner_answers,
       ideal_client: c.business?.ideal_client,
       featured_service: c.business?.featured_service,
       proof_level: c.proof_level ?? 'standard',
@@ -124,8 +132,10 @@ async function main() {
         research: (q) => runResearch(q, { resolveInstructions: () => liveResearchInstructions() }),
         planner: (input) => runPlannerStep(input, livePlannerDeps()),
         generate: (input) => liveGenerateArticle(input, { runId: `iseo_ten_${c.id}` }),
+        rankingHeadings: (meta, q) => collectRankingHeadings((meta.ranking_pages ?? []).filter((x) => x.scope === 'local'), () => nationalRankingPages(q, meta, liveSearchDataDeps()), { enabled: rankingHeadingsEnabled() }),
       });
-      const a = r.article;
+      const a = r.article!;
+      const sdm = r.search_data.meta!;
       const row = {
         id: c.id,
         case: c,
@@ -134,7 +144,8 @@ async function main() {
         keyword_data: r.keyword_data,
         step_prompts: { title: r.step_prompts.title?.label ?? null, planner: r.step_prompts.planner?.label ?? null },
         title: r.title,
-        search_data: { mode: r.search_data.meta.mode, location: r.search_data.meta.location_used, national_fallback: r.search_data.meta.national_fallback, counts: r.search_data.meta.counts, calls: r.search_data.meta.calls, cost_usd: r.search_data.meta.cost_usd },
+        search_data: { mode: sdm.mode, location: sdm.location_used, national_fallback: sdm.national_fallback, counts: sdm.counts, calls: sdm.calls, cost_usd: sdm.cost_usd, state_mismatch: sdm.state_mismatch ?? null },
+        ranking_headings: r.ranking_headings,
         research: r.research,
         plan: r.plan,
         plan_fallback: r.plan_fallback,
@@ -146,10 +157,16 @@ async function main() {
         needs_review: a.needs_review,
         repaired: a.repaired,
         writer_json: a.writer_json,
+        audit: a.audit,
+        cleanup: a.cleanup,
+        repair: a.repair,
+        owner_answers: a.owner_answers,
+        linked_sources: a.linked_sources,
+        writer_html_words: a.cleanup.integrity?.words_before ?? null,
         meta_title: a.meta_title,
         meta_description: a.meta_description,
         content: a.content,
-        cost: { search_data: r.search_data.meta.cost_usd, title: r.step_cost.title, research: r.research.cost_usd, planner: r.step_cost.planner, writer: a.cost.writer, meta: a.cost.meta },
+        cost: { search_data: sdm.cost_usd, title: r.step_cost.title, research: r.research.cost_usd, planner: r.step_cost.planner, writer: a.cost.writer, cleanup: a.cost.cleanup, repair: a.cost.repair, meta: a.cost.meta },
         timings: { ...r.timings, total_ms: Date.now() - started },
         prompt_version: a.prompt_version,
         model: a.model,

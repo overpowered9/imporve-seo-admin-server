@@ -15,6 +15,7 @@ import { liveNicheSettings } from '../niche-profile/niche-profile.default.js';
 import { WRITER_PROMPT_DEFS, type WriterPart } from './prompt.js';
 import { generateArticleV3, type ArticleV3Deps, type ArticleV3Input, type ArticleV3Result } from './article.js';
 import { generateMetaV3, type MetaResult } from './meta.js';
+import { detectorConfigured } from '../content-v3/detector.js';
 
 /**
  * Templates the Writer shares with the legacy v3 chain. Their stored value is the OLD text until the
@@ -115,7 +116,7 @@ export async function liveBlueprintPieces(svc = new PromptManagementService()): 
 export async function liveGenerateArticle(input: ArticleV3Input, opts: { runId: string; deadlineAt?: number }): Promise<ArticleV3Result> {
   const cfg = contentV3Config();
   const svc = new PromptManagementService();
-  const [writerParts, blueprintPieces, niche] = await Promise.all([liveWriterParts(svc), liveBlueprintPieces(svc), liveNicheSettings(svc)]);
+  const [writerParts, blueprintPieces, niche, auditParts] = await Promise.all([liveWriterParts(svc), liveBlueprintPieces(svc), liveNicheSettings(svc), liveAuditParts(svc)]);
   return generateArticleV3(input, {
     call: anthropicProviderCall,
     writerModel: config.anthropicWriteModel,
@@ -128,6 +129,13 @@ export async function liveGenerateArticle(input: ArticleV3Input, opts: { runId: 
     niche,
     targetCalibration: cfg.targetCalibration,
     deadlineAt: opts.deadlineAt,
+    // 23 Nov: Cleanup (#11) and Repair (#12).
+    auditParts,
+    cleanupMode: cfg.cleanupMode,
+    repairMode: cfg.repairMode,
+    cleanupTimeoutMs: cfg.timeoutsMs.cleanup,
+    repairTimeoutMs: cfg.timeoutsMs.repair,
+    detectorEnabled: detectorConfigured(),
     runId: opts.runId,
   });
 }

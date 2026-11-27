@@ -26,8 +26,11 @@ function result(over: Partial<ArticleV3Result> = {}): ArticleV3Result {
     validator: { passed: true, errors: 0, warnings: 1, issues: [{ code: 'em_dash', severity: 'warning', message: 'Some paragraphs use more than one em dash.' }], word_count: 1500 },
     needs_review: false, repaired: false, proof_level: 'regulated', article_type: 'cost', picks: { opening: 'reader_stakes' } as any, fingerprint: 'abc123', headings: ['H1', 'H2'],
     linked_sources: [], writer_json: { facts_used: [], claims_to_check: [], items_delivered: null }, writer_attempts: 1,
-    cost: { writer: 0.21, meta: 0.01 }, usage: { writer: [], meta: [] }, prompt_version: 'content_v3_writer@code#deadbeef', model: 'claude-opus-4-8',
-    messages: { system: 'S', user: 'U', blueprint: 'B', niche_profile: 'N' }, timings: { writer_ms: 1, meta_ms: 1, total_ms: 2 },
+    audit: { claims_removed: [], claims_unresolved: [], general_allowed: ['It usually takes a day.'], owner_answers_used: ['O1'], swap_test: { pass: true, reason: 'owner answer O1' }, structure_issues: [] },
+    cleanup: { status: 'ok', ms: 1 }, repair: { ran: false, mode: 'prompt', status: 'not_needed', failures: [], not_fixed: [], kept: null },
+    owner_answers: { used: ['O1'], given: 1 }, detector: { provider: 'originality', status: 'skipped_no_key', score: null },
+    cost: { writer: 0.21, cleanup: 0.05, repair: 0, meta: 0.01 }, usage: { writer: [], cleanup: [], repair: [], meta: [] }, prompt_version: 'content_v3_writer@code#deadbeef', model: 'claude-opus-4-8',
+    messages: { system: 'S', user: 'U', blueprint: 'B', niche_profile: 'N' }, timings: { writer_ms: 1, cleanup_ms: 0, repair_ms: 0, meta_ms: 1, total_ms: 2 },
     prompt_versions: { writer: 'w', niche_profile: 'n', blueprint: 'b', meta: 'm' },
     prompt_sources: [],
     ...over,
@@ -109,7 +112,7 @@ describe('POST /content-v3/article', () => {
     const posts = await store.recentPosts(7, 3, 20);
     assert.equal(posts[0].fingerprint, 'abc123');
     assert.deepEqual(posts[0].headings, ['H1', 'H2']);
-    assert.match(logs.join('\n'), /\[content-v3\] cost run=iseo_tk_\w+ search_data=0\.0043 title=0\.0150 planner=0\.0350 writer=0\.2100 meta=0\.0100 total=0\.2743/);
+    assert.match(logs.join('\n'), /\[content-v3\] cost run=iseo_tk_\w+ search_data=0\.0043 title=0\.0150 planner=0\.0350 writer=0\.2100 cleanup=0\.0500 repair=0\.0000 meta=0\.0100 total=0\.3243/);
   });
 
   test('RO7: the single wizard asks for meta on Approve Content; POST /meta writes it on the finished article, a few times per article', async () => {

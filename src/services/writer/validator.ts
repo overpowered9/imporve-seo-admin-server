@@ -15,14 +15,25 @@
  *   faq_count           FAQ questions = the blueprint's count; each <h3> followed by a <p>; no "Q:"/"A:"
  *   closing / last_two  a closing exists; FAQ and closing are the last two sections, in the blueprint's order
  *   items_delivered     a numbered title gets exactly its N items (and the Writer's JSON agrees)
- *   question_headings   at most 1 in 3 body headings end with "?"
+ *   question_headings   no more than half of the body headings end with "?" (10.3, 23 Nov; was 1 in 3)
  *   fixed_label         no heading is a fixed label ("FAQ", "Conclusion", …); "Key takeaways: …" allowed
  *   keyword_first_100   <seed_keyword>, or its closest wording, in the first 100 words
  *   back_reference      no vague pointers ("as mentioned above", "see below", …)
  *   word_count          total words inside the size's range
  *   regulated_sources   a Regulated post links at least 3 sources (C5)
+ *   business_name       10.1: the business name in the body (outside intro and closing) more than once
+ *                       in a section or more than 3 times in all
+ *   copied_wording      10.2: a run of 8+ words copied from a research or local-conditions claim
+ *                       (numbers, names and units ignored)
+ *   summary_token       10.4: a source token inside the summary
+ *   banned_phrase       a phrase from BANNED PHRASES or a stock opening in <rules_human_style>
+ *   limit_overused      more than one "overused word or phrase" in a paragraph (LIMITS)
+ *   limit_connectives   more than one formal connective in a section (LIMITS)
+ *   limit_rare          a "rare" group (stock metaphors, hype words) more than twice in the article
+ *   spelling_variant    a spelling of the other variety of English than <language> sets
+ * Every issue carries `where` (introduction / section N, paragraph M) for Repair's <failures>.
+ * The thresholds are starting guesses ("Content v3: changes to apply" 10): see the threshold report.
  * Warnings
- *   heading_first_word  two headings start with the same word
  *   recent_heading      a heading repeats one in <recent_headings>
  *   faq_as_heading      a body heading repeats an FAQ question
  *   em_dash             more than one em dash in a paragraph
@@ -32,6 +43,7 @@
  * V10 (the Humanizer v1.2 style thresholds) is BLOCKED until that document is provided.
  */
 import { load } from 'cheerio';
+import { CANONICAL_BLOCKS } from '../content-v3/canonical-prompts.generated.js';
 import type { BlueprintPicks } from '../blueprint/blueprint.js';
 import type { PostSize } from '../content-v3-steps/types.js';
 import { splitSections } from './postprocess.js';
@@ -44,6 +56,8 @@ export interface ValidatorIssue {
   /** Plain words, shown to the user in the review notice. */
   message: string;
   detail?: string;
+  /** Where in the article ("section 2, paragraph 3"), for Repair's <failures>. */
+  where?: string;
 }
 
 export interface ValidatorReport {
@@ -126,7 +140,15 @@ const expandNegations = (t: string) => t.replace(/\b(\w+)n['’]t\b/gi, '$1 not'
 
 /** The keyword, or its closest natural wording: every content word (light stemming) in the window. */
 export function keywordInFirstWords(html: string, keyword: string, n = 100, town?: string | null): boolean {
-  const words = norm(expandNegations(text(html))).split(' ').slice(0, n);
+  return keywordInWords(norm(expandNegations(text(html))).split(' ').slice(0, n), keyword, town);
+}
+
+/** The same test on a plain text (the integrity check's first two intro sentences). */
+export function keywordInText(plain: string, keyword: string, town?: string | null): boolean {
+  return keywordInWords(norm(expandNegations(String(plain ?? ''))).split(' '), keyword, town);
+}
+
+function keywordInWords(words: string[], keyword: string, town?: string | null): boolean {
   const window = ` ${words.join(' ')} `;
   const kw = norm(expandNegations(keyword));
   if (kw && window.includes(` ${kw} `)) return true;
@@ -151,12 +173,91 @@ export interface ValidateInput {
   claimsToCheck?: string[];
   recentHeadings?: string[];
   faqQuestions?: string[];
+  /** 10.1 (23 Nov). */
+  businessName?: string;
+  /** 10.2 (23 Nov): the research facts' and local conditions' claims. */
+  researchClaims?: string[];
+  /** <language>, for spelling_variant. */
+  language?: string;
+}
+
+// ---------------------------------------------------------------- 23 Nov checks: helpers
+
+/** Every paragraph-like block (p, li, td) with where it sits, for the per-paragraph checks. */
+interface Para { where: string; section: number; text: string; html: string }
+function paragraphs(html: string): Para[] {
+  const { introHtml, sections } = splitSections(html);
+  const out: Para[] = [];
+  const add = (h: string, section: number, label: string) => {
+    const $ = load(h, null, false);
+    $('p, li, td').toArray().forEach((el, i) => out.push({ where: `${label}, paragraph ${i + 1}`, section, text: $(el).text().replace(/\s+/g, ' ').trim(), html: $.html(el) ?? '' }));
+  };
+  add(introHtml, 0, 'introduction');
+  sections.forEach((s, i) => add(s.html, i + 1, `section ${i + 1} (${s.heading.slice(0, 60).replace(/"/g, "'")})`));
+  return out;
+}
+
+const apos = (t: string) => t.replace(/[‘’ʼ`]/g, "'");
+const HS = CANONICAL_BLOCKS['R.human_style'].text;
+/** The quoted phrases of the <rules_human_style> line that starts with `start` (the prompt is the list). */
+export function humanStylePhrases(start: string): string[] {
+  const line = HS.split('\n').find((l) => l.startsWith(start)) ?? '';
+  return [...line.matchAll(/"([^"]+)"/g)]
+    .map((m) => apos(m[1]).replace(/[.:]+$/, '').trim())
+    .filter((p) => p && !p.includes('...') && !/\b[XY]\b/.test(p) && !p.startsWith(','));
+}
+export const BANNED_PHRASES = [...humanStylePhrases('- Inflated importance:'), ...humanStylePhrases('- Vague authority:')];
+export const STOCK_OPENINGS = humanStylePhrases('Never open the article or a section with a stock hook.');
+export const LIMIT_OVERUSED = humanStylePhrases('- Overused words and phrases');
+// The line ends with its own advice ('Use no connective, or "and", "but" or "so"'): those are not limited.
+export const LIMIT_CONNECTIVES = humanStylePhrases('- Formal connectives').filter((p) => !['and', 'but', 'so'].includes(p));
+export const LIMIT_RARE = [...humanStylePhrases('- Stock metaphors, rare:'), ...humanStylePhrases('- Hype words, rare')];
+
+const phraseRe = (p: string) => new RegExp(`(?<![\\p{L}\\p{N}])${apos(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu');
+const countPhrases = (t: string, list: string[]) => list.reduce((n, p) => n + (apos(t).match(phraseRe(p))?.length ?? 0), 0);
+const foundPhrases = (t: string, list: string[]) => list.filter((p) => phraseRe(p).test(apos(t)));
+
+/** US and UK spellings that only one variety uses (a short, unambiguous list). */
+const UK_ONLY = ['colour', 'colours', 'flavour', 'favour', 'favourite', 'behaviour', 'neighbour', 'neighbourhood', 'honour', 'labour', 'centre', 'centres', 'metre', 'metres', 'litre', 'litres', 'theatre', 'organise', 'organised', 'organisation', 'realise', 'realised', 'recognise', 'apologise', 'analyse', 'travelled', 'travelling', 'cancelled', 'cheque', 'tyre', 'tyres', 'licence', 'mould', 'aluminium', 'programme'];
+const US_ONLY = ['color', 'colors', 'flavor', 'favor', 'favorite', 'behavior', 'neighbor', 'neighborhood', 'honor', 'labor', 'center', 'centers', 'theater', 'traveled', 'traveling', 'canceled', 'check-up', 'tire', 'tires', 'mold', 'aluminum'];
+export function spellingVariant(language: string | undefined): 'us' | 'uk' | null {
+  const l = String(language ?? '').toLowerCase();
+  if (/\b(uk|british|united kingdom|gb|ireland|irish|australia|australian|new zealand|nz|south africa)\b/.test(l)) return 'uk';
+  if (/\b(us|usa|united states|american)\b/.test(l) || /^(english|en|en-us)$/.test(l.trim())) return 'us';
+  return null;
+}
+
+const UNITS = new Set(['percent', 'feet', 'foot', 'ft', 'inch', 'inches', 'miles', 'mile', 'hours', 'hour', 'minutes', 'minute', 'days', 'day', 'weeks', 'week', 'months', 'month', 'years', 'year', 'dollars', 'dollar', 'pounds', 'gallons', 'gallon', 'degrees', 'meters', 'metres', 'kg', 'lbs', 'mph', 'sq']);
+/** Words of a text for the copied-wording check: numbers, units and the given names dropped. */
+function runWords(t: string, names: Set<string>): string[] {
+  return apos(t).toLowerCase().replace(/\[\s*s\d{1,3}[^\]]*\]/g, ' ').split(/[^\p{L}\p{N}']+/u)
+    .map((w) => w.replace(/^'+|'+$/g, ''))
+    .filter((w) => w && !/\d/.test(w) && !UNITS.has(w) && !names.has(w));
+}
+/** Capitalised words inside a claim (not its first word): names, to be ignored. */
+function namesIn(claim: string): string[] {
+  return claim.split(/\s+/).slice(1).filter((w) => /^[A-Z][\p{L}'-]+/u.test(w)).map((w) => w.toLowerCase().replace(/[^\p{L}'-]/gu, ''));
+}
+export const COPIED_RUN = 8;
+/** 10.2: the first run of COPIED_RUN words a paragraph shares with a claim, or null. */
+export function copiedRun(paragraph: string, claim: string, n = COPIED_RUN): string | null {
+  const names = new Set(namesIn(claim));
+  const c = runWords(claim, names);
+  if (c.length < n) return null;
+  const grams = new Set<string>();
+  for (let i = 0; i + n <= c.length; i++) grams.add(c.slice(i, i + n).join(' '));
+  const p = runWords(paragraph, names);
+  for (let i = 0; i + n <= p.length; i++) {
+    const g = p.slice(i, i + n).join(' ');
+    if (grams.has(g)) return g;
+  }
+  return null;
 }
 
 export function validateArticle(i: ValidateInput): ValidatorReport {
   const issues: ValidatorIssue[] = [];
-  const err = (code: string, message: string, detail?: string) => issues.push({ code, severity: 'error', message, detail });
-  const warn = (code: string, message: string, detail?: string) => issues.push({ code, severity: 'warning', message, detail });
+  const err = (code: string, message: string, detail?: string, where?: string) => issues.push({ code, severity: 'error', message, detail, ...(where ? { where } : {}) });
+  const warn = (code: string, message: string, detail?: string, where?: string) => issues.push({ code, severity: 'warning', message, detail, ...(where ? { where } : {}) });
   const { introHtml, sections } = splitSections(i.html);
   const $intro = load(introHtml, null, false);
 
@@ -243,20 +344,15 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   // V4: a "questions" list delivers questions as its items, so its item headings are not counted.
   const questionItems = !!i.picks.numbered && /^question/.test(i.picks.numbered.kind) && i.picks.numbered.grouping === 'h2_items';
   const questions = questionItems ? [] : bodyHeadings.filter((h) => /\?\s*$/.test(h));
-  if (bodyHeadings.length && questions.length > Math.floor(bodyHeadings.length / 3)) {
-    err('question_headings', 'Too many body headings are questions (at most one in three).', `${questions.length} of ${bodyHeadings.length}`);
+  // 10.3 (23 Nov): more than half of the body headings questions (was: more than one in three).
+  if (bodyHeadings.length && questions.length * 2 > bodyHeadings.length) {
+    err('question_headings', 'Too many body headings are questions (no more than half).', `${questions.length} of ${bodyHeadings.length}`, 'body headings');
   }
   const $all = load(i.html, null, false);
   const allHeadings = $all('h2, h3').toArray().map((h) => $all(h).text().replace(/\s+/g, ' ').trim());
   const labelled = allHeadings.filter(isFixedLabel);
   if (labelled.length) err('fixed_label', 'Headings must name what the section covers, not a fixed label.', labelled.join(' | '));
-  const firstWords = new Map<string, string[]>();
-  for (const h of $all('h2').toArray().map((x) => $all(x).text().trim())) {
-    const w = norm(h).split(' ')[0];
-    if (!w) continue;
-    firstWords.set(w, [...(firstWords.get(w) ?? []), h]);
-  }
-  for (const [w, hs] of firstWords) if (hs.length > 1 && w !== 'key') warn('heading_first_word', 'Two headings start with the same word.', hs.join(' | '));
+  // 7.5 (23 Nov): "No two headings start with the same word" was deleted; so was its warning.
   const recent = new Set((i.recentHeadings ?? []).map(norm));
   const reused = allHeadings.filter((h) => recent.has(norm(h)));
   if (reused.length) warn('recent_heading', 'A heading repeats one from a recent post.', reused.join(' | '));
@@ -272,8 +368,65 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   const backRefs = BACK_REFERENCES.filter((p) => ` ${plain} `.includes(` ${norm(p)} `));
   if (backRefs.length) err('back_reference', 'Sections must stand alone: avoid "as mentioned above" or "see below".', backRefs.join(', '));
 
-  // Word count inside the size's range.
-  const words = countWords(i.html);
+  // ---------------------------------------------------------------- 23 Nov checks
+  const paras = paragraphs(i.html);
+  // 10.4: no source token in the summary (the body holds them).
+  if (summary && /\[\s*[Ss]\d/.test(summary.html)) err('summary_token', 'The summary must not carry source references.', undefined, `section ${sections.indexOf(summary) + 1} (summary)`);
+
+  // 10.1: the business name in the body, outside the introduction and the closing.
+  const bn = String(i.businessName ?? '').trim();
+  if (bn) {
+    let total = 0;
+    sections.forEach((s, idx) => {
+      if (s.kind === 'closing') return;
+      const n = countPhrases(load(s.html, null, false).root().text(), [bn]);
+      total += n;
+      if (n > 1) err('business_name', 'The business name appears too often in one section; use "I", "we" or a plain description.', `${n} times`, `section ${idx + 1} (${s.heading.slice(0, 60).replace(/"/g, "'")})`);
+    });
+    if (total > 3) err('business_name', 'The business name appears too often in the body; use "I", "we" or a plain description.', `${total} times`, 'body');
+  }
+
+  // 10.2: a run of 8+ words copied from a research claim.
+  for (const claim of i.researchClaims ?? []) {
+    for (const p of paras) {
+      const run = copiedRun(p.text, claim);
+      if (run) {
+        err('copied_wording', 'A sentence copies its source word for word; paraphrase it.', `"${run}"`, p.where);
+        break;
+      }
+    }
+  }
+
+  // <rules_human_style>: banned phrases and stock openings (errors; Repair rewrites the smallest unit).
+  for (const p of paras) {
+    const banned = foundPhrases(p.text, BANNED_PHRASES);
+    if (banned.length) err('banned_phrase', 'A banned phrase is used.', banned.join(', '), p.where);
+    const opening = STOCK_OPENINGS.find((o) => apos(p.text).toLowerCase().startsWith(o.toLowerCase()));
+    if (opening) err('banned_phrase', 'A paragraph opens with a stock hook.', opening, p.where);
+    const over = countPhrases(p.text, LIMIT_OVERUSED);
+    if (over > 1) err('limit_overused', 'Too many overused words in one paragraph (at most one).', foundPhrases(p.text, LIMIT_OVERUSED).join(', '), p.where);
+  }
+  sections.forEach((s, idx) => {
+    const t = load(s.html, null, false).root().text();
+    const n = countPhrases(t, LIMIT_CONNECTIVES);
+    if (n > 1) err('limit_connectives', 'Too many formal connectives in one section (at most one).', foundPhrases(t, LIMIT_CONNECTIVES).join(', '), `section ${idx + 1} (${s.heading.slice(0, 60).replace(/"/g, "'")})`);
+  });
+  const allText = text(i.html);
+  const rare = countPhrases(allText, LIMIT_RARE);
+  if (rare > 2) err('limit_rare', 'Stock metaphors or hype words are used more than twice.', foundPhrases(allText, LIMIT_RARE).join(', '), 'whole article');
+
+  // Spelling for <language>.
+  const variant = spellingVariant(i.language);
+  if (variant) {
+    const wrong = variant === 'us' ? UK_ONLY : US_ONLY;
+    for (const p of paras) {
+      const hits = foundPhrases(p.text, wrong);
+      if (hits.length) err('spelling_variant', `Spelling does not follow ${variant === 'us' ? 'US' : 'UK'} English.`, hits.join(', '), p.where);
+    }
+  }
+
+  // Word count inside the size's range (source tokens are not words).
+  const words = countWords(i.html.replace(/\s?\[\s*[Ss]\d{1,3}(?:\s*[,;]\s*[Ss]\d{1,3})*\s*\]/g, ''));
   const [lo, hi] = SIZE_RANGE[i.postSize];
   if (words < lo || words > hi) err('word_count', `The article has ${words} words; this size needs ${lo} to ${hi}.`);
 
@@ -281,10 +434,10 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   if (i.regulated && i.linkedSources < 3) err('regulated_sources', 'A regulated article must cite at least 3 sources.', `${i.linkedSources} linked`);
 
   // Paragraph-level style (warnings).
-  const paras = $all('p').toArray();
-  const dashy = paras.filter((p) => ($all(p).text().match(/—/g) ?? []).length > 1).length;
+  const pEls = $all('p').toArray();
+  const dashy = pEls.filter((p) => ($all(p).text().match(/—/g) ?? []).length > 1).length;
   if (dashy) warn('em_dash', 'Some paragraphs use more than one em dash.', `${dashy} paragraph(s)`);
-  const bold = paras.filter((p) => $all(p).find('strong').length > 1).length;
+  const bold = pEls.filter((p) => $all(p).find('strong').length > 1).length;
   if (bold) warn('bold', 'Some paragraphs have more than one bold phrase.', `${bold} paragraph(s)`);
   if (i.unknownTokens?.length) warn('unknown_tokens', 'Some source references had no matching source and were removed.', i.unknownTokens.join(', '));
   if (i.claimsToCheck?.length) warn('claims_to_check', 'The writer flagged sentences to check.', i.claimsToCheck.slice(0, 5).join(' | '));
