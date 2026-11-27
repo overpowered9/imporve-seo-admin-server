@@ -190,7 +190,8 @@ describe("the doc's code checks", () => {
     assert.equal(plannerEvidencePresent({ search_data: sd(0, 0) as any, research: { facts: [{ text: 'f' }], follow_up_questions: [] } as any }), false);
     assert.equal(plannerEvidencePresent({ search_data: sd(3, 0) as any }), true);
     assert.equal(plannerEvidencePresent({ research: { facts: [], follow_up_questions: ['Is it safe?'] } as any }), true);
-    assert.match(validatePlannerOutput(none, { ...ctx, evidencePresent: true }) ?? '', /too_few_faq_questions/);
+    // 5.3 (23 Nov): no FAQ question the data can answer → none, even with People Also Ask present.
+    assert.equal(validatePlannerOutput(none, { ...ctx, evidencePresent: true }), null);
   });
 
   test('normalizePlannerOutput coerces loosely and never throws on shapes', () => {

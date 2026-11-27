@@ -219,7 +219,10 @@ export function validatePlannerOutput(o: PlannerStepOutput, ctx: PlannerValidati
   if (sizeRank(o.post_size) < sizeRank(ctx.minimumSize)) return `post_size_below_minimum: ${o.post_size} < ${ctx.minimumSize}`;
   if (o.body_questions.length > BODY_QUESTIONS_MAX) return `too_many_body_questions: ${o.body_questions.length}`;
   if (o.faq_questions.length > FAQ_QUESTIONS_MAX) return `too_many_faq_questions: ${o.faq_questions.length}`;
-  if (ctx.evidencePresent && o.faq_questions.length < 1) return 'too_few_faq_questions: 0 with People Also Ask or research questions present';
+  // 5.3 (23 Nov): FAQ questions must be answerable from the research or the business details and
+  // are never written to reach a count; code keeps at least 2 or none (blueprint). So an empty FAQ
+  // list is an answer, not a failed attempt, even with People Also Ask present (the old check
+  // rejected it three times in the Phase 7 run and the plan fell back to the generic one).
   const body = new Set(o.body_questions.map(normalizeQuestion));
   const dup = o.faq_questions.find((q) => body.has(normalizeQuestion(q)));
   if (dup) return `faq_repeats_body_question: ${dup.slice(0, 80)}`;
