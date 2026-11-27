@@ -8,7 +8,8 @@
  *   faq           the number of FAQ questions and each question's wording
  *   lists         the number of items in every list, the number of rows in every table
  *   figures       every figure that comes from the data is still there
- *   tokens        every source token ([S3]) is still there (Repair may add one from the data)
+ *   tokens        every source token ([S3]) outside the summary is still there (Repair may add one
+ *                 from the data; a token in the summary may be removed, 10.4)
  *   links         every link: its address and its link text
  *   keyword       <seed_keyword>, or its closest wording, in the first two intro sentences (when
  *                 it was there before)
@@ -56,9 +57,16 @@ export function dataFigureSet(texts: Array<string | null | undefined>): Set<stri
   return s;
 }
 
+/**
+ * The source tokens outside the summary. A token inside the summary may go: 10.4 forbids it there,
+ * and Repair's rule for that failure is "remove it. The body keeps the fact and its token" (found in
+ * the STOP 2 run: removing it had made Repair's article look broken).
+ */
 function tokensOf(html: string): string[] {
+  const { introHtml, sections } = splitSections(html);
+  const kept = [introHtml, ...sections.filter((s) => s.kind !== 'quick-answer' && s.kind !== 'takeaways').map((s) => s.html)].join('\n');
   const out: string[] = [];
-  for (const m of html.matchAll(TOKEN_RE)) for (const t of m[0].matchAll(/[Ss](\d{1,3})/g)) out.push(`S${Number(t[1])}`);
+  for (const m of kept.matchAll(TOKEN_RE)) for (const t of m[0].matchAll(/[Ss](\d{1,3})/g)) out.push(`S${Number(t[1])}`);
   return out.sort();
 }
 

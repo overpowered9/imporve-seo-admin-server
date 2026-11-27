@@ -761,6 +761,9 @@ describe('23 Nov: integrity check, validator additions, link dedupe', async () =
     assert.deepEqual(broken(base.replace('Is it worth it?', 'Is a repair worth it?')), ['faq']);
     assert.deepEqual(broken(base.replace('<li>b</li>', '')), ['lists']);
     assert.deepEqual(broken(base.replace(' [S1]', '')), ['tokens']);
+    // 10.4: a token inside the summary may be removed (Repair's rule for summary_token).
+    const withSummaryToken = base.replace('<h2 data-iseo="quick-answer">Q</h2><p>x</p>', '<h2 data-iseo="quick-answer">Q</h2><p>x [S1]</p>');
+    assert.equal(checkIntegrity(withSummaryToken, base, ctx).ok, true);
     assert.deepEqual(broken(base.replace('https://acme.example/book', 'https://acme.example/x')), ['links']);
     assert.deepEqual(broken(base.replace('$150 to $700', 'a few hundred dollars')), ['figures']);
     assert.deepEqual(broken(base.replace('Water heater repair cost in Española is', 'In Española, fixing one is')), ['keyword']);
