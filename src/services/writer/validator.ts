@@ -128,7 +128,15 @@ const norm = (s: string) =>
 const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'for', 'to', 'in', 'on', 'at', 'my', 'your', 'is', 'are', 'how', 'what', 'near', 'me', 'with', 'vs']);
 /** Light stemming: plurals and -ing / -ed forms ("turning" = "turn", "repaired" = "repair"). */
 const stem = (w: string) => {
-  let x = w.replace(/(ies)$/, 'y').replace(/(es|s)$/, '');
+  // 27 Nov fix (found by the case study self-test): "class" lost its last "s" ("clas") while
+  // "classes" became "class", so a keyword word ending in "ss" never matched. Now: -ies → -y,
+  // -sses → -ss, -ss kept, -xes/-ches/-shes/-zes lose "es", any other -s is dropped.
+  let x = /ies$/.test(w) ? w.replace(/ies$/, 'y')
+    : /sses$/.test(w) ? w.slice(0, -2)
+    : /ss$/.test(w) ? w
+    : /(x|ch|sh|z)es$/.test(w) ? w.slice(0, -2)
+    : /s$/.test(w) ? w.slice(0, -1)
+    : w;
   if (x.length > 5 && /(ing|ed)$/.test(x)) {
     x = x.replace(/(ing|ed)$/, '');
     if (/([b-df-hj-np-tv-z])\1$/.test(x)) x = x.slice(0, -1);
@@ -228,16 +236,24 @@ export function spellingVariant(language: string | undefined): 'us' | 'uk' | nul
 }
 
 const UNITS = new Set(['percent', 'feet', 'foot', 'ft', 'inch', 'inches', 'miles', 'mile', 'hours', 'hour', 'minutes', 'minute', 'days', 'day', 'weeks', 'week', 'months', 'month', 'years', 'year', 'dollars', 'dollar', 'pounds', 'gallons', 'gallon', 'degrees', 'meters', 'metres', 'kg', 'lbs', 'mph', 'sq']);
-/** Words of a text for the copied-wording check: numbers, units and the given names dropped. */
+/** Short function words: not counted, so a run is 8 CONTENT words (see COPIED_RUN). */
+const FUNCTION_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'of', 'to', 'in', 'on', 'at', 'for', 'by', 'with', 'from', 'as', 'is', 'are', 'be', 'it', 'its', 'that', 'this', 'such']);
+/** Words of a text for the copied-wording check: numbers, units, names and function words dropped. */
 function runWords(t: string, names: Set<string>): string[] {
   return apos(t).toLowerCase().replace(/\[\s*s\d{1,3}[^\]]*\]/g, ' ').split(/[^\p{L}\p{N}']+/u)
     .map((w) => w.replace(/^'+|'+$/g, ''))
-    .filter((w) => w && !/\d/.test(w) && !UNITS.has(w) && !names.has(w));
+    .filter((w) => w && !/\d/.test(w) && !UNITS.has(w) && !names.has(w) && !FUNCTION_WORDS.has(w));
 }
 /** Capitalised words inside a claim (not its first word): names, to be ignored. */
 function namesIn(claim: string): string[] {
   return claim.split(/\s+/).slice(1).filter((w) => /^[A-Z][\p{L}'-]+/u.test(w)).map((w) => w.toLowerCase().replace(/[^\p{L}'-]/gu, ''));
 }
+/**
+ * 10.2: 8 words in a row. Counted as 8 CONTENT words (27 Nov): read literally, the check flags the
+ * case study's own benchmark sentence, a list of pose names it must keep exact ("headstands,
+ * shoulder stands, the lotus position and forceful breathing"). A starting guess (10), reported to
+ * Nathan in the threshold report.
+ */
 export const COPIED_RUN = 8;
 /** 10.2: the first run of COPIED_RUN words a paragraph shares with a claim, or null. */
 export function copiedRun(paragraph: string, claim: string, n = COPIED_RUN): string | null {

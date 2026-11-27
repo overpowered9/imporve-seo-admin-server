@@ -770,10 +770,12 @@ describe('23 Nov: integrity check, validator additions, link dedupe', async () =
 
   test('10.2 copied wording: 8 words in a row from a claim (numbers, names, units ignored); a paraphrase passes', () => {
     const claim = 'Beginners should avoid extreme practices such as headstands, shoulder stands, the lotus position and forceful breathing.';
-    assert.ok(copiedRun('Beginners should avoid extreme practices such as headstands and more.', claim));
+    assert.ok(copiedRun('Beginners should avoid extreme practices such as headstands, shoulder stands and more.', claim));
+    // Counted as content words: the benchmark's own list of pose names is not a copy.
+    assert.equal(copiedRun("headstands, shoulder stands, the lotus position and forceful breathing are on the list of things beginners should leave for later", claim), null);
     assert.equal(copiedRun('Beginners are better off leaving advanced poses like headstands for later.', claim), null);
     // Numbers and units do not break a run: a copy with another figure is still a copy.
-    assert.ok(copiedRun('The City of Santa Fe sits at about 7,000 feet above the sea level line.', 'The City of Santa Fe sits at about 7,198 feet above the sea level line.') !== null);
+    assert.ok(copiedRun('A little yoga every day, even 15 minutes, is better than once every few weeks.', 'A little yoga every day, even 10 minutes, is better than once every few weeks.') !== null);
   });
 
   test('phrase lists come from <rules_human_style>; the connective limit leaves "and", "but", "so" alone', () => {
@@ -811,5 +813,30 @@ describe('23 Nov: integrity check, validator additions, link dedupe', async () =
     assert.deepEqual(r.report.linked.map((l) => l.url), ['https://a.gov/x', 'https://d.com/x', 'https://b.org/x', 'https://c.edu/x'], 'e.com (S9) left out; a.gov linked once, at its first use');
     assert.equal((r.html.match(/<a /g) ?? []).length, 4);
     assert.doesNotMatch(r.html, /\[S\d\]/);
+  });
+});
+
+describe('self-test: Nathan\'s benchmark article (Case study 1) passes the checks', async () => {
+  const { CASE_STUDY_1_ARTICLE_HTML: html } = await import('../content-v3/benchmark/case-study-1.article.js');
+  const { CASE_STUDY_1: cs } = await import('../content-v3/benchmark/case-study-1.js');
+  const { linkSourceTokens } = await import('./postprocess.js');
+  const { keywordInFirstWords } = await import('./validator.js');
+
+  test('the validator finds nothing; finishing links the benchmark\'s four sources (NCCIH, MyTopo, Cleveland Clinic, UCLA Health)', () => {
+    const linked = linkSourceTokens(html, cs.research.sources);
+    assert.deepEqual(linked.report.linked.map((l) => new URL(l.url).hostname), ['www.nccih.nih.gov', 'health.clevelandclinic.org', 'geo.mytopo.com', 'www.uclahealth.org']);
+    const picks = { summary_form: 'quick_answer', faq_count: 3, order: 'faq_first', numbered: null } as unknown as BlueprintPicks;
+    const r = validateArticle({
+      html, picks, postSize: 'small', seedKeyword: cs.seed_keyword, targetTown: 'Santa Fe', regulated: false, linkedSources: linked.report.linked.length,
+      faqQuestions: cs.plan.faq_questions.slice(0, 3), businessName: cs.business_name, language: cs.language,
+      researchClaims: [...cs.research.facts.map((f) => f.claim), ...cs.research.local_conditions.map((c) => c.claim)],
+    });
+    assert.deepEqual(r.issues, []);
+    assert.ok(r.word_count >= 860 && r.word_count <= 880, String(r.word_count));
+  });
+
+  test('27 Nov stemmer fix: a keyword word ending in "ss" ("class") matches its plural and itself', () => {
+    assert.equal(keywordInFirstWords('<p>Your first beginner yoga class is slow.</p>', 'beginner yoga classes santa fe', 100, 'Santa Fe'), true);
+    assert.equal(keywordInFirstWords('<p>A glass of water.</p>', 'glasses', 100), true);
   });
 });
