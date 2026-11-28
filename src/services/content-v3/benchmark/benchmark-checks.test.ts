@@ -56,6 +56,8 @@ describe('Case study 1 checks', () => {
     assert.equal(status(A.replace('My classes follow that shape.', 'We keep our classes to that shape.'), 'CS3').status, 'warn');
     // CS4: the CDC's arrival figures.
     assert.equal(status(A.replace('drink water.</p>', 'drink water. Take it easy for the first 48 hours.</p>'), 'CS4').status, 'fail');
+    // CS4: the CDC arrival facts paraphrased, but cited in facts_used.
+    assert.equal(status(A, 'CS4', { writerJson: { facts_used: [{ from: 'S9' }] } }).status, 'fail');
     // CS5: a verdict on hot yoga.
     assert.equal(status(A.replace('Heated classes carry extra risk', 'No, beginners should avoid hot yoga: heated classes carry extra risk'), 'CS5').status, 'fail');
     // CS7: a health claim.

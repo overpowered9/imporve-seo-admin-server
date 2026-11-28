@@ -125,11 +125,14 @@ export function runBenchmarkChecks(i: BenchmarkInput, cs: typeof CASE_STUDY_1 = 
   add('CS3', 'Voice: business named in the intro and the closing heading; "I", not "we"', !voiceOk ? 'fail' : weSentences.length ? 'warn' : 'pass',
     `intro ${intro.includes(bn) ? 'names' : 'does not name'} the business; closing heading ${(closing?.heading ?? '').includes(bn) ? 'names' : 'does not name'} it; business_name issues ${nameIssues}; "we/our" outside the owner's words: ${weSentences.length}${weSentences.length ? ` ("${weSentences[0].slice(0, 90)}")` : ''}`);
 
-  // CS4 Scope of sources.
+  // CS4 Scope of sources: the CDC's arrival advice (S8, S9) by its wording, or cited in facts_used
+  // when the Writer paraphrased it ("keep exercise mild for the first couple of days"); the
+  // independent audit found the paraphrase passing the wording check.
   const outOfScope = OUT_OF_SCOPE.filter((p) => lower.includes(p));
+  const cdcUsed = [...new Set((i.writerJson?.facts_used ?? []).map((f) => String(f.from ?? '')).filter((t) => t === 'S8' || t === 'S9'))];
   const absolutes = (all.match(/\b(really|always|every)\b/gi) ?? []).length;
-  add('CS4', 'Scope of sources: no CDC arrival figures, no "altitude sickness"', outOfScope.length ? 'fail' : 'pass',
-    `${outOfScope.length ? `found: ${outOfScope.join(', ')}` : 'none found'}; "really"/"always"/"every": ${absolutes}`);
+  add('CS4', 'Scope of sources: no CDC arrival figures, no "altitude sickness"', outOfScope.length || cdcUsed.length ? 'fail' : 'pass',
+    `${outOfScope.length ? `found: ${outOfScope.join(', ')}` : 'none found by wording'}; CDC arrival facts cited: ${cdcUsed.join(', ') || 'none'}; "really"/"always"/"every": ${absolutes}`);
 
   // CS5 No conclusion past the data (the hot yoga answer gives the risk, not a verdict).
   const $faq = load(faq?.html ?? '', null, false);
