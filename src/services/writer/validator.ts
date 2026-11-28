@@ -227,7 +227,8 @@ const foundPhrases = (t: string, list: string[]) => list.filter((p) => phraseRe(
 
 /** US and UK spellings that only one variety uses (a short, unambiguous list). */
 const UK_ONLY = ['colour', 'colours', 'flavour', 'favour', 'favourite', 'behaviour', 'neighbour', 'neighbourhood', 'honour', 'labour', 'centre', 'centres', 'metre', 'metres', 'litre', 'litres', 'theatre', 'organise', 'organised', 'organisation', 'realise', 'realised', 'recognise', 'apologise', 'analyse', 'travelled', 'travelling', 'cancelled', 'cheque', 'tyre', 'tyres', 'licence', 'mould', 'aluminium', 'programme'];
-const US_ONLY = ['color', 'colors', 'flavor', 'favor', 'favorite', 'behavior', 'neighbor', 'neighborhood', 'honor', 'labor', 'center', 'centers', 'theater', 'traveled', 'traveling', 'canceled', 'check-up', 'tire', 'tires', 'mold', 'aluminum'];
+// Audit D-7: "tire", "tires" (a UK verb) and "check-up" (usual in UK English) are not US-only.
+const US_ONLY = ['color', 'colors', 'flavor', 'favor', 'favorite', 'behavior', 'neighbor', 'neighborhood', 'honor', 'labor', 'center', 'centers', 'theater', 'traveled', 'traveling', 'canceled', 'mold', 'aluminum'];
 export function spellingVariant(language: string | undefined): 'us' | 'uk' | null {
   const l = String(language ?? '').toLowerCase();
   if (/\b(uk|british|united kingdom|gb|ireland|irish|australia|australian|new zealand|nz|south africa)\b/.test(l)) return 'uk';
@@ -313,36 +314,39 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   const summary = summaries[0];
   if (summary) {
     const $s = load(summary.html, null, false);
+    // Audit D-6: every failure Repair gets names its place.
+    const sumWhere = `section ${sections.indexOf(summary) + 1} (summary)`;
     if (summary.kind === 'quick-answer') {
       const paras = $s('p').toArray();
       const words = paras.length ? countWords($s.html(paras[0]) ?? '') : 0;
-      if (i.picks.summary_form !== 'quick_answer') err('summary', 'The summary form differs from the plan.', 'quick answer instead of takeaways');
-      if (paras.length !== 1 || words < 40 || words > 60) err('quick_answer_words', 'The quick answer should be one paragraph of 40 to 60 words.', `${paras.length} paragraph(s), ${words} words`);
+      if (i.picks.summary_form !== 'quick_answer') err('summary', 'The summary form differs from the plan.', 'quick answer instead of takeaways', sumWhere);
+      if (paras.length !== 1 || words < 40 || words > 60) err('quick_answer_words', 'The quick answer should be one paragraph of 40 to 60 words.', `${paras.length} paragraph(s), ${words} words`, sumWhere);
     } else {
       const points = $s('li').length;
-      if (i.picks.summary_form !== 'takeaways') err('summary', 'The summary form differs from the plan.', 'takeaways instead of a quick answer');
-      if (!/^key takeaways:\s*\S/i.test(summary.heading)) err('takeaways', 'The takeaways heading must start with "Key takeaways:" and name the topic.', summary.heading);
-      if (points < 3 || points > 5) err('takeaways', 'Key takeaways need 3 to 5 points.', `${points} points`);
-      else if (i.picks.takeaway_points && points !== i.picks.takeaway_points) err('takeaways', 'The number of takeaways differs from the plan.', `${points} instead of ${i.picks.takeaway_points}`);
+      if (i.picks.summary_form !== 'takeaways') err('summary', 'The summary form differs from the plan.', 'takeaways instead of a quick answer', sumWhere);
+      if (!/^key takeaways:\s*\S/i.test(summary.heading)) err('takeaways', 'The takeaways heading must start with "Key takeaways:" and name the topic.', summary.heading, sumWhere);
+      if (points < 3 || points > 5) err('takeaways', 'Key takeaways need 3 to 5 points.', `${points} points`, sumWhere);
+      else if (i.picks.takeaway_points && points !== i.picks.takeaway_points) err('takeaways', 'The number of takeaways differs from the plan.', `${points} instead of ${i.picks.takeaway_points}`, sumWhere);
     }
   }
 
   // FAQ count and form.
   const faq = sections.find((s) => s.kind === 'faq');
   const faqSections = sections.filter((s) => s.kind === 'faq');
-  if (faqSections.length > 1) err('faq_count', 'There is more than one FAQ section.');
+  const faqWhere = faq ? `section ${sections.indexOf(faq) + 1} (FAQ)` : 'FAQ section (missing; it goes before or after the closing, as the blueprint orders)';
+  if (faqSections.length > 1) err('faq_count', 'There is more than one FAQ section.', undefined, faqWhere);
   if (i.picks.faq_count > 0) {
-    if (!faq) err('faq_count', 'The FAQ section is missing.');
+    if (!faq) err('faq_count', 'The FAQ section is missing.', undefined, faqWhere);
     else {
       const $f = load(faq.html, null, false);
       const qs = $f('h3').toArray();
-      if (qs.length !== i.picks.faq_count) err('faq_count', 'The number of FAQ questions differs from the plan.', `${qs.length} instead of ${i.picks.faq_count}`);
+      if (qs.length !== i.picks.faq_count) err('faq_count', 'The number of FAQ questions differs from the plan.', `${qs.length} instead of ${i.picks.faq_count}`, faqWhere);
       const noAnswer = qs.filter((h) => !$f(h).nextAll().first().is('p'));
-      if (noAnswer.length) err('faq_count', 'Every FAQ question needs a short answer paragraph.');
-      if (/(^|>)\s*(Q|A)\s*:/m.test(faq.html)) err('faq_count', 'FAQ answers must not use "Q:" or "A:".');
+      if (noAnswer.length) err('faq_count', 'Every FAQ question needs a short answer paragraph.', undefined, faqWhere);
+      if (/(^|>)\s*(Q|A)\s*:/m.test(faq.html)) err('faq_count', 'FAQ answers must not use "Q:" or "A:".', undefined, faqWhere);
     }
   } else if (faq) {
-    err('faq_count', 'The plan has no FAQ, but the article added one.');
+    err('faq_count', 'The plan has no FAQ, but the article added one.', undefined, faqWhere);
   }
 
   // Closing, and the last two sections in the blueprint's order.
@@ -367,11 +371,12 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
     // V6: as H2 sections the items may be followed by the selection guide and one short section
     // for the type's remaining content (the numbered piece), so N to N + 2 body sections.
     const ok = i.picks.numbered.grouping === 'h2_items' ? delivered >= n && delivered <= n + 2 : delivered === n;
-    if (!ok) err('items_delivered', `The title promises ${n} items, but the article has ${delivered}.`);
+    const itemsWhere = i.picks.numbered.grouping === 'h2_items' ? 'body sections (one per item)' : 'body sections (h3 items)';
+    if (!ok) err('items_delivered', `The title promises ${n} items, but the article has ${delivered}.`, undefined, itemsWhere);
     if (i.itemsDelivered !== n) {
       err('items_delivered', typeof i.itemsDelivered === 'number'
         ? `The writer reported ${i.itemsDelivered} items for a title that promises ${n}.`
-        : `The writer did not report how many of the ${n} items it delivered.`);
+        : `The writer did not report how many of the ${n} items it delivered.`, undefined, 'writer JSON (items_delivered)');
     }
   }
 
@@ -387,7 +392,7 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   const $all = load(i.html, null, false);
   const allHeadings = $all('h2, h3').toArray().map((h) => $all(h).text().replace(/\s+/g, ' ').trim());
   const labelled = allHeadings.filter(isFixedLabel);
-  if (labelled.length) err('fixed_label', 'Headings must name what the section covers, not a fixed label.', labelled.join(' | '));
+  if (labelled.length) err('fixed_label', 'Headings must name what the section covers, not a fixed label.', labelled.join(' | '), `headings: ${labelled.join(' | ').slice(0, 120)}`);
   // 7.5 (23 Nov): "No two headings start with the same word" was deleted; so was its warning.
   const recent = new Set((i.recentHeadings ?? []).map(norm));
   const reused = allHeadings.filter((h) => recent.has(norm(h)));
@@ -397,12 +402,15 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   if (asHeading.length) warn('faq_as_heading', 'A body heading repeats an FAQ question.', asHeading.join(' | '));
 
   // Keyword in the first 100 words.
-  if (!keywordInFirstWords(i.html, i.seedKeyword, 100, i.targetTown)) err('keyword_first_100', 'The keyword does not appear in the first 100 words.');
+  if (!keywordInFirstWords(i.html, i.seedKeyword, 100, i.targetTown)) err('keyword_first_100', 'The keyword does not appear in the first 100 words.', undefined, 'introduction');
 
   // Vague back-references.
   const plain = norm(text(i.html));
   const backRefs = BACK_REFERENCES.filter((p) => ` ${plain} `.includes(` ${norm(p)} `));
-  if (backRefs.length) err('back_reference', 'Sections must stand alone: avoid "as mentioned above" or "see below".', backRefs.join(', '));
+  if (backRefs.length) {
+    const at = sections.map((sec, idx) => ({ sec, idx })).filter(({ sec }) => backRefs.some((b) => ` ${norm(text(sec.html))} `.includes(` ${norm(b)} `))).map(({ sec, idx }) => `section ${idx + 1} (${sec.heading.slice(0, 60).replace(/"/g, "'")})`);
+    err('back_reference', 'Sections must stand alone: avoid "as mentioned above" or "see below".', backRefs.join(', '), at.join('; ') || 'introduction');
+  }
 
   // ---------------------------------------------------------------- 23 Nov checks
   const paras = paragraphs(i.html);

@@ -348,7 +348,8 @@ export async function nationalRankingPages(req: SearchDataRequest, meta: SearchD
     });
     const p = parseSerp(r.result);
     log(`[search-data]${runTag()} national call for ranking headings keyword="${keyword}" titles=${p.titles.length} cost_usd=${r.cost}`);
-    return p.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'national' as const }));
+    // Audit D-5: the breadcrumb too, for the bot-check fallback (as the local call keeps it).
+    return p.titles.map((t) => ({ title: t.text, url: t.url, site: t.domain, scope: 'national' as const, ...(t.breadcrumb ? { breadcrumb: t.breadcrumb } : {}) }));
   } catch (err) {
     log(`[search-data]${runTag()} national call for ranking headings failed: ${(err as { kind?: string })?.kind ?? 'error'}`);
     return [];

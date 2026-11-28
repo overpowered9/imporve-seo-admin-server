@@ -474,10 +474,12 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
               word_count: r.validator.word_count,
               issues: r.validator.issues.map((i) => ({ code: i.code, severity: i.severity, message: i.message })),
             },
-            // 11.2 (23 Nov): "The article uses N of your M answers" on step 4.
-            owner_answers: { used: r.owner_answers.used.length, given: r.owner_answers.given },
-            // Section 15: Repair's not_fixed in plain words, for step 4.
-            repair: { ran: r.repair.ran, not_fixed: r.repair.not_fixed.map((x) => x.message) },
+            // 11.2 (23 Nov): "The article uses N of your M answers" on step 4. `used` is the list of
+            // answer IDs ("O1"), as the plugin reads it (independent audit D-1: a count here made
+            // every article show "0 of your N answers").
+            owner_answers: { used: r.owner_answers.used, given: r.owner_answers.given },
+            // Section 15: Repair's not_fixed in plain words, for step 4, as {check, message}.
+            repair: { ran: r.repair.ran, not_fixed: r.repair.not_fixed.map((x) => ({ check: x.check, message: x.message })) },
             // 13.6 (detection only), from the search data of this session.
             state_mismatch: (session as { search_data?: { result?: { meta?: { state_mismatch?: unknown } } } }).search_data?.result?.meta?.state_mismatch ?? null,
           },

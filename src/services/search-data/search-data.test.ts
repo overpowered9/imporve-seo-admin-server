@@ -287,7 +287,8 @@ describe('23 Nov: 13.6 town in another state (detection only) and the ranking pa
     assert.equal(calls, 0);
     const pages = await nationalRankingPages({ seed_keyword: 'beginner yoga classes santa fe', target_town: 'Santa Fe' }, { ranking_pages: [], calls: [] } as any, deps);
     assert.equal(calls, 1);
-    assert.deepEqual(pages, [{ title: 'Yoga for beginners', url: 'https://google.com/goto?url=x', site: 'yogajournal.com', scope: 'national' }]);
+    // Audit D-5: the breadcrumb travels with the page, for the bot-check fallback.
+    assert.deepEqual(pages, [{ title: 'Yoga for beginners', url: 'https://google.com/goto?url=x', site: 'yogajournal.com', scope: 'national', breadcrumb: 'https://www.yogajournal.com › poses' }]);
     assert.deepEqual(await nationalRankingPages({ seed_keyword: 'x' }, null, { ...deps, client: null }), []);
   });
 });

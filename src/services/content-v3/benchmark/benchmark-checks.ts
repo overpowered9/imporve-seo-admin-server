@@ -122,8 +122,13 @@ export function runBenchmarkChecks(i: BenchmarkInput, cs: typeof CASE_STUDY_1 = 
   const nameIssues = i.validator.issues.filter((x) => x.code === 'business_name').length;
   const weSentences = sentencesOf(all).filter((s) => /\b(we|our|us)\b/i.test(s) && !fromOwner(s));
   const voiceOk = intro.includes(bn) && (closing?.heading ?? '').includes(bn) && nameIssues === 0;
-  add('CS3', 'Voice: business named in the intro and the closing heading; "I", not "we"', !voiceOk ? 'fail' : weSentences.length ? 'warn' : 'pass',
-    `intro ${intro.includes(bn) ? 'names' : 'does not name'} the business; closing heading ${(closing?.heading ?? '').includes(bn) ? 'names' : 'does not name'} it; business_name issues ${nameIssues}; "we/our" outside the owner's words: ${weSentences.length}${weSentences.length ? ` ("${weSentences[0].slice(0, 90)}")` : ''}`);
+  // Audit D-3: the case study fails a run when the business says "we" ("we never run heated
+  // classes", "our studio"); a "we" that may mean the class ("we move into slow standing work")
+  // is left to a person (warn).
+  const BUSINESS_WE = /\bour (studio|studios|classes|class|series|team|practice|business|teachers?|mats|props|prices?|beginners?)\b|\bwe (offer|provide|run|never|don't run|do not run|have|teach|charge|cap|keep|give|include|limit|price)\b|\bat our\b/i;
+  const businessWe = weSentences.filter((s) => BUSINESS_WE.test(s));
+  add('CS3', 'Voice: business named in the intro and the closing heading; "I", not "we"', !voiceOk || businessWe.length ? 'fail' : weSentences.length ? 'warn' : 'pass',
+    `intro ${intro.includes(bn) ? 'names' : 'does not name'} the business; closing heading ${(closing?.heading ?? '').includes(bn) ? 'names' : 'does not name'} it; business_name issues ${nameIssues}; "we/our" for the business: ${businessWe.length}${businessWe.length ? ` ("${businessWe[0].slice(0, 90)}")` : ''}; other "we" outside the owner's words: ${weSentences.length - businessWe.length}`);
 
   // CS4 Scope of sources: the CDC's arrival advice (S8, S9) by its wording, or cited in facts_used
   // when the Writer paraphrased it ("keep exercise mild for the first couple of days"); the

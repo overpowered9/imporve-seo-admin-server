@@ -451,4 +451,19 @@ describe('23 Nov additions and the stale-research fix', async () => {
     const over = await app.post('/api/v1/content-v3/article', { ...BODY, request_id: 'too_many_answers_01', owner_answers: Array.from({ length: 11 }, () => answers[0]) }, PLUGIN_HEADERS);
     assert.equal(over.status, 400);
   });
+
+  test('step 4 data in the shape the plugin reads: answer IDs, and not_fixed as {check, message} (audit D-1)', async () => {
+    const msg = "Couldn't add business detail: answer the owner questions to make this article yours.";
+    const { app } = await start({
+      generate: async () => result({
+        owner_answers: { used: ['O1', 'O3'], given: 4 },
+        repair: { ran: true, mode: 'prompt', status: 'ok', failures: [], not_fixed: [{ check: 'swap_test', reason: 'nothing_to_add', message: msg }], kept: 'repair' },
+      }),
+    });
+    const r = await app.post('/api/v1/content-v3/article', BODY, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    const d = (r.body as { data: Record<string, any> }).data;
+    assert.deepEqual(d.owner_answers, { used: ['O1', 'O3'], given: 4 });
+    assert.deepEqual(d.repair.not_fixed, [{ check: 'swap_test', message: msg }]);
+  });
 });

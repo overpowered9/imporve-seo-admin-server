@@ -52,8 +52,10 @@ describe('Case study 1 checks', () => {
     // CS2: the owner's words paraphrased away (the article keeps 3 of the 4 phrases).
     assert.equal(status(A.replace(' Twice and it sticks.', ''), 'CS2').status, 'warn');
     assert.equal(status(A.replace(' Twice and it sticks.', '').replace('which is basically lying there', 'a final rest'), 'CS2').status, 'fail');
-    // CS3: "we" in an "I" article.
-    assert.equal(status(A.replace('My classes follow that shape.', 'We keep our classes to that shape.'), 'CS3').status, 'warn');
+    // CS3: the business saying "we" fails (audit D-3); a "we" that may mean the class only warns.
+    assert.equal(status(A.replace('My classes follow that shape.', 'We keep our classes to that shape.'), 'CS3').status, 'fail');
+    assert.equal(status(A.replace(' None of my classes are heated.', ' We never run heated classes.'), 'CS3').status, 'fail');
+    assert.equal(status(A.replace('My classes follow that shape.', 'From there we move into slow standing work.'), 'CS3').status, 'warn');
     // CS4: the CDC's arrival figures.
     assert.equal(status(A.replace('drink water.</p>', 'drink water. Take it easy for the first 48 hours.</p>'), 'CS4').status, 'fail');
     // CS4: the CDC arrival facts paraphrased, but cited in facts_used.
