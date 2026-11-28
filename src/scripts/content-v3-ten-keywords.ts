@@ -144,7 +144,8 @@ async function main() {
         keyword_data: r.keyword_data,
         step_prompts: { title: r.step_prompts.title?.label ?? null, planner: r.step_prompts.planner?.label ?? null },
         title: r.title,
-        search_data: { mode: sdm.mode, location: sdm.location_used, national_fallback: sdm.national_fallback, counts: sdm.counts, calls: sdm.calls, cost_usd: sdm.cost_usd, state_mismatch: sdm.state_mismatch ?? null },
+        // Section 14 (title too close to the ranking titles) is measured from these.
+        search_data: { mode: sdm.mode, location: sdm.location_used, national_fallback: sdm.national_fallback, counts: sdm.counts, calls: sdm.calls, cost_usd: sdm.cost_usd, state_mismatch: sdm.state_mismatch ?? null, ranking_titles: (r.search_data.block?.ranking_titles ?? []).map((t) => t.text) },
         ranking_headings: r.ranking_headings,
         research: r.research,
         plan: r.plan,
