@@ -516,10 +516,19 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
       };
       const undersize = isUndersize(best.report, input.post_size);
       const failures = failuresFrom(best.report.issues.filter((x) => !(undersize && x.code === 'word_count')), swapFailed, audit?.swap_test.reason);
-      if (!failures.length) {
+      // A2 again on what is left once the shortfall is taken out: "regulated sources" alone, with
+      // fewer than 3 sources, is nothing Repair can fix (independent audit N-1: a too-short
+      // regulated article with no research went to Repair for it, $0.20 and 49 s for nothing).
+      const nSources = Object.keys(sources).length;
+      const onlyRegulated = !swapFailed && failures.length > 0 && failures.every((f) => f.check === 'regulated_sources') && nSources < 3;
+      if (!failures.length || onlyRegulated) {
         repair.status = 'skipped';
-        repair.not_fixed = [shortItem(best.report)];
-        log(`[content-v3] repair run=${deps.runId ?? '-'} skipped: the article is only too short (${best.report.word_count} words; this size needs ${lo} to ${hi}); reported, not padded (10.5)`);
+        repair.not_fixed = undersize ? [shortItem(best.report)] : [];
+        log(
+          `[content-v3] repair run=${deps.runId ?? '-'} skipped: ` +
+            (onlyRegulated ? `regulated sources need research (${nSources} source(s))${undersize ? '; ' : ''}` : '') +
+            (undersize ? `the article is too short (${best.report.word_count} words; this size needs ${lo} to ${hi}); reported, not padded (10.5)` : ''),
+        );
       } else if (timeLeft() < AUDIT_STEP_MIN_MS) {
         repair.status = 'skipped';
         log(`[content-v3] repair run=${deps.runId ?? '-'} skipped (deadline: ${Math.round(timeLeft() / 1000)} s left)`);

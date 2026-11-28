@@ -719,7 +719,7 @@ describe('23 Nov chain: Writer → Cleanup → integrity → validator → Repai
     assert.equal(r.repair.not_fixed[0].check, 'word_count');
     assert.match(r.repair.not_fixed[0].reason, /^\d+ words; this size needs 2400 to 3600$/);
     assert.equal(r.repair.not_fixed[0].message, 'The article is shorter or longer than its size; it was not padded or cut.');
-    assert.match(logs.join('\n'), /repair run=- skipped: the article is only too short .* reported, not padded \(10\.5\)/);
+    assert.match(logs.join('\n'), /repair run=- skipped: the article is too short .* reported, not padded \(10\.5\)/);
     // Too short AND a failed swap test: Repair runs for the swap test only; the shortfall is reported.
     const s2 = scripted([w, cleanupText(htmlOf(w), { ...AUDIT_OK, swap_test: { pass: false, reason: 'x' } }), repairText(htmlOf(w))]);
     const r2 = await generateArticleV3({ ...input, post_answers: answers } as ArticleV3Input, NEW_DEPS(s2.call));
@@ -729,6 +729,21 @@ describe('23 Nov chain: Writer → Cleanup → integrity → validator → Repai
     assert.ok(!r2.repair.failures.some((f) => f.check === 'word_count'), 'no word_count failure sent to Repair');
     assert.doesNotMatch(s2.users[2], /check="word_count"/);
     assert.deepEqual(r2.repair.not_fixed.map((x) => x.check), ['word_count'], 'still short after Repair: reported');
+  });
+
+  test('too short AND regulated with fewer than 3 sources: no Repair call (A2 after the shortfall is taken out; audit N-1)', async () => {
+    const twoSources: MappedResearch = { ...RESEARCH, sources: { S1: RESEARCH.sources.S1, S2: RESEARCH.sources.S2 } };
+    const input = INPUT({ meta_on_approve: true, post_size: 'large', business_proof_level: 'regulated', research: twoSources } as Partial<ArticleV3Input>);
+    const w = writerText(input, (h) => h, 130);
+    const s = scripted([w, cleanupText(htmlOf(w))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    const codes = r.validator.issues.filter((i) => i.severity === 'error').map((i) => i.code).sort();
+    assert.ok(codes.includes('word_count') && codes.includes('regulated_sources'), codes.join(','));
+    assert.equal(s.systems.length, 2, 'Writer + Cleanup, no Repair');
+    assert.equal(r.repair.status, 'skipped');
+    assert.deepEqual(r.repair.not_fixed.map((x) => x.check), ['word_count']);
+    assert.match(logs.join('\n'), /repair run=- skipped: regulated sources need research \(\d source\(s\)\); the article is too short/);
   });
 
   test('swap test failed → Repair runs once with check="swap_test"; the repaired article is kept', async () => {
