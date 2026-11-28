@@ -189,6 +189,8 @@ export const MAX_LINKED_SOURCES = 4;
 const TOKEN_GROUP_RE = /\s?\[\s*[Ss]\d{1,3}(?:\s*[,;]\s*[Ss]\d{1,3})*\s*\]/g;
 /** Anything left that still looks like a source token, for the leftover check. */
 const LEFTOVER_TOKEN_RE = /\s?\[\s*[Ss]\d{1,3}[^\]]{0,40}\]/g;
+/** A bracket of source and/or owner-answer IDs: [O1], [O1, O3], [S3, O1] (7.1 / F17). */
+const ID_GROUP_RE = /\s?\[\s*([SsOo]\d{1,3}(?:\s*[,;]\s*[SsOo]\d{1,3})*)\s*\]/g;
 
 function domainOf(url: string): string {
   try {
@@ -207,6 +209,11 @@ export interface TokenReport {
   unknown: string[];
   /** Token-like text that was not a valid token group, stripped by the leftover check. */
   leftovers: number;
+  /**
+   * Owner-answer IDs ([O1]) found in the text and removed: they belong in facts_used only (7.1,
+   * F17). Found in the Phase 7 10-keyword run: 2 of 18 articles carried them to the page.
+   */
+  owner_ids: number;
 }
 
 /**
@@ -222,7 +229,7 @@ export interface TokenReport {
  * attribute), and strips anything token-like that is left.
  */
 export function linkSourceTokens(html: string, sources: Record<string, ResearchSource>, max = MAX_LINKED_SOURCES): { html: string; report: TokenReport } {
-  const report: TokenReport = { linked: [], removed: 0, unknown: [], leftovers: 0 };
+  const report: TokenReport = { linked: [], removed: 0, unknown: [], leftovers: 0, owner_ids: 0 };
   const linked = new Set<string>();
   const $ = load(html, null, false);
   const textNodes: any[] = [];
@@ -237,6 +244,22 @@ export function linkSourceTokens(html: string, sources: Record<string, ResearchS
     }
   };
   walk($.root()[0], false, false);
+  // Owner-answer IDs first: a bracket of them goes; a mixed bracket keeps its source tokens.
+  for (const t of textNodes) {
+    const text: string = t.node.data ?? '';
+    if (!/\[\s*[SsOo]\d/.test(text) || !/[Oo]\d/.test(text)) continue;
+    const cleaned = text.replace(ID_GROUP_RE, (m: string, inner: string) => {
+      const items = inner.split(/\s*[,;]\s*/);
+      const sources = items.filter((x) => /^[Ss]/.test(x));
+      if (sources.length === items.length) return m;
+      report.owner_ids += items.length - sources.length;
+      return sources.length ? m.replace(/\[[^\]]*\]/, `[${sources.join(', ')}]`) : '';
+    });
+    if (cleaned !== text) {
+      t.node.data = cleaned;
+      if (!/\[\s*[Ss]\d/.test(cleaned)) $(t.node).replaceWith(escText(cleaned));
+    }
+  }
   // Which URLs get a link: the sources used outside headings and links, one per URL, lowest S first.
   const urlOf = (token: string): string | null => {
     const src = sources[token];

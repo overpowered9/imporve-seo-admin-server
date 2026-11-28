@@ -874,6 +874,16 @@ describe('23 Nov: integrity check, validator additions, link dedupe', async () =
     assert.equal((r.html.match(/<a /g) ?? []).length, 4);
     assert.doesNotMatch(r.html, /\[S\d\]/);
   });
+
+  test('7.1 / F17: owner-answer IDs never reach the page; a mixed bracket keeps its source (Phase 7 run)', () => {
+    const sources = { S1: { url: 'https://a.gov/x', title: '', date: null } };
+    const r = linkSourceTokens('<p>Finding the leak costs most [O1]. Canales first [O1, O2].</p><p>Mild exercise helps [S1, O3].</p><h2>Why [O2]</h2>', sources);
+    assert.doesNotMatch(r.html, /\[\s*O\d/);
+    assert.match(r.html, /Finding the leak costs most\. Canales first\./);
+    assert.match(r.html, /Mild exercise helps \(<a href="https:\/\/a\.gov\/x"/);
+    assert.equal(r.report.owner_ids, 5);
+    assert.equal(r.report.linked.length, 1);
+  });
 });
 
 describe('self-test: Nathan\'s benchmark article (Case study 1) passes the checks', async () => {
