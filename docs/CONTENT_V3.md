@@ -8,7 +8,12 @@ The design is `docs/content-v3-prompt-drafts.md` (a byte-identical copy of the p
 |---|---|
 | `CONTENT_V3_ENABLED` | Master switch. Only `true` turns it on. Each site must ALSO switch on "Use Content v3" in the plugin. Off = every site uses v2: **this is the rollback**, with no data loss. |
 | `CONTENT_V3_MAX_ATTEMPTS` | 1–3, default 3. |
-| `CONTENT_V3_TIMEOUT_*_MS` | Per-attempt timeout per step (search data 30 s, title 60 s, research 120 s, planner 90 s, writer 300 s, meta 60 s). |
+| `CONTENT_V3_TIMEOUT_*_MS` | Per-attempt timeout per step (search data 30 s, title 60 s, research 120 s, planner 150 s, writer 300 s, meta 60 s, cleanup 150 s, repair 150 s). |
+| `CONTENT_V3_CLEANUP` | Cleanup (#11) after the Writer: `on` (default), `audit_only` (the audit is used, the Writer's article is kept), `off` (skipped). |
+| `CONTENT_V3_REPAIR` | Repair (#12), once, on a validator or swap-test failure: `prompt` (default), `writer` (the old second Writer run, a rollback), `off`. A too-short article is reported, never sent to Repair (10.5). |
+| `CONTENT_V3_RANKING_HEADINGS` | Headings of up to 3 ranking article pages, for the Planner only (2.1). On unless `off`/`false`/`0`/`no`. |
+| `PERPLEXITY_MAX_STEPS` | Research's `max_steps` (1–50); unset = not sent. Open question for Zaid (13.7). |
+| `ORIGINALITY_API_KEY`, `ORIGINALITY_API_URL` | AI-detector score after the article (13.8): logged only, never blocks. Unset = `skipped_no_key`. |
 | `CONTENT_V3_SESSION_TTL_DAYS` | Abandoned wizard sessions are purged after this (default 7). |
 | `MODEL_PRICES_JSON` | Optional price table override for the cost log. |
 | `ISEO_V3_KEYWORD_DATA` | Unchanged meaning (docs/KEYWORD_DATA_V3.md). |
@@ -51,6 +56,18 @@ PROMPT 2 on the Perplexity Agent API (`services/research/`), request shape check
 - **Measured 14 Nov** (no research key): Medium standard article via the tester 1,388 words, first try, writer $0.139; Small regulated article via the wizard 976 words, $0.26 total, `needs_review` because a Regulated post needs 3 sources and there was no research.
 - `POST /api/v1/content-v3/article/test` (admin, no credits) now runs this chain end to end (search data → title if none → research → planner → writer) with the tester's `blueprint_pins`.
 
+## 23 Nov changes: Cleanup, Repair, benchmark
+
+"Content v3: changes to apply" (23 Nov 2026) and "Case study 1: yoga studio, Santa Fe". Prompts: migration 029 (`npm run migrate:v3-prompts-nov23`, dry run, then `--apply`), then `npm run prompts:verify -- --strict`. Until 029 runs, a stored text labelled by migration 026, or byte-identical to a 25 Oct text, gives way to the code text (logged once per slot); panel edits still win.
+
+- **Chain**: Writer → Cleanup #11 (`content_v3_humanize`, `===AUDIT_JSON===`) → integrity check → validator → Repair #12 once, only on a validator failure or a failed swap test (`content_v3_repair`, `===REPAIR_JSON===`) → integrity check → validator → the version with fewer failures (tie: the smaller word-count change) → finishing (links, TOC, disclaimer) → meta. Source tokens stay until finishing. A step's output that breaks a locked item (headings, FAQ, lists, data figures, tokens outside the summary, links, the keyword in the first two intro sentences) is discarded. A note the model writes before the article is dropped and logged. Each step is skipped when less than 120 s of the article deadline is left.
+- **Too short**: never sent to Repair; reported in `repair.not_fixed` ("not padded or cut", 10.5).
+- **Validator additions**: business name (10.1), copied source wording (10.2, 8 content words), more than half the body headings questions (10.3), a token in the summary (10.4), banned phrases and the limits of `<rules_human_style>`, spelling for `<language>`. Every issue has `where`. The first-word rule is gone.
+- **Links**: one per URL, at most 4, lowest S-numbers first (10.6).
+- **Before the Writer**: ranking headings for the Planner (2.1), `service_price` in research (4.4), up to 10 ranked owner questions (5.1), `<proof>` (11.1), owner answers with IDs O1… (11.2), the `toc_pref` setting (6.1), a town-in-another-state warning (13.6, never blocks).
+- **Response** (the plugin ignores unknown fields): `audit`, `cleanup`, `repair` (with `not_fixed` messages), `owner_answers {used, given}`, `state_mismatch`, `detector`.
+- **Benchmark**: `npm run v3:benchmark -- --runs 3 [--plan live|fixed] [--seed 7] [--out <dir>]` runs the case study with its fixtures (no DataForSEO or Perplexity), the in-code prompts and no database, then its checks CS1–CS19 and CS-v (`services/content-v3/benchmark/benchmark-checks.ts`). About $0.35 a run. Output: `report.html`, `review-sheet.html` (rows judged by hand), `summary.json`, `run-*.json`. The admin tester shows the same checks when its Case study 1 preset uses the fixtures.
+
 ## Routes
 
 | Route | Auth | Purpose |
@@ -58,7 +75,7 @@ PROMPT 2 on the Perplexity Agent API (`services/research/`), request shape check
 | `POST /api/v1/content-v3/search-data` | admin | The search data lookup alone: block, exact XML, per-call meta. Spends ~$0.002 per call. |
 | `POST /api/v1/content-v3/research` | admin | Research alone (optionally after a search data lookup with `run_search_data: true`): mapped research, the `<research>` XML, cost. |
 | `POST /api/v1/content-v3/article` | plugin | The paid v3 article (above). |
-| `POST /api/v1/content-v3/article/test` | admin | The full chain, no credits, with blueprint pins and rendered prompts. |
+| `POST /api/v1/content-v3/article/test` | admin | The full chain, no credits, with blueprint pins and rendered prompts. `stage: plan` stops after the Planner; `stage: write` writes from that `plan_state` with `owner_answers`; `fixtures: case-study-1` uses the case study's data and adds `benchmark`. |
 | `GET /api/v1/content-v3/blueprint/options`, `POST …/blueprint/preview` | admin | Tester pools and a model-free blueprint preview. |
 | `GET /api/v1/content-v3/status` | plugin | `{ enabled, keyword_data }`. The plugin caches it 5 minutes. |
 | `POST /api/v1/content-v3/session/clear` | plugin | Wizard Leave: deletes the session row. Works with v3 off. |

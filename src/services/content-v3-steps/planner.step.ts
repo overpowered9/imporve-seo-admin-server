@@ -4,7 +4,10 @@
  * Runs on "Approve title" with the low-cost model. Code builds the data tags, the model answers
  * JSON, and code checks it per the doc: valid JSON, post_size not below <minimum_size>, FAQ
  * questions 1–5 when there is evidence (0–5 without, conflict C2) and none repeating a body
- * question, at most 2 owner questions; up to 3 attempts.
+ * question, at most 10 owner questions (5.1, 23 Nov; was 2), ranked; up to 3 attempts.
+ *
+ * 23 Nov: the data adds <stand_out> and <proof> (5.2: body questions tie to a business specific)
+ * and <ranking_headings> (2.1/5.4: the subtopics ranking pages cover; Planner only).
  *
  * Option B adds, only when keyword data is in effect AND available (V2 prompt):
  *   <keyword_data>   30 related keywords, in the USER message
@@ -23,8 +26,8 @@ import { promptVersionLabel, runModelCall } from '../model-call.js';
 import { V3_STEP_PROMPT_DEFS } from './prompts.js';
 import { selectRecentPosts, type ScoredPost } from './recent-posts.js';
 import { normalizeQuestion, resolveStepKeywordData, str, strList, type StepDeps, type StepResultBase } from './step-common.js';
-import { DEFAULT_SIZE_OPTIONS, POST_SIZES, type PostSize, type RecentPost, type ResearchInput, type SearchDataInput } from './types.js';
-import { joinBlocks, recentPostsBlock, researchBlock, searchDataBlock, tag } from './xml.js';
+import { DEFAULT_SIZE_OPTIONS, POST_SIZES, type PostSize, type RankingHeadingsPage, type RecentPost, type ResearchInput, type SearchDataInput } from './types.js';
+import { joinBlocks, rankingHeadingsBlock, recentPostsBlock, researchBlock, searchDataBlock, tag } from './xml.js';
 
 export interface PlannerStepInput {
   title: string;
@@ -37,7 +40,10 @@ export interface PlannerStepInput {
   target_town?: string;
   featured_service?: string;
   business_description?: string;
+  stand_out?: string;
+  proof?: string;
   search_data?: SearchDataInput;
+  ranking_headings?: RankingHeadingsPage[];
   research?: ResearchInput;
   size_options?: Partial<Record<PostSize, string>>;
   minimum_size?: PostSize;
@@ -97,10 +103,13 @@ export interface PlannerStepResult extends StepResultBase {
 // claude-sonnet-5 (2026-11-13): the Planner's JSON is ~250-450 tokens but calls used 1,119-1,843
 // output tokens, and with a 2,000 cap some attempts came back empty or cut mid-JSON. Billing is
 // per token used, so a higher cap costs nothing extra when it is not needed.
-export const PLANNER_MAX_TOKENS = 8000;
+// 27 Nov (STOP 2, Waleed's OK): the 23 Nov Planner prompt (up to 10 ranked owner questions, each body
+// question tied to a specific) used 3,560-7,604 output tokens for ~700 visible, 39-81 s; one attempt
+// came within 400 tokens of the old 8,000 cap. 16,000, with the timeout raised to 150 s.
+export const PLANNER_MAX_TOKENS = 16000;
 export const BODY_QUESTIONS_MAX = 9;
 export const FAQ_QUESTIONS_MAX = 5;
-export const OWNER_QUESTIONS_MAX = 2;
+export const OWNER_QUESTIONS_MAX = 10;
 export const THEIR_WORDS_MAX = 8;
 export const DEMAND_NOTES_MAX_CHARS = 240;
 export const OVERLAP_REASON_MAX_CHARS = 300;
@@ -124,7 +133,10 @@ export function buildPlannerUserMessage(
     tag('target_town', input.target_town),
     tag('featured_service', input.featured_service),
     tag('business_description', input.business_description),
+    tag('stand_out', input.stand_out),
+    tag('proof', input.proof),
     searchDataBlock(input.search_data),
+    rankingHeadingsBlock(input.ranking_headings),
     researchBlock(input.research),
     tag('size_options', POST_SIZES.map((s) => `${s}: ${sizes[s]}`).join(' | ')),
     tag('minimum_size', input.minimum_size), // left out when the title has no number (data contract)
@@ -207,7 +219,10 @@ export function validatePlannerOutput(o: PlannerStepOutput, ctx: PlannerValidati
   if (sizeRank(o.post_size) < sizeRank(ctx.minimumSize)) return `post_size_below_minimum: ${o.post_size} < ${ctx.minimumSize}`;
   if (o.body_questions.length > BODY_QUESTIONS_MAX) return `too_many_body_questions: ${o.body_questions.length}`;
   if (o.faq_questions.length > FAQ_QUESTIONS_MAX) return `too_many_faq_questions: ${o.faq_questions.length}`;
-  if (ctx.evidencePresent && o.faq_questions.length < 1) return 'too_few_faq_questions: 0 with People Also Ask or research questions present';
+  // 5.3 (23 Nov): FAQ questions must be answerable from the research or the business details and
+  // are never written to reach a count; code keeps at least 2 or none (blueprint). So an empty FAQ
+  // list is an answer, not a failed attempt, even with People Also Ask present (the old check
+  // rejected it three times in the Phase 7 run and the plan fell back to the generic one).
   const body = new Set(o.body_questions.map(normalizeQuestion));
   const dup = o.faq_questions.find((q) => body.has(normalizeQuestion(q)));
   if (dup) return `faq_repeats_body_question: ${dup.slice(0, 80)}`;
@@ -256,7 +271,7 @@ export async function runPlannerStep(input: PlannerStepInput, deps: StepDeps): P
     system: prompt.text,
     user,
     maxTokens: PLANNER_MAX_TOKENS,
-    timeoutMs: deps.timeoutMs ?? 90_000,
+    timeoutMs: deps.timeoutMs ?? 150_000,
     maxAttempts: deps.maxAttempts,
     call: (o) => deps.model(o),
     parse: (text) => normalizePlannerOutput(parseJsonLoose(text)),

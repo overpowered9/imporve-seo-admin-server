@@ -56,6 +56,7 @@ export const researchSchema = z
           scope: z.enum(['local', 'state', 'national', 'general']).optional(),
           source_ids: sourceIds,
           conflict: z.boolean().optional(),
+          service_price: z.boolean().optional(),
         }),
       )
       .max(30)

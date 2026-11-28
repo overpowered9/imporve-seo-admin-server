@@ -165,7 +165,9 @@ describe("the doc's code checks", () => {
     assert.match(validatePlannerOutput({ ...base, body_questions: Array.from({ length: 10 }, (_, i) => `q${i}`) }, ctx) ?? '', /too_many_body_questions: 10/);
     assert.match(validatePlannerOutput({ ...base, faq_questions: ['1', '2', '3', '4', '5', '6'] }, ctx) ?? '', /too_many_faq_questions: 6/);
     assert.match(validatePlannerOutput({ ...base, faq_questions: ['How much does water heater repair cost'] }, ctx) ?? '', /faq_repeats_body_question/);
-    assert.match(validatePlannerOutput({ ...base, owner_questions: ['a', 'b', 'c'] }, ctx) ?? '', /too_many_owner_questions: 3/);
+    // 5.1 (23 Nov): up to 10 owner questions, ranked; an 11th fails the attempt.
+    assert.equal(validatePlannerOutput({ ...base, owner_questions: Array.from({ length: 10 }, (_, i) => `q${i}`) }, ctx), null);
+    assert.match(validatePlannerOutput({ ...base, owner_questions: Array.from({ length: 11 }, (_, i) => `q${i}`) }, ctx) ?? '', /too_many_owner_questions: 11/);
     const v2 = { ...ctx, keywordDataInEffect: true, sentPostIds: new Set([2]) };
     assert.match(validatePlannerOutput({ ...base, overlap: { post_id: 2, reason: '' } }, v2) ?? '', /reason is empty/);
     assert.match(validatePlannerOutput({ ...base, overlap: { post_id: NaN, reason: 'x' } }, v2) ?? '', /not an integer/);
@@ -188,7 +190,8 @@ describe("the doc's code checks", () => {
     assert.equal(plannerEvidencePresent({ search_data: sd(0, 0) as any, research: { facts: [{ text: 'f' }], follow_up_questions: [] } as any }), false);
     assert.equal(plannerEvidencePresent({ search_data: sd(3, 0) as any }), true);
     assert.equal(plannerEvidencePresent({ research: { facts: [], follow_up_questions: ['Is it safe?'] } as any }), true);
-    assert.match(validatePlannerOutput(none, { ...ctx, evidencePresent: true }) ?? '', /too_few_faq_questions/);
+    // 5.3 (23 Nov): no FAQ question the data can answer → none, even with People Also Ask present.
+    assert.equal(validatePlannerOutput(none, { ...ctx, evidencePresent: true }), null);
   });
 
   test('normalizePlannerOutput coerces loosely and never throws on shapes', () => {

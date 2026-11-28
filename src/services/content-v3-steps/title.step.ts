@@ -46,7 +46,7 @@ export interface TitleStepOutput {
   form: TitleForm;
   items: number | null;
   main_concern: string;
-  page_kind: string;
+  ranking_pages: string;
 }
 
 export interface TitleStepResult extends StepResultBase {
@@ -94,7 +94,8 @@ export function normalizeTitleOutput(raw: unknown): TitleStepOutput {
     form: str(o.form).toLowerCase() as TitleForm,
     items,
     main_concern: str(o.main_concern),
-    page_kind: str(o.page_kind),
+    // 3.1 (23 Nov): renamed from page_kind; an answer from the old prompt text is still read.
+    ranking_pages: str(o.ranking_pages ?? o.page_kind),
   };
 }
 

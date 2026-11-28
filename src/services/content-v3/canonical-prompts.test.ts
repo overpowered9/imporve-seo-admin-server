@@ -10,13 +10,14 @@ import { TITLE_SYSTEM_V1, PLANNER_SYSTEM_V1, V3_STEP_PROMPT_DEFS } from '../cont
 import { RESEARCH_INSTRUCTIONS_V1 } from '../research/prompt.js';
 import { WRITER_CORE_V2, RULES_FORMATTING_V1, RULES_HUMAN_STYLE_V1, RULES_LOCAL_SEO_V1, RULES_NO_INVENTION_V1, RULES_READER_FIRST_V1, RULES_SEO_V1 } from '../writer/prompt.js';
 import { NICHE_REGULATED_PIECE_V1, NICHE_STANDARD_PIECE_V1 } from '../niche-profile/pieces.js';
+import { CLEANUP_CORE_V1, REPAIR_CORE_V1, RULES_AUDIT_V1 } from '../writer/audit-prompts.js';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
 describe('canonical-prompts.generated.ts', () => {
-  test('24 blocks and 30 keyed pieces, every text reproduces its embedded sha256', () => {
-    assert.equal(Object.keys(CANONICAL_BLOCKS).length, 24);
-    assert.equal(Object.keys(CANONICAL_PIECES).length, 30);
+  test('30 blocks and 32 keyed pieces (23 Nov changes applied), every text reproduces its embedded sha256', () => {
+    assert.equal(Object.keys(CANONICAL_BLOCKS).length, 30);
+    assert.equal(Object.keys(CANONICAL_PIECES).length, 32);
     for (const b of Object.values(CANONICAL_BLOCKS)) assert.equal(sha(b.text), b.sha256, b.id);
     for (const p of Object.values(CANONICAL_PIECES)) assert.equal(sha(p.text), p.sha256, p.key);
   });
@@ -44,6 +45,9 @@ describe('canonical-prompts.generated.ts', () => {
       ['R.formatting', RULES_FORMATTING_V1, CANONICAL_BLOCKS['R.formatting'].sha256],
       ['proof.standard', NICHE_STANDARD_PIECE_V1, CANONICAL_PIECES['proof.standard'].sha256],
       ['proof.regulated', NICHE_REGULATED_PIECE_V1, CANONICAL_PIECES['proof.regulated'].sha256],
+      ['P5.system', CLEANUP_CORE_V1, CANONICAL_BLOCKS['P5.system'].sha256],
+      ['P6.system', REPAIR_CORE_V1, CANONICAL_BLOCKS['P6.system'].sha256],
+      ['R.audit', RULES_AUDIT_V1, CANONICAL_BLOCKS['R.audit'].sha256],
     ];
     for (const [id, text, expected] of pairs) assert.equal(sha(text), expected, id);
   });

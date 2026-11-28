@@ -7,7 +7,7 @@
  * containing "<" cannot open or close a tag.
  */
 import { escapeTagText } from '../keyword-data/keyword-data.types.js';
-import type { RecentPost, ResearchInput, ScopedItem, SearchDataInput } from './types.js';
+import type { RankingHeadingsPage, RecentPost, ResearchInput, ScopedItem, SearchDataInput } from './types.js';
 
 type AttrValue = string | number | boolean | null | undefined;
 
@@ -27,7 +27,8 @@ export function attrString(attrs?: Record<string, AttrValue>): string {
   if (!attrs) return '';
   return Object.entries(attrs)
     .filter(([, v]) => !(v === undefined || v === null || v === ''))
-    .map(([k, v]) => ` ${k}="${inline(typeof v === 'boolean' ? (v ? 'yes' : 'no') : v)}"`)
+    // A double quote inside a value would end the attribute early (27 Nov): escaped.
+    .map(([k, v]) => ` ${k}="${inline(typeof v === 'boolean' ? (v ? 'yes' : 'no') : v).replace(/"/g, '&quot;')}"`)
     .join('');
 }
 
@@ -95,6 +96,18 @@ export function researchBlock(r?: ResearchInput): string {
   ].filter(Boolean);
   if (!children.length) return '';
   return `<research>\n${children.map(nest).join('\n')}\n</research>`;
+}
+
+/**
+ * 2.1 / 5.4 (23 Nov): <ranking_headings>, one <page> per ranking page with its h2/h3 headings joined
+ * by " · " (canonical P3.data). '' when no page gave headings.
+ */
+export function rankingHeadingsBlock(pages: RankingHeadingsPage[] | undefined): string {
+  const lines = (pages ?? [])
+    .map((p) => ({ scope: p.scope === 'national' ? 'national' : 'local', headings: (p.headings ?? []).map((h) => String(h ?? '').trim()).filter(Boolean) }))
+    .filter((p) => p.headings.length)
+    .map((p) => `<page scope="${p.scope}">${inline(p.headings.join(' · '))}</page>`);
+  return listTag('ranking_headings', lines);
 }
 
 /** The posts code selected (recent-posts.ts), one line each, with the id the model must echo in overlap. */

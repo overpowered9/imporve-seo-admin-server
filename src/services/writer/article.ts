@@ -5,16 +5,20 @@
  *     post; Standard business → Regulated only when the check suggested it and the user kept it.
  *   2 <niche_profile> (N4) and <blueprint> (B1–B12), with <recent_headings> from the site's history.
  *   3 the Writer (WR1–WR4): cached system prompt (core + six rules blocks), per-article user message.
- *   4 post-processing (WR5–WR8, WR10): sanitize → source links → validate → TOC → disclaimer.
- *   5 U2: when the validator finds errors, the Writer runs once more; the better of the two is kept
- *     (fewer errors, then closer to the size's range). A draft outside the range gets the second run
- *     with its word targets rescaled (A1: numbers only, same wording); "regulated sources" alone with
- *     fewer than 3 research sources skips it (A2: it cannot help). Still failing → needs_review (U3).
- *   6 U4 meta on the final article; the FAQ read from the HTML for the schema.
- * U1: the old humanizer is skipped on this path (it breaks tokens, the em-dash rule and the sections).
+ *   4 "Content v3: changes to apply" (23 Nov 2026), section 15:
+ *       Writer → sanitize (the [S#] tokens stay) → Cleanup #11 → integrity check → validator
+ *       → Repair #12, once, when the validator fails or Cleanup's swap test fails → integrity check
+ *       → validator → the version with fewer failures (tie: the smaller word-count change)
+ *       → finishing: link tokens (10.6) → TOC → disclaimer → final allowlist → meta.
+ *     A step whose HTML breaks a locked item is discarded (integrity.ts). Cleanup and Repair are
+ *     skipped when the deadline cannot cover them (AUDIT_STEP_MIN_MS); the article is still returned.
+ *     Switches: CONTENT_V3_CLEANUP on|audit_only|off, CONTENT_V3_REPAIR prompt|writer|off ("writer" is
+ *     the old interim U2: one more Writer run, kept as a rollback). "regulated sources" alone with
+ *     fewer than 3 research sources skips the repair step (A2). Still failing → needs_review (U3).
+ *   5 U4 meta on the final article; the FAQ read from the HTML for the schema.
  */
 import { runModelCall, promptVersionLabel, type ProviderCall } from '../model-call.js';
-import { buildBlueprint, priceAvailable, recentHeadingsBlock, rescaledBlueprint, type BlueprintPins, type BlueprintPicks, type HistoryPost } from '../blueprint/blueprint.js';
+import { buildBlueprint, servicePriceAvailable, recentHeadingsBlock, rescaledBlueprint, type BlueprintPins, type BlueprintPicks, type HistoryPost } from '../blueprint/blueprint.js';
 import { BLUEPRINT_PIECES_V1 } from '../blueprint/pieces.js';
 import { buildNicheProfile, DEFAULT_NICHE_SETTINGS, type NicheSettings } from '../niche-profile/niche-profile.js';
 import { disclaimerFor } from '../niche-profile/niche-profile.default.js';
@@ -22,7 +26,10 @@ import type { PlannerStepOutput } from '../content-v3-steps/planner.step.js';
 import type { PostSize } from '../content-v3-steps/types.js';
 import type { MappedResearch } from '../research/research.service.js';
 import { buildWriterSystem, WRITER_PROMPT_DEFS, type WriterPart } from './prompt.js';
-import { buildWriterUserMessage, type PointOfView } from './user-message.js';
+import { buildWriterUserMessage, withAnswerIds, type PointOfView } from './user-message.js';
+import { checkIntegrity, dataFigureSet, type IntegrityResult } from './integrity.js';
+import { failuresFrom, notFixedMessage, runCleanup, runRepair, type AuditDataInput, type CleanupAudit, type RepairFailure } from './audit-steps.js';
+import { buildCleanupSystem, buildRepairSystem, type AuditPart } from './audit-prompts.js';
 import {
   addTableOfContents,
   extractFaq,
@@ -55,6 +62,10 @@ export interface ArticleV3Input {
   ideal_client?: string;
   business_name?: string;
   stand_out?: string;
+  /** 7.2 / 11.1 (23 Nov): what the business can back up. */
+  proof?: string;
+  /** 6.1 (23 Nov): the site's table of contents setting (Auto / Include / Omit). */
+  toc_pref?: 'auto' | 'include' | 'omit';
   business_pricing?: string;
   business_proof_level: 'standard' | 'regulated';
   /** The post-level check suggested Regulated (topics list or Planner). */
@@ -70,7 +81,7 @@ export interface ArticleV3Input {
   point_of_view?: PointOfView;
   tone?: string;
   cta?: { text?: string; url?: string; phone?: string };
-  post_answers?: Array<{ question: string; answer: string }>;
+  post_answers?: Array<{ question: string; answer: string; id?: string }>;
   anything_else?: string;
   pins?: BlueprintPins;
   /** The site's last 20 v3 posts (newest first) plus this bulk batch's earlier ones. */
@@ -97,6 +108,14 @@ export interface ArticleV3Deps {
   targetCalibration?: Partial<Record<PostSize, number>>;
   /** The request's deadline (epoch ms, B-3): no model attempt starts after it. */
   deadlineAt?: number;
+  /** Cleanup core, Repair core and <rules_audit> (registry or code); missing = the code text. */
+  auditParts?: Partial<Record<AuditPart, { text: string; source: 'db' | 'fallback'; dbVersion?: number | null }>>;
+  cleanupMode?: 'on' | 'audit_only' | 'off';
+  repairMode?: 'prompt' | 'writer' | 'off';
+  cleanupTimeoutMs?: number;
+  repairTimeoutMs?: number;
+  /** 13.8: an Originality.ai key is set; the handler scans after the response. */
+  detectorEnabled?: boolean;
   runId?: string;
   log?: (line: string) => void;
   now?: () => number;
@@ -106,6 +125,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** B-3: a second Writer run needs at least this much time before the deadline (a Large run is ~2 min). */
 export const SECOND_RUN_MIN_MS = 150_000;
+/** R3 (23 Nov): Cleanup or Repair starts only with this much time left before the deadline. */
+export const AUDIT_STEP_MIN_MS = 120_000;
 
 /**
  * A1: how much the second Writer run's targets move after a draft outside the size's range — up by
@@ -133,6 +154,18 @@ export function skipSecondRun(report: ValidatorReport, sourceCount: number): boo
   return codes.length > 0 && codes.every((c) => c === 'regulated_sources') && sourceCount < 3;
 }
 
+/**
+ * 10.5 "undersize is reported, never padded": an article shorter than its size never goes to Repair
+ * as a failure; the shortfall is reported instead. Repair's own rule says the same ("The article is
+ * shorter than its size range: report it. Never pad."), yet in the STOP 2 probes it padded every
+ * time it was given the failure: +18.5% words when the shortfall was the only failure (P8), +22.7%
+ * with the CDC arrival figures when it came with a failed swap test (P7). Repair still gets every
+ * other failure; an article that is too long still goes to it.
+ */
+export function isUndersize(report: ValidatorReport, size: PostSize): boolean {
+  return report.word_count < SIZE_RANGE[size][0] && report.issues.some((i) => i.severity === 'error' && i.code === 'word_count');
+}
+
 export interface ArticleV3Result {
   content: string;
   meta_title: string;
@@ -150,8 +183,25 @@ export interface ArticleV3Result {
   linked_sources: Array<{ token: string; url: string }>;
   writer_json: WriterOutput['json'];
   writer_attempts: number;
-  cost: { writer: number | null; meta: number | null };
-  usage: { writer: unknown[]; meta: unknown[] };
+  /** Cleanup's audit (section 15), or null when Cleanup did not run or its answer was unreadable. */
+  audit: CleanupAudit | null;
+  cleanup: { status: 'ok' | 'discarded' | 'audit_only' | 'skipped' | 'failed' | 'off'; integrity?: IntegrityResult; reason?: string; ms: number };
+  repair: {
+    ran: boolean;
+    mode: 'prompt' | 'writer' | 'off';
+    status: 'not_needed' | 'ok' | 'discarded' | 'skipped' | 'failed';
+    failures: RepairFailure[];
+    /** Repair's not_fixed, with the plain-words line step 4 shows. */
+    not_fixed: Array<{ check: string; reason: string; message: string }>;
+    kept: 'repair' | 'previous' | null;
+    integrity?: IntegrityResult;
+  };
+  /** 11.2: the owner answers the article uses (Cleanup's owner_answers_used, else the Writer's facts_used) of those given. */
+  owner_answers: { used: string[]; given: number };
+  /** 13.8 placeholder: the detector score, logged only. */
+  detector: { provider: 'originality'; status: 'skipped_no_key' | 'pending'; score: number | null };
+  cost: { writer: number | null; cleanup: number | null; repair: number | null; meta: number | null };
+  usage: { writer: unknown[]; cleanup: unknown[]; repair: unknown[]; meta: unknown[] };
   prompt_version: string;
   /** OPS2: every text the article was built from, by version (the Writer system prompt, the niche
    *  profile block with its type adjustment lines, the blueprint pieces, the interim meta prompt). */
@@ -161,7 +211,7 @@ export interface ArticleV3Result {
   prompt_sources: WriterPromptSource[];
   model: string;
   messages: { system: string; user: string; blueprint: string; niche_profile: string };
-  timings: { writer_ms: number; meta_ms: number; total_ms: number };
+  timings: { writer_ms: number; cleanup_ms: number; repair_ms: number; meta_ms: number; total_ms: number };
 }
 
 /** WRITER max_tokens by size: room for the article plus adaptive thinking (billed only when used). */
@@ -238,7 +288,9 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
       bodyQuestions: input.plan.body_questions,
       faqQuestions: input.plan.faq_questions,
       firmest: niche.firmest,
-      priceAvailable: priceAvailable([...(input.research?.facts.map((f) => f.claim) ?? []), input.business_pricing]),
+      // 6.2 (23 Nov): service_price facts, or a business detail stating the price.
+      priceAvailable: servicePriceAvailable(input.research?.facts, [input.business_pricing, input.featured_service, input.business_description]),
+      tocPref: input.toc_pref,
       businessSupplied: !!(input.business_description || input.stand_out || input.featured_service),
       pins: input.pins,
       history: input.history,
@@ -264,10 +316,12 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     business_name: input.business_name,
     niche: niche.context.nicheLabel,
     reach: input.reach,
+    proof_level: proof_level,
     target_town: input.reach === 'local' ? input.target_town : undefined,
     featured_service: input.featured_service,
     business_description: input.business_description,
     stand_out: input.stand_out,
+    proof: input.proof,
     ideal_client: input.ideal_client,
     tone: input.tone,
     point_of_view: input.point_of_view,
@@ -280,11 +334,38 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
   const user = userFor(bp.block);
   const promptVersion = writerPromptLabel(system, deps.writerParts);
   const sources = input.research?.sources ?? {};
+  const researchClaims = [...(input.research?.facts.map((f) => f.claim) ?? []), ...(input.research?.local_conditions.map((c) => c.claim) ?? [])];
+  const answers = withAnswerIds(input.post_answers);
 
   let writerCost: number | null = 0;
   const writerUsage: unknown[] = [];
   let writerAttempts = 0;
   let writerMs = 0;
+
+  /**
+   * The validator runs on the article WITH its [S#] tokens (10.4 needs them; Cleanup and Repair
+   * keep them); the linked-source count comes from a dry run of the finishing link step.
+   */
+  const validate = (html: string, json: WriterOutput['json'], picks: BlueprintPicks): ValidatorReport => {
+    const dry = linkSourceTokens(html, sources);
+    return validateArticle({
+      html,
+      picks,
+      postSize: input.post_size,
+      seedKeyword: input.seed_keyword,
+      targetTown: input.target_town,
+      regulated: proof_level === 'regulated',
+      linkedSources: dry.report.linked.length,
+      unknownTokens: dry.report.unknown,
+      itemsDelivered: json.items_delivered,
+      claimsToCheck: json.claims_to_check,
+      recentHeadings: recentList,
+      faqQuestions: input.plan.faq_questions,
+      businessName: input.business_name,
+      researchClaims,
+      language: input.language,
+    });
+  };
 
   const writeOnce = async (userMessage: string) => {
     const t0 = now();
@@ -308,67 +389,226 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     writerAttempts += r.attempts.length;
     writerUsage.push(...r.usage);
     writerCost = writerCost === null || r.cost_usd === null ? null : Math.round((writerCost + r.cost_usd) * 1e6) / 1e6;
-    // B-4: only the CTA link survives from the model; source links are added by code.
+    // B-4: only the CTA link survives from the model; source tokens stay until finishing.
     const clean = sanitizeArticle(r.value.html, { ctaUrl: input.cta?.url });
-    const linked = linkSourceTokens(clean.html, sources);
-    if (linked.report.leftovers) log(`[content-v3] writer run=${deps.runId ?? '-'} token-like leftovers removed: ${linked.report.leftovers}`);
-    const report = validateArticle({
-      html: linked.html,
-      picks: bp.picks,
-      postSize: input.post_size,
-      seedKeyword: input.seed_keyword,
-      targetTown: input.target_town,
-      regulated: proof_level === 'regulated',
-      linkedSources: linked.report.linked.length,
-      unknownTokens: linked.report.unknown,
-      itemsDelivered: r.value.json.items_delivered,
-      claimsToCheck: r.value.json.claims_to_check,
-      recentHeadings: recentList,
-      faqQuestions: input.plan.faq_questions,
-    });
-    if (linked.report.unknown.length) log(`[content-v3] writer run=${deps.runId ?? '-'} unknown source tokens removed: ${linked.report.unknown.join(',')}`);
-    return { html: linked.html, json: r.value.json, report, linked: linked.report.linked, user: userMessage, picks: bp.picks };
+    return { html: clean.html, json: r.value.json, report: validate(clean.html, r.value.json, bp.picks), user: userMessage, picks: bp.picks };
   };
 
   let best = await writeOnce(user);
-  let repaired = false;
-  if (!best.report.passed) {
-    const codes = best.report.issues.filter((x) => x.severity === 'error').map((x) => x.code).join(',');
-    if (skipSecondRun(best.report, Object.keys(sources).length)) {
-      log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — second run skipped (regulated sources need research: ${Object.keys(sources).length} source(s))`);
-    } else if (deps.deadlineAt !== undefined && deps.deadlineAt - now() < SECOND_RUN_MIN_MS) {
-      // B-3: a second Writer run that cannot finish before the deadline would only add cost.
-      log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — second run skipped (deadline: ${Math.round((deps.deadlineAt - now()) / 1000)} s left)`);
+  // 7.9: facts_used "from" is a source token, an owner answer ID, anything_else or business.
+  const badFrom = best.json.facts_used.map((f) => String(f.from ?? '')).filter((f) => !/^(S\d+|O\d+|anything_else|business)$/.test(f));
+  if (badFrom.length) log(`[content-v3] writer run=${deps.runId ?? '-'} facts_used.from not in the contract: ${[...new Set(badFrom)].slice(0, 5).join(', ')}`);
+
+  // ------------------------------------------------------------ Cleanup (#11)
+  const auditData: AuditDataInput = {
+    nicheProfile: niche.block,
+    blueprint: bp.block,
+    title: input.title,
+    seed_keyword: input.seed_keyword,
+    language: input.language,
+    post_size: input.post_size,
+    business_name: input.business_name,
+    reach: input.reach,
+    proof_level,
+    target_town: input.reach === 'local' ? input.target_town : undefined,
+    featured_service: input.featured_service,
+    business_description: input.business_description,
+    stand_out: input.stand_out,
+    proof: input.proof,
+    tone: input.tone,
+    point_of_view: input.point_of_view,
+    cta: input.cta,
+    post_answers: answers,
+    anything_else: input.anything_else,
+    research: input.research,
+  };
+  const integrityCtx = {
+    seedKeyword: input.seed_keyword,
+    targetTown: input.target_town,
+    dataFigures: dataFigureSet([
+      ...researchClaims, input.business_description, input.stand_out, input.proof, input.featured_service, input.business_pricing,
+      ...answers.map((a) => `${a.question} ${a.answer}`), input.anything_else, input.cta?.text, input.cta?.phone, input.title,
+    ]),
+  };
+  const auditSystemParts = {
+    ...Object.fromEntries(Object.entries(partsText).filter(([k]) => k !== 'core')),
+    cleanup: deps.auditParts?.cleanup?.text,
+    repair: deps.auditParts?.repair?.text,
+    rules_audit: deps.auditParts?.rules_audit?.text,
+  };
+  const auditDeps = (step: 'cleanup' | 'repair') => ({
+    call: deps.call,
+    model: deps.writerModel,
+    system: step === 'cleanup' ? buildCleanupSystem(auditSystemParts) : buildRepairSystem(auditSystemParts),
+    source: deps.auditParts?.[step]?.source ?? ('fallback' as const),
+    dbVersion: deps.auditParts?.[step]?.dbVersion ?? null,
+    maxTokens: WRITER_MAX_TOKENS[input.post_size],
+    timeoutMs: (step === 'cleanup' ? deps.cleanupTimeoutMs : deps.repairTimeoutMs) ?? 150_000,
+    maxAttempts: deps.maxAttempts,
+    deadlineAt: deps.deadlineAt,
+    ctaUrl: input.cta?.url,
+    runId: deps.runId,
+    log,
+    now,
+  });
+  const timeLeft = () => (deps.deadlineAt === undefined ? Infinity : deps.deadlineAt - now());
+
+  const cleanupMode = deps.cleanupMode ?? 'on';
+  let audit: CleanupAudit | null = null;
+  let cleanupCost: number | null = 0;
+  const cleanupUsage: unknown[] = [];
+  const cleanup: ArticleV3Result['cleanup'] = { status: 'off', ms: 0 };
+  if (cleanupMode !== 'off') {
+    if (timeLeft() < AUDIT_STEP_MIN_MS) {
+      cleanup.status = 'skipped';
+      cleanup.reason = `deadline: ${Math.round(timeLeft() / 1000)} s left`;
+      log(`[content-v3] cleanup run=${deps.runId ?? '-'} skipped (deadline: ${Math.round(timeLeft() / 1000)} s left)`);
     } else {
-      // A1: a draft outside the size's range gets its second run with rescaled targets (same wording).
-      const factor = best.report.issues.some((x) => x.code === 'word_count') ? repairTargetFactor(best.report.word_count, input.post_size) : 1;
-      const rescaled = factor !== 1 ? rescaledBlueprint(bp.picks, { bodyQuestions: input.plan.body_questions, faqQuestions: input.plan.faq_questions }, factor, pieces) : null;
-      log(
-        `[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — writing once more (U2)` +
-          (rescaled ? ` with targets ×${factor.toFixed(2)} (${rescaled.picks.writer_targets.join('/')})` : ''),
-      );
       try {
-        const second = await writeOnce(rescaled ? userFor(rescaled.block) : user);
-        if (rescaled) second.picks = rescaled.picks;
-        repaired = true;
-        const better =
-          second.report.errors < best.report.errors ||
-          (second.report.errors === best.report.errors &&
-            rangeDistance(second.report.word_count, input.post_size) <= rangeDistance(best.report.word_count, input.post_size));
-        if (better) best = second;
+        const c = await runCleanup({ ...auditData, writerJson: best.json, article: best.html }, auditDeps('cleanup'));
+        cleanup.ms = c.ms;
+        cleanupCost = c.cost_usd;
+        cleanupUsage.push(...c.usage);
+        audit = c.json;
+        const integrity = checkIntegrity(best.html, c.html, integrityCtx);
+        cleanup.integrity = integrity;
+        const shrinkFlag = integrity.word_change_pct < -15 || integrity.words_after < SIZE_RANGE[input.post_size][0];
+        if (!integrity.ok) {
+          cleanup.status = 'discarded';
+        } else if (cleanupMode === 'audit_only') {
+          cleanup.status = 'audit_only';
+        } else {
+          cleanup.status = 'ok';
+          best = { ...best, html: c.html, report: validate(c.html, best.json, best.picks) };
+        }
+        log(
+          `[content-v3] cleanup run=${deps.runId ?? '-'} status=${cleanup.status} integrity=${integrity.ok ? 'ok' : `broken items=[${integrity.broken.map((b) => b.item).join(',')}]`}` +
+            `${cleanup.status === 'discarded' ? ' kept=writer' : ''} words=${integrity.words_before}->${integrity.words_after} change=${integrity.word_change_pct}%${shrinkFlag ? ' flag' : ''} ` +
+            `changed_sentences=${integrity.changed_sentence_share} removed=${audit.claims_removed.length} general=${audit.general_allowed.length} swap=${audit.swap_test.pass ? 'pass' : 'fail'} ` +
+            `owner_used=${audit.owner_answers_used.join('+') || '-'} cost_usd=${c.cost_usd ?? 'null'} ms=${c.ms}`,
+        );
       } catch (err) {
-        log(`[content-v3] repair run failed run=${deps.runId ?? '-'}: ${err instanceof Error ? err.message : String(err)} — keeping the first article`);
+        cleanup.status = 'failed';
+        cleanup.reason = err instanceof Error ? err.message.slice(0, 200) : String(err);
+        log(`[content-v3] cleanup run=${deps.runId ?? '-'} failed: ${cleanup.reason} — keeping the Writer's article`);
       }
     }
   }
 
-  let html = addTableOfContents(best.html, { include: bp.picks.toc });
+  // ------------------------------------------------------------ Repair (#12), once
+  const repairMode = deps.repairMode ?? 'prompt';
+  const swapFailed = audit?.swap_test.pass === false;
+  let repairCost: number | null = 0;
+  const repairUsage: unknown[] = [];
+  let repaired = false;
+  const repair: ArticleV3Result['repair'] = { ran: false, mode: repairMode, status: 'not_needed', failures: [], not_fixed: [], kept: null };
+  if ((!best.report.passed || swapFailed) && repairMode !== 'off') {
+    const codes = best.report.issues.filter((x) => x.severity === 'error').map((x) => x.code).join(',');
+    if (!swapFailed && skipSecondRun(best.report, Object.keys(sources).length)) {
+      repair.status = 'skipped';
+      log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — repair skipped (regulated sources need research: ${Object.keys(sources).length} source(s))`);
+    } else if (repairMode === 'prompt') {
+      // 10.5: a shortfall is reported, never sent to Repair (see isUndersize).
+      const [lo, hi] = SIZE_RANGE[input.post_size];
+      const shortItem = (r: ValidatorReport) => {
+        const item = { check: 'word_count', reason: `${r.word_count} words; this size needs ${lo} to ${hi}` };
+        return { ...item, message: notFixedMessage(item) };
+      };
+      const undersize = isUndersize(best.report, input.post_size);
+      const failures = failuresFrom(best.report.issues.filter((x) => !(undersize && x.code === 'word_count')), swapFailed, audit?.swap_test.reason);
+      // A2 again on what is left once the shortfall is taken out: "regulated sources" alone, with
+      // fewer than 3 sources, is nothing Repair can fix (independent audit N-1: a too-short
+      // regulated article with no research went to Repair for it, $0.20 and 49 s for nothing).
+      const nSources = Object.keys(sources).length;
+      const onlyRegulated = !swapFailed && failures.length > 0 && failures.every((f) => f.check === 'regulated_sources') && nSources < 3;
+      if (!failures.length || onlyRegulated) {
+        repair.status = 'skipped';
+        repair.not_fixed = undersize ? [shortItem(best.report)] : [];
+        log(
+          `[content-v3] repair run=${deps.runId ?? '-'} skipped: ` +
+            (onlyRegulated ? `regulated sources need research (${nSources} source(s))${undersize ? '; ' : ''}` : '') +
+            (undersize ? `the article is too short (${best.report.word_count} words; this size needs ${lo} to ${hi}); reported, not padded (10.5)` : ''),
+        );
+      } else if (timeLeft() < AUDIT_STEP_MIN_MS) {
+        repair.status = 'skipped';
+        log(`[content-v3] repair run=${deps.runId ?? '-'} skipped (deadline: ${Math.round(timeLeft() / 1000)} s left)`);
+      } else {
+        repair.failures = failures;
+        repair.ran = true;
+        try {
+          const r = await runRepair({ ...auditData, audit, failures, article: best.html }, auditDeps('repair'));
+          repairCost = r.cost_usd;
+          repairUsage.push(...r.usage);
+          repaired = true;
+          const notFixed = r.json.not_fixed.filter((x) => x.check);
+          repair.not_fixed = notFixed.map((x) => ({ ...x, message: notFixedMessage(x) }));
+          const integrity = checkIntegrity(best.html, r.html, integrityCtx);
+          repair.integrity = integrity;
+          if (!integrity.ok) {
+            repair.status = 'discarded';
+            repair.kept = 'previous';
+          } else {
+            const next = validate(r.html, best.json, best.picks);
+            // Fewer failures wins; on a tie, the smaller change in word count (section 15). A swap
+            // test failure counts as fixed unless Repair reports it under not_fixed.
+            const before = best.report.errors + (swapFailed ? 1 : 0);
+            const after = next.errors + (swapFailed && notFixed.some((x) => x.check === 'swap_test') ? 1 : 0);
+            const better = after < before || (after === before && Math.abs(integrity.word_change_pct) <= 0);
+            repair.kept = better ? 'repair' : 'previous';
+            repair.status = 'ok';
+            if (better) best = { ...best, html: r.html, report: next };
+          }
+          if (isUndersize(best.report, input.post_size) && !repair.not_fixed.some((x) => x.check === 'word_count')) repair.not_fixed.push(shortItem(best.report));
+          log(
+            `[content-v3] repair run=${deps.runId ?? '-'} failures=${failures.map((f) => f.check).join(',')} status=${repair.status} kept=${repair.kept} ` +
+              `integrity=${integrity.ok ? 'ok' : `broken items=[${integrity.broken.map((b) => b.item).join(',')}]`} not_fixed=${notFixed.map((x) => `${x.check}:${x.reason}`).join(',') || '-'} ` +
+              `errors=${best.report.errors} cost_usd=${r.cost_usd ?? 'null'} ms=${r.ms}`,
+          );
+        } catch (err) {
+          repair.status = 'failed';
+          log(`[content-v3] repair run=${deps.runId ?? '-'} failed: ${err instanceof Error ? err.message : String(err)} — keeping the article`);
+        }
+      }
+    } else if (!best.report.passed) {
+      // repairMode 'writer': the old interim U2, kept as a rollback (CONTENT_V3_REPAIR=writer).
+      if (deps.deadlineAt !== undefined && deps.deadlineAt - now() < SECOND_RUN_MIN_MS) {
+        repair.status = 'skipped';
+        log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — second run skipped (deadline: ${Math.round((deps.deadlineAt - now()) / 1000)} s left)`);
+      } else {
+        const factor = best.report.issues.some((x) => x.code === 'word_count') ? repairTargetFactor(best.report.word_count, input.post_size) : 1;
+        const rescaled = factor !== 1 ? rescaledBlueprint(bp.picks, { bodyQuestions: input.plan.body_questions, faqQuestions: input.plan.faq_questions }, factor, pieces) : null;
+        log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — writing once more (U2)` + (rescaled ? ` with targets ×${factor.toFixed(2)} (${rescaled.picks.writer_targets.join('/')})` : ''));
+        repair.ran = true;
+        try {
+          const second = await writeOnce(rescaled ? userFor(rescaled.block) : user);
+          if (rescaled) second.picks = rescaled.picks;
+          repaired = true;
+          const better =
+            second.report.errors < best.report.errors ||
+            (second.report.errors === best.report.errors && rangeDistance(second.report.word_count, input.post_size) <= rangeDistance(best.report.word_count, input.post_size));
+          repair.kept = better ? 'repair' : 'previous';
+          repair.status = 'ok';
+          if (better) best = second;
+        } catch (err) {
+          repair.status = 'failed';
+          log(`[content-v3] repair run failed run=${deps.runId ?? '-'}: ${err instanceof Error ? err.message : String(err)} — keeping the first article`);
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ finishing
+  // 10.6: one link per source URL, at most 4 (lowest S first); every other token removed.
+  const linked = linkSourceTokens(best.html, sources);
+  if (linked.report.leftovers) log(`[content-v3] writer run=${deps.runId ?? '-'} token-like leftovers removed: ${linked.report.leftovers}`);
+  if (linked.report.unknown.length) log(`[content-v3] writer run=${deps.runId ?? '-'} unknown source tokens removed: ${linked.report.unknown.join(',')}`);
+  let html = addTableOfContents(linked.html, { include: best.picks.toc });
   if (proof_level === 'regulated') {
     html = insertDisclaimer(html, disclaimerFor(deps.niche?.disclaimers ?? {}, niche.context.niche?.key, niche.context.profile.key));
   }
   // B-4: one allowlist pass over the final HTML (TOC and disclaimer included); links only to the CTA
   // and the sources code linked.
-  html = finalSanitize(html, { ctaUrl: input.cta?.url, sourceUrls: best.linked.map((l) => l.url) });
+  html = finalSanitize(html, { ctaUrl: input.cta?.url, sourceUrls: linked.report.linked.map((l) => l.url) });
 
   const tm = now();
   const meta = input.meta_on_approve
@@ -379,7 +619,7 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
 
   log(
     `[content-v3] article run=${deps.runId ?? '-'} type=${article_type} size=${input.post_size} proof=${proof_level} words=${best.report.word_count} ` +
-      `validator=${best.report.passed ? 'pass' : `fail(${best.report.errors})`} repaired=${repaired ? 'yes' : 'no'} links=${best.linked.length} ` +
+      `validator=${best.report.passed ? 'pass' : `fail(${best.report.errors})`} cleanup=${cleanup.status} repair=${repair.ran ? `${repair.status}/${repair.kept ?? '-'}` : repair.status} links=${linked.report.linked.length} ` +
       `fingerprint=${bp.fingerprint} redraws=${bp.redraws}`,
   );
 
@@ -397,11 +637,20 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     picks: best.picks,
     fingerprint: bp.fingerprint,
     headings: headingsOf(html),
-    linked_sources: best.linked,
+    linked_sources: linked.report.linked,
     writer_json: best.json,
     writer_attempts: writerAttempts,
-    cost: { writer: writerCost, meta: meta.cost_usd },
-    usage: { writer: writerUsage, meta: meta.usage },
+    audit,
+    cleanup,
+    repair,
+    owner_answers: {
+      used: (audit?.owner_answers_used ?? best.json.facts_used.map((f) => String(f.from ?? '')))
+        .filter((id, i, all) => answers.some((a) => a.id === id) && all.indexOf(id) === i),
+      given: answers.length,
+    },
+    detector: { provider: 'originality', status: deps.detectorEnabled ? 'pending' : 'skipped_no_key', score: null },
+    cost: { writer: writerCost, cleanup: cleanupCost, repair: repairCost, meta: meta.cost_usd },
+    usage: { writer: writerUsage, cleanup: cleanupUsage, repair: repairUsage, meta: meta.usage },
     prompt_version: promptVersion,
     prompt_sources: writerPromptSources(deps.writerParts),
     prompt_versions: {
@@ -412,7 +661,7 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     },
     model: deps.writerModel,
     messages: { system, user: best.user, blueprint: bp.block, niche_profile: niche.block },
-    timings: { writer_ms: writerMs, meta_ms: metaMs, total_ms: now() - started },
+    timings: { writer_ms: writerMs, cleanup_ms: cleanup.ms, repair_ms: repair.ran ? Math.max(0, now() - started - writerMs - cleanup.ms - metaMs) : 0, meta_ms: metaMs, total_ms: now() - started },
   };
 }
 

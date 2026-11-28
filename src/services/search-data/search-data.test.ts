@@ -122,7 +122,7 @@ describe('parse, thin, merge', () => {
     assert.deepEqual(p.titles[0], { text: 'Water heater repair in Espanola', domain: 'localplumber.com', url: 'https://www.localplumber.com/x' });
     assert.equal(p.questions.length, 3);
     assert.deepEqual(p.related, ['water heater repair near me', 'tankless water heater repair', 'water heater replacement cost']);
-    assert.deepEqual(parseSerp([{ items: null }]), { titles: [], questions: [], related: [] });
+    assert.deepEqual(parseSerp([{ items: null }]), { titles: [], questions: [], related: [], places: [] });
   });
 
   test('thin = fewer than the threshold PAA OR related', () => {
@@ -265,5 +265,30 @@ describe('location index provider', () => {
     assert.equal(a, b);
     const failing = createLocationIndexProvider({ client: { ...client, async serpGoogleLocations() { throw new Error('down'); } }, log: () => {} });
     assert.equal(await failing.get('us'), null);
+  });
+});
+
+describe('23 Nov: 13.6 town in another state (detection only) and the ranking pages (2.1)', async () => {
+  const { stateMismatch, nationalRankingPages } = await import('./search-data.service.js');
+  test('"Santa Fe, TX" in the results of a Santa Fe, NM post is reported; the right state, lower case "tx" and other towns are not', () => {
+    assert.deepEqual(stateMismatch(['Yoga in Santa Fe, TX · 123 Main St, Santa Fe, TX 77510'], 'Santa Fe', 'New Mexico'), { town: 'Santa Fe', expected: 'New Mexico', seen: ['TX'] });
+    assert.deepEqual(stateMismatch(['Studio · Santa Fe, Texas'], 'Santa Fe', 'New Mexico')?.seen, ['TX']);
+    assert.equal(stateMismatch(['Casa Luz · Santa Fe, NM 87501', 'Santa Fe, New Mexico'], 'Santa Fe', 'New Mexico'), null);
+    assert.equal(stateMismatch(['santa fe, tx'], 'Santa Fe', 'New Mexico'), null, 'two-letter form must be upper case');
+    assert.equal(stateMismatch(['Austin, TX'], 'Santa Fe', 'New Mexico'), null);
+  });
+
+  test('national ranking pages: reused when the national call ran; otherwise one town-trimmed country call', async () => {
+    const meta = { ranking_pages: [{ title: 'L', url: 'u1', site: 'a.com', scope: 'local' as const }, { title: 'N', url: 'u2', site: 'b.com', scope: 'national' as const }], calls: [] } as any;
+    let calls = 0;
+    const client = { serpOrganicAdvanced: async (p: any) => { calls++; assert.equal(p.keyword, 'beginner yoga classes'); return { result: [{ items: [{ type: 'organic', title: 'Yoga for beginners', url: 'https://google.com/goto?url=x', breadcrumb: 'https://www.yogajournal.com › poses' }] }], cost: 0.002 }; } } as any;
+    const deps = { client, locations: staticLocationIndexProvider(buildLocationIndex([], "us")), log: () => {} } as any;
+    assert.deepEqual((await nationalRankingPages({ seed_keyword: 'x' }, meta, deps)).map((p) => p.site), ['b.com']);
+    assert.equal(calls, 0);
+    const pages = await nationalRankingPages({ seed_keyword: 'beginner yoga classes santa fe', target_town: 'Santa Fe' }, { ranking_pages: [], calls: [] } as any, deps);
+    assert.equal(calls, 1);
+    // Audit D-5: the breadcrumb travels with the page, for the bot-check fallback.
+    assert.deepEqual(pages, [{ title: 'Yoga for beginners', url: 'https://google.com/goto?url=x', site: 'yogajournal.com', scope: 'national', breadcrumb: 'https://www.yogajournal.com › poses' }]);
+    assert.deepEqual(await nationalRankingPages({ seed_keyword: 'x' }, null, { ...deps, client: null }), []);
   });
 });

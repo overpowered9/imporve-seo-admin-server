@@ -32,6 +32,8 @@ export interface ResearchFact {
   conflict?: boolean;
   /** The source token ("S3") research.service.ts assigned; when absent, facts are numbered by position. */
   token?: string;
+  /** 4.4 (23 Nov): the fact states the price of the service itself (not a fee, running cost or part). */
+  service_price?: boolean;
 }
 
 export interface ResearchQuestion {
@@ -51,6 +53,15 @@ export interface ResearchInput {
   follow_up_questions?: ResearchQuestion[];
   local_conditions?: ResearchCondition[];
   notes?: string;
+}
+
+/**
+ * 2.1 (23 Nov): the h2/h3 headings of one ranking page, fetched by code (ranking-headings.ts).
+ * Sent to the Planner only, never to the Writer.
+ */
+export interface RankingHeadingsPage {
+  scope: Scope;
+  headings: string[];
 }
 
 export interface RecentPost {

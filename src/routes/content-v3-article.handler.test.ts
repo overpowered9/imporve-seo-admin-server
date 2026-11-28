@@ -26,8 +26,11 @@ function result(over: Partial<ArticleV3Result> = {}): ArticleV3Result {
     validator: { passed: true, errors: 0, warnings: 1, issues: [{ code: 'em_dash', severity: 'warning', message: 'Some paragraphs use more than one em dash.' }], word_count: 1500 },
     needs_review: false, repaired: false, proof_level: 'regulated', article_type: 'cost', picks: { opening: 'reader_stakes' } as any, fingerprint: 'abc123', headings: ['H1', 'H2'],
     linked_sources: [], writer_json: { facts_used: [], claims_to_check: [], items_delivered: null }, writer_attempts: 1,
-    cost: { writer: 0.21, meta: 0.01 }, usage: { writer: [], meta: [] }, prompt_version: 'content_v3_writer@code#deadbeef', model: 'claude-opus-4-8',
-    messages: { system: 'S', user: 'U', blueprint: 'B', niche_profile: 'N' }, timings: { writer_ms: 1, meta_ms: 1, total_ms: 2 },
+    audit: { claims_removed: [], claims_unresolved: [], general_allowed: ['It usually takes a day.'], owner_answers_used: ['O1'], swap_test: { pass: true, reason: 'owner answer O1' }, structure_issues: [] },
+    cleanup: { status: 'ok', ms: 1 }, repair: { ran: false, mode: 'prompt', status: 'not_needed', failures: [], not_fixed: [], kept: null },
+    owner_answers: { used: ['O1'], given: 1 }, detector: { provider: 'originality', status: 'skipped_no_key', score: null },
+    cost: { writer: 0.21, cleanup: 0.05, repair: 0, meta: 0.01 }, usage: { writer: [], cleanup: [], repair: [], meta: [] }, prompt_version: 'content_v3_writer@code#deadbeef', model: 'claude-opus-4-8',
+    messages: { system: 'S', user: 'U', blueprint: 'B', niche_profile: 'N' }, timings: { writer_ms: 1, cleanup_ms: 0, repair_ms: 0, meta_ms: 1, total_ms: 2 },
     prompt_versions: { writer: 'w', niche_profile: 'n', blueprint: 'b', meta: 'm' },
     prompt_sources: [],
     ...over,
@@ -109,7 +112,7 @@ describe('POST /content-v3/article', () => {
     const posts = await store.recentPosts(7, 3, 20);
     assert.equal(posts[0].fingerprint, 'abc123');
     assert.deepEqual(posts[0].headings, ['H1', 'H2']);
-    assert.match(logs.join('\n'), /\[content-v3\] cost run=iseo_tk_\w+ search_data=0\.0043 title=0\.0150 planner=0\.0350 writer=0\.2100 meta=0\.0100 total=0\.2743/);
+    assert.match(logs.join('\n'), /\[content-v3\] cost run=iseo_tk_\w+ search_data=0\.0043 title=0\.0150 planner=0\.0350 writer=0\.2100 cleanup=0\.0500 repair=0\.0000 meta=0\.0100 total=0\.3243/);
   });
 
   test('RO7: the single wizard asks for meta on Approve Content; POST /meta writes it on the finished article, a few times per article', async () => {
@@ -417,5 +420,50 @@ describe('POST /content-v3/article', () => {
     assert.equal(r.status, 400);
     const r2 = await on.app.post('/api/v1/content-v3/article', { ...BODY, cta_url: 'javascript:alert(1)' }, PLUGIN_HEADERS);
     assert.equal(r2.status, 400);
+  });
+});
+
+describe('23 Nov additions and the stale-research fix', async () => {
+  const { researchCacheKey } = await import('../services/research/research.default.js');
+  const FACTS = { facts: [{ token: 'S1', claim: 'Tanks last 8 to 12 years.', scope: 'national', conflict: false, source: { url: 'https://e.gov', title: 't', date: null } }], follow_up_questions: [], local_conditions: [], notes: '', sources: {}, dropped: { facts: 0, questions: 0, conditions: 0 } };
+  const keyFor = (title: string) => researchCacheKey({ title, seed_keyword: 'water heater repair cost', reach: 'local', target_town: 'Española', language: 'US English' });
+
+  test('research stored for the approved title is used; research left from an earlier title is not', async () => {
+    const good = await start({ session: { ...SESSION, research: { key: keyFor(SESSION.approved.title), result: { research: FACTS } } } });
+    await good.app.post('/api/v1/content-v3/article', BODY, PLUGIN_HEADERS);
+    assert.equal(good.inputs[0].research?.facts.length, 1);
+    await good.app.close?.();
+    const stale = await start({ session: { ...SESSION, research: { key: keyFor('Some earlier title'), result: { research: FACTS } } } });
+    await stale.app.post('/api/v1/content-v3/article', BODY, PLUGIN_HEADERS);
+    assert.equal(stale.inputs[0].research, null);
+    assert.match(stale.logs.join('\n'), /stored research is for another title; writing without it/);
+  });
+
+  test('proof (request, else Approve), toc_pref and up to 10 owner answers reach the article input', async () => {
+    const { app, inputs } = await start({ session: { ...SESSION, approved: { ...SESSION.approved, proof: 'Licensed since 2009.', stand_out: 'Written quotes.' } } });
+    const answers = Array.from({ length: 6 }, (_, i) => ({ question: `Q${i}?`, answer: `A${i}.` }));
+    const r = await app.post('/api/v1/content-v3/article', { ...BODY, owner_answers: answers, toc_pref: 'omit' }, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.equal(inputs[0].proof, 'Licensed since 2009.');
+    assert.equal(inputs[0].stand_out, 'Written quotes.');
+    assert.equal(inputs[0].toc_pref, 'omit');
+    assert.equal(inputs[0].post_answers?.length, 6);
+    const over = await app.post('/api/v1/content-v3/article', { ...BODY, request_id: 'too_many_answers_01', owner_answers: Array.from({ length: 11 }, () => answers[0]) }, PLUGIN_HEADERS);
+    assert.equal(over.status, 400);
+  });
+
+  test('step 4 data in the shape the plugin reads: answer IDs, and not_fixed as {check, message} (audit D-1)', async () => {
+    const msg = "Couldn't add business detail: answer the owner questions to make this article yours.";
+    const { app } = await start({
+      generate: async () => result({
+        owner_answers: { used: ['O1', 'O3'], given: 4 },
+        repair: { ran: true, mode: 'prompt', status: 'ok', failures: [], not_fixed: [{ check: 'swap_test', reason: 'nothing_to_add', message: msg }], kept: 'repair' },
+      }),
+    });
+    const r = await app.post('/api/v1/content-v3/article', BODY, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    const d = (r.body as { data: Record<string, any> }).data;
+    assert.deepEqual(d.owner_answers, { used: ['O1', 'O3'], given: 4 });
+    assert.deepEqual(d.repair.not_fixed, [{ check: 'swap_test', message: msg }]);
   });
 });

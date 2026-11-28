@@ -40,6 +40,11 @@ export interface ResearchConfig {
   model: string | null;
   maxResults: number;
   maxOutputTokens: number;
+  /**
+   * 4.3 / 13.7 (23 Nov): the Agent API's step budget for its search loop (`max_steps`). Unset (null)
+   * = not sent, so the effort level's own budget applies, as before. The value is Zaid's call.
+   */
+  maxSteps: number | null;
   skipDomains: string[];
   timeoutMs: number;
 }
@@ -63,6 +68,7 @@ export function researchConfig(env: NodeJS.ProcessEnv = process.env): ResearchCo
     model: env.PERPLEXITY_MODEL?.trim() || null,
     maxResults: intEnv(env.PERPLEXITY_MAX_RESULTS, 20, 1, 50),
     maxOutputTokens: intEnv(env.PERPLEXITY_MAX_OUTPUT_TOKENS, 4000, 500, 16000),
+    maxSteps: env.PERPLEXITY_MAX_STEPS?.trim() ? intEnv(env.PERPLEXITY_MAX_STEPS, 10, 1, 50) : null,
     skipDomains: [...new Set([...DEFAULT_SKIP_DOMAINS, ...extra])],
     timeoutMs: intEnv(env.CONTENT_V3_TIMEOUT_RESEARCH_MS, 120_000, 5_000, 600_000),
   };

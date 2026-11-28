@@ -102,8 +102,13 @@ export interface BlueprintInput {
   faqQuestions: string[];
   /** The niche profile's firmest allowed closing (N5). */
   firmest: FirmnessLevel;
-  /** B8: a currency amount in the research facts or the Business details pricing field. */
+  /**
+   * 6.2 (23 Nov): a fact with service_price true, or a business detail that states the price of the
+   * service (see servicePriceAvailable). Before 23 Nov any currency amount counted.
+   */
   priceAvailable: boolean;
+  /** 6.1 (23 Nov): the site's table of contents setting; tester pins override it; absent = Auto. */
+  tocPref?: 'auto' | 'include' | 'omit';
   /** The business details hold something for "(supplied only)" elements. */
   businessSupplied: boolean;
   pins?: BlueprintPins;
@@ -279,6 +284,17 @@ export function liftToFloor(targets: number[]): number[] {
     deficit -= 10;
   }
   return t;
+}
+
+/** 5.3 (23 Nov): fewer surviving FAQ questions than this, and the article has no FAQ section. */
+export const MIN_FAQ = 2;
+
+const normQ = (q: string) => String(q ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** 5.3: the FAQ questions that do not repeat a body question (code check), in the Planner's order. */
+export function survivingFaq(input: Pick<BlueprintInput, 'bodyQuestions' | 'faqQuestions'>): string[] {
+  const body = new Set((input.bodyQuestions ?? []).map(normQ));
+  return (input.faqQuestions ?? []).filter((q) => normQ(q) && !body.has(normQ(q)));
 }
 
 /** B10: Auto = none on Small, included on Medium and Large. */
@@ -480,8 +496,11 @@ function drawPicks(input: BlueprintInput, rng: () => number, pieces: Readonly<Re
   else if (numbered) accent = size === 'small' ? 'prose_only' : pick(rng, options('accent', ['prose_only', 'one_table'] as const));
   else accent = pick(rng, options('accent', ACCENTS));
 
-  // g. FAQ questions: the top 3 / 4 / 5 by size; fewer if fewer exist.
-  const faq_count = Math.min(FAQ_COUNT[size], input.faqQuestions.length);
+  // g. FAQ questions: the top 3 / 4 / 5 by size; fewer if fewer exist. 5.3 (23 Nov): only the
+  // questions that survive (none repeating a body question) count, and with fewer than 2 the
+  // article has no FAQ section.
+  const faqLeft = survivingFaq(input).length;
+  const faq_count = faqLeft >= MIN_FAQ ? Math.min(FAQ_COUNT[size], faqLeft) : 0;
 
   // h. Order of the last two sections.
   const order: LastOrder = pins.order ?? pick(rng, options('order', ['faq_first', 'closing_first'] as const));
@@ -516,7 +535,8 @@ function drawPicks(input: BlueprintInput, rng: () => number, pieces: Readonly<Re
     closing_move,
     closing_format,
     firmness,
-    toc: pins.toc ?? tocAuto(size),
+    // 6.1: a tester pin, then the site's setting, then Auto (13.5 default: none on Small).
+    toc: pins.toc ?? (input.tocPref === 'include' ? true : input.tocPref === 'omit' ? false : tocAuto(size)),
     word_targets,
     writer_targets: scaleTargets(word_targets, input.targetScale ?? 1),
     larger_than_suggested: larger,
@@ -565,12 +585,13 @@ function numberedPieceFor(n: NumberedPick, pieces: Readonly<Record<string, strin
     .replace('[priority / sequence / cost / season]', n.order_by);
 }
 
-function summaryLine(p: BlueprintPicks): string {
+function summaryLine(p: BlueprintPicks, pieces: Readonly<Record<string, string>>): string {
   if (p.summary_form === 'quick_answer') {
-    // The type piece is sent whole and always mentions takeaways ("Takeaways carry …"); in the
-    // 14 Nov 10-keyword run the Writer then added a key takeaways list after every quick answer.
-    // So this line says which summary it is and that there is no second one.
-    return 'SUMMARY: a quick answer, directly after the introduction: one paragraph of 40 to 60 words. Its first sentence answers the title. This is the only summary: no key takeaways list.';
+    // 6.3 (23 Nov): the quick answer piece (summarizes the whole article, no source tokens). The
+    // type piece is sent whole and always mentions takeaways ("Takeaways carry …"); in the 14 Nov
+    // 10-keyword run the Writer then added a key takeaways list after every quick answer, so this
+    // line still says that there is no second summary ("Every post keeps exactly one summary").
+    return `SUMMARY: a quick answer, directly after the introduction, as one paragraph. ${pieceText(pieces, 'summary_quick_answer')} This is the only summary: no key takeaways list.`;
   }
   // The doc's example line, plus the same closing sentence: every type piece also says "Quick answer
   // states: …" (meant for the first point here), and in the 14 Nov run the Writer added a quick
@@ -615,8 +636,9 @@ export function assembleBlueprint(p: BlueprintPicks, input: Pick<BlueprintInput,
   const lines: string[] = [];
   lines.push(`ARTICLE TYPE: ${TYPE_NAME[p.article_type]}.\n${typePieceFor(p, pieces)}`);
   if (p.numbered) lines.push(`NUMBERED: ${numberedPieceFor(p.numbered, pieces)}`);
-  lines.push(`OPENING: ${pieceText(pieces, p.opening)}`);
-  lines.push(summaryLine(p));
+  // 6.4 (23 Nov): the opening rule is added to every opening.
+  lines.push(`OPENING: ${pieceText(pieces, p.opening)}\n${pieceText(pieces, 'opening_rule')}`);
+  lines.push(summaryLine(p, pieces));
   if (p.numbered) {
     lines.push(`BODY: the ${p.numbered.items} ${p.numbered.kind}, at least ${p.numbered.min_words} words each.`);
   } else {
@@ -627,7 +649,7 @@ export function assembleBlueprint(p: BlueprintPicks, input: Pick<BlueprintInput,
     lines.push(body.join('\n'));
   }
   lines.push(`FORMAT: ${pieceText(pieces, p.accent)}`);
-  const faq = input.faqQuestions.slice(0, p.faq_count);
+  const faq = survivingFaq(input).slice(0, p.faq_count);
   if (faq.length) {
     lines.push(`FAQ: these ${faq.length} questions, in this order:\n${numberedList(faq)}`);
     lines.push(`ORDER OF THE LAST TWO SECTIONS: ${p.order === 'faq_first' ? 'FAQ, then the closing.' : 'the closing, then the FAQ.'}`);
@@ -705,7 +727,15 @@ export function recentHeadingsBlock(history: Array<{ article_type?: string | nul
   return `<recent_headings>\n${out.map((h) => `  <heading>${esc(h)}</heading>`).join('\n')}\n</recent_headings>`;
 }
 
-/** B8: is a price available? A currency amount in the research facts or the Business details pricing. */
+/**
+ * 6.2 (23 Nov): a price counts only when a research fact has service_price true, or a business
+ * detail (pricing, featured service, description) states an amount.
+ */
+export function servicePriceAvailable(facts: Array<{ service_price?: boolean }> | null | undefined, businessTexts: Array<string | null | undefined>): boolean {
+  return (facts ?? []).some((f) => f.service_price === true) || priceAvailable(businessTexts);
+}
+
+/** B8: is a price available? A currency amount in the given texts. */
 export function priceAvailable(texts: Array<string | null | undefined>): boolean {
   // A symbol or code before the amount ($300, € 90, USD 300), or a currency after it (300 €,
   // 300 dollars, 90 euros, 120 GBP). "pounds" is left out: "a 50 pounds bag" is a weight.

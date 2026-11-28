@@ -32,6 +32,7 @@ import type { ArticleV3Input, ArticleV3Result } from '../services/writer/article
 import type { PlannerStepOutput } from '../services/content-v3-steps/planner.step.js';
 import type { ResearchResult } from '../services/research/research.service.js';
 import type { BlueprintPins } from '../services/blueprint/blueprint.js';
+import { researchCacheKey } from '../services/research/research.default.js';
 import { createCostLedger } from '../services/model-call.js';
 import type { MetaResult } from '../services/writer/meta.js';
 import { runContext } from '../services/run-context.js';
@@ -54,13 +55,18 @@ export const articleRequestSchema = z.object({
   language: txt(40),
   business_name: txt(120),
   stand_out: txt(600),
+  /** 7.2 / 11.1 (23 Nov): "Proof you can back up"; the value sent at Approve title is the fallback. */
+  proof: txt(600),
   /** FD11: step 2's per-post description (collapsed, editable); the Planner had the saved one at Approve. */
   business_description: txt(1000),
   business_pricing: txt(600),
   cta_text: txt(300),
   cta_url: z.string().trim().max(500).regex(/^(https?:\/\/|mailto:|tel:)/i, 'cta_url must be a web, mailto or tel link').optional().or(z.literal('')),
   cta_phone: txt(40),
-  owner_answers: z.array(z.object({ question: z.string().trim().max(400), answer: z.string().trim().max(600) })).max(2).optional(),
+  /** 5.1 / 11.3 (23 Nov): the wizard shows 5 of up to 10 questions; accepted up to 10. */
+  owner_answers: z.array(z.object({ question: z.string().trim().max(400), answer: z.string().trim().max(600) })).max(10).optional(),
+  /** 6.1 (23 Nov): the site's table of contents setting (Auto / Include / Omit); absent = Auto. */
+  toc_pref: z.enum(['auto', 'include', 'omit']).optional(),
   anything_else: txt(1000),
   /** RO7: the single wizard asks for meta on Approve Content (POST /meta) instead. Bulk leaves this out. */
   meta_on_approve: z.boolean().optional(),
@@ -101,6 +107,8 @@ export interface ContentV3ArticleDeps {
   store: () => Promise<ContentV3Store>;
   billing: BillingDeps;
   generate: (input: ArticleV3Input, opts: { runId: string; deadlineAt?: number }) => Promise<ArticleV3Result>;
+  /** 13.8: the detector scan, run after the answer when the article says it is pending. */
+  detect?: (text: string, title: string) => Promise<{ provider: string; status: string; score: number | null; ms: number }>;
   insertGeneration: (row: GenerationRow) => Promise<number | null>;
   /** B-3: the run ledger (migration 024). Absent or unavailable → the in-process lock only. */
   runs?: RunsStore;
@@ -176,12 +184,14 @@ interface SessionShape {
     proof_level?: string | null;
     featured_service?: string | null;
     business_description?: string | null;
+    stand_out?: string | null;
+    proof?: string | null;
     ideal_client?: string | null;
   };
   plan?: PlannerStepOutput;
   plan_meta?: { minimum_size?: (typeof SIZES)[number] | null };
   regulated?: { suggested?: boolean; by?: string | null };
-  research?: { result?: ResearchResult };
+  research?: { key?: string; result?: ResearchResult };
   title_step?: { title?: string; form?: string; items?: number | null };
   cost?: Record<string, number>;
   bulk_batch?: string;
@@ -339,6 +349,12 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
 
         // C9: the blueprint keeps the last 20 posts of the article's type, so read enough rows to find them.
         const history = historyFor(await store.recentPosts(userId, websiteId ?? 0, 100));
+        // Found 27 Nov: research is stored only when it succeeds, so after a title change whose
+        // research failed the session still holds the OLD title's facts. Use research only when its
+        // key is the approved title's.
+        const wantKey = researchCacheKey({ title: a.title, seed_keyword: a.seed_keyword, reach: a.reach ?? undefined, target_town: a.target_town ?? undefined, language: a.language ?? undefined });
+        const researchForTitle = session.research?.key === wantKey ? session.research?.result?.research ?? null : null;
+        if (session.research?.result?.research && !researchForTitle) log(`[content-v3] article run=${b.session_key} stored research is for another title; writing without it`);
         const started = now();
         const generation = deps.generate(
           {
@@ -353,7 +369,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             business_description: b.business_description || a.business_description || undefined,
             ideal_client: a.ideal_client || undefined,
             business_name: b.business_name,
-            stand_out: b.stand_out,
+            stand_out: b.stand_out || a.stand_out || undefined,
+            proof: b.proof || a.proof || undefined,
             business_pricing: b.business_pricing,
             business_proof_level: a.proof_level === 'regulated' ? 'regulated' : 'standard',
             regulated_suggested: !!session.regulated?.suggested,
@@ -361,13 +378,14 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             plan: session.plan,
             title_form: session.title_step?.title === a.title ? session.title_step.form : null,
             title_items: session.title_step?.title === a.title ? session.title_step.items ?? null : null,
-            research: session.research?.result?.research ?? null,
+            research: researchForTitle,
             article_type: b.article_type,
             post_size: variant,
             point_of_view: b.point_of_view,
             tone: b.tone,
             cta: { text: b.cta_text, url: b.cta_url || undefined, phone: b.cta_phone },
             post_answers: b.owner_answers?.filter((x) => x.answer),
+            toc_pref: b.toc_pref,
             anything_else: b.anything_else,
             history,
             meta_on_approve: b.meta_on_approve,
@@ -394,6 +412,11 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             validator: r.validator,
             needs_review: r.needs_review,
             repaired: r.repaired,
+            // 23 Nov (section 15): the audit and the repair step, logged with the article.
+            cleanup: { status: r.cleanup.status, integrity: r.cleanup.integrity ?? null },
+            audit: r.audit,
+            repair: { ran: r.repair.ran, status: r.repair.status, kept: r.repair.kept, failures: r.repair.failures.map((f) => f.check), not_fixed: r.repair.not_fixed },
+            owner_answers: r.owner_answers,
             billed: { action, variant, cost },
           },
           processing_time_ms: processing,
@@ -418,6 +441,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         const ledger = createCostLedger();
         for (const [step, usd] of Object.entries(session.cost ?? {})) ledger.add(step, Number(usd) || 0);
         ledger.add('writer', r.cost.writer, r.usage.writer as never);
+        ledger.add('cleanup', r.cost.cleanup, r.usage.cleanup as never);
+        ledger.add('repair', r.cost.repair, r.usage.repair as never);
         ledger.add('meta', r.cost.meta, r.usage.meta as never);
         log(ledger.line(b.session_key));
         // D: a warning when one article cost us more than its size's ceiling (billing unchanged).
@@ -426,7 +451,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         if (spent !== null && spent > ceiling) {
           log(`[content-v3] cost over ceiling run=${b.session_key} size=${variant} total=${spent.toFixed(4)} ceiling=${ceiling.toFixed(2)} credits=${cost}`);
         }
-        log(`[content-v3] latency run=${b.session_key} route=article ms=${now() - startedAt} writer_ms=${r.timings.writer_ms} meta_ms=${r.timings.meta_ms} writer_attempts=${r.writer_attempts}`);
+        log(`[content-v3] latency run=${b.session_key} route=article ms=${now() - startedAt} writer_ms=${r.timings.writer_ms} cleanup_ms=${r.timings.cleanup_ms} repair_ms=${r.timings.repair_ms} meta_ms=${r.timings.meta_ms} writer_attempts=${r.writer_attempts}`);
         await store.mergeSession(userId, websiteId ?? 0, b.session_key, {
           last_article: { generation_id: generationId, fingerprint: r.fingerprint, proof_level: r.proof_level, needs_review: r.needs_review, meta_on_approve: !!b.meta_on_approve, meta_calls: 0 },
         });
@@ -449,6 +474,14 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
               word_count: r.validator.word_count,
               issues: r.validator.issues.map((i) => ({ code: i.code, severity: i.severity, message: i.message })),
             },
+            // 11.2 (23 Nov): "The article uses N of your M answers" on step 4. `used` is the list of
+            // answer IDs ("O1"), as the plugin reads it (independent audit D-1: a count here made
+            // every article show "0 of your N answers").
+            owner_answers: { used: r.owner_answers.used, given: r.owner_answers.given },
+            // Section 15: Repair's not_fixed in plain words, for step 4, as {check, message}.
+            repair: { ran: r.repair.ran, not_fixed: r.repair.not_fixed.map((x) => ({ check: x.check, message: x.message })) },
+            // 13.6 (detection only), from the search data of this session.
+            state_mismatch: (session as { search_data?: { result?: { meta?: { state_mismatch?: unknown } } } }).search_data?.result?.meta?.state_mismatch ?? null,
           },
           metadata: {
             method: 'claude-v3',
@@ -464,8 +497,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
           runs.succeeded(id, {
             generation_id: generationId,
             response: body,
-            step_costs: { ...(session.cost ?? {}), writer: r.cost.writer ?? 0, meta: r.cost.meta ?? 0 },
-            timings: { total_ms: now() - startedAt, writer_ms: r.timings.writer_ms, meta_ms: r.timings.meta_ms },
+            step_costs: { ...(session.cost ?? {}), writer: r.cost.writer ?? 0, cleanup: r.cost.cleanup ?? 0, repair: r.cost.repair ?? 0, meta: r.cost.meta ?? 0 },
+            timings: { total_ms: now() - startedAt, writer_ms: r.timings.writer_ms, cleanup_ms: r.timings.cleanup_ms, repair_ms: r.timings.repair_ms, meta_ms: r.timings.meta_ms },
           }),
         );
         // B-5: count the delivered article (raises today's allowance for the free steps).
@@ -475,7 +508,14 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             .then((q) => q.countArticle(userId))
             .catch((err) => log(`[content-v3] article not counted run=${b.session_key}: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`));
         }
-        return res.json(body);
+        res.json(body);
+        // 13.8: the detector score, logged only, after the answer (never delays or blocks it).
+        if (r.detector.status === 'pending' && deps.detect) {
+          deps.detect(r.content, a.title)
+            .then((d) => log(`[content-v3] detector run=${b.session_key} provider=${d.provider} status=${d.status} score=${d.score ?? 'null'} ms=${d.ms}`))
+            .catch(() => undefined);
+        }
+        return;
       } catch (err) {
         shutdownHooks.delete(stop);
         let refundFailed = false;

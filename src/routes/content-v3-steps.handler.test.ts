@@ -44,7 +44,7 @@ async function start(opts: { titleError?: Error; plannerError?: Error } = {}) {
     runTitle: async (input): Promise<TitleStepResult> => {
       received.push(input);
       if (opts.titleError) throw opts.titleError;
-      return { ...base, output: { title: 'A title', form: 'statement', items: null, main_concern: 'c', page_kind: 'k' } };
+      return { ...base, output: { title: 'A title', form: 'statement', items: null, main_concern: 'c', ranking_pages: 'k' } };
     },
     runPlanner: async (input): Promise<PlannerStepResult> => {
       received.push(input);
@@ -133,7 +133,7 @@ describe('responses', () => {
     );
     assert.equal(r.status, 200);
     assert.equal(r.body.success, true);
-    assert.deepEqual(r.body.data, { title: 'A title', form: 'statement', items: null, main_concern: 'c', page_kind: 'k' });
+    assert.deepEqual(r.body.data, { title: 'A title', form: 'statement', items: null, main_concern: 'c', ranking_pages: 'k' });
     assert.deepEqual(Object.keys(r.body.metadata).sort(), ['attempts', 'keyword_data', 'messages', 'prompt', 'timings', 'usage']);
     const input = received[0];
     assert.equal(input.seed_keyword, 'Water Heater Repair Cost');

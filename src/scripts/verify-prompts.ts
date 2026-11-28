@@ -17,7 +17,7 @@ import { PromptManagementService } from '../services/prompt-management.service.j
 import { liveStepPromptResolver } from '../services/content-v3-steps/steps.default.js';
 import { V3_STEP_PROMPT_DEFS } from '../services/content-v3-steps/prompts.js';
 import { liveResearchInstructions } from '../services/research/research.default.js';
-import { liveWriterParts } from '../services/writer/article.default.js';
+import { liveAuditParts, liveWriterParts } from '../services/writer/article.default.js';
 import { BLUEPRINT_DIRECTIVES_DEF, BLUEPRINT_PIECES_V1 } from '../services/blueprint/pieces.js';
 import { liveNicheSettings } from '../services/niche-profile/niche-profile.default.js';
 import { CANONICAL_SOURCE_SHA256 } from '../services/content-v3/canonical-prompts.generated.js';
@@ -35,20 +35,22 @@ export async function collectEffectiveSources(svc: PromptManagementService, mong
     }
   }
   const resolve = liveStepPromptResolver(svc);
-  const [title, planner, research, writer, niche] = await Promise.all([
+  const [title, planner, research, writer, niche, audit] = await Promise.all([
     resolve(V3_STEP_PROMPT_DEFS.title),
     resolve(V3_STEP_PROMPT_DEFS.planner),
     liveResearchInstructions(svc),
     liveWriterParts(svc, () => undefined),
     liveNicheSettings(svc),
+    liveAuditParts(svc, () => undefined),
   ]);
   const bpDb = db[BLUEPRINT_DIRECTIVES_DEF.templateType];
-  const bp = effectiveBlueprintPieces(typeof bpDb === 'object' ? bpDb.text : null, BLUEPRINT_PIECES_V1);
+  const bp = effectiveBlueprintPieces(typeof bpDb === 'object' ? bpDb.text : null, BLUEPRINT_PIECES_V1, typeof bpDb === 'object' ? bpDb.label : null);
   return {
     title: { text: title.text, source: title.source === 'db' ? `db v${title.dbVersion}` : 'code' },
     planner: { text: planner.text, source: planner.source === 'db' ? `db v${planner.dbVersion}` : 'code' },
     research: { text: research.text, source: research.source === 'db' ? `db v${research.dbVersion}` : 'code' },
     writer: Object.fromEntries(Object.entries(writer).map(([k, v]) => [k, { text: v.text, source: v.source === 'db' ? `db v${v.dbVersion}` : 'code' }])) as EffectiveSources['writer'],
+    audit: Object.fromEntries(Object.entries(audit).map(([k, v]) => [k, { text: v.text, source: v.source === 'db' ? `db v${v.dbVersion}` : 'code' }])) as EffectiveSources['audit'],
     blueprintPieces: bp.pieces,
     blueprintSource: bp.source === 'db' ? 'db' : 'code',
     standardPiece: niche.standardPiece,
@@ -82,13 +84,13 @@ async function main(): Promise<void> {
   try {
     const rows = verifyArtifactPrompts(await collectEffectiveSources(new PromptManagementService(), mongoUp));
     const differs = rows.filter((r) => r.status === 'DIFFERS');
-    const dbBad = rows.filter((r) => r.dbStatus === 'DIFFERS' || r.dbStatus === 'MISSING' || r.dbStatus === 'UNAVAILABLE').filter((r) => r.id !== 'Writer system (assembled)');
+    const dbBad = rows.filter((r) => r.dbStatus === 'DIFFERS' || r.dbStatus === 'MISSING' || r.dbStatus === 'UNAVAILABLE').filter((r) => !r.id.endsWith('(assembled)'));
     if (json) {
       console.log(JSON.stringify({ canonical_source_sha256: CANONICAL_SOURCE_SHA256, mongo: mongoUp ? 'connected' : 'unavailable', rows, effective_differs: differs.length, stored_not_matching: dbBad.length }, null, 2));
     } else {
       console.log(`Content v3 prompts vs CONTENT_V3_PROMPTS_CANONICAL.md (sha256 ${CANONICAL_SOURCE_SHA256.slice(0, 12)}…); MongoDB ${mongoUp ? 'connected' : 'not available'}\n`);
       console.log(formatRows(rows));
-      console.log(`\nEffective: ${rows.length - differs.length} MATCH, ${differs.length} DIFFERS. Stored: ${rows.length - 1 - dbBad.length} MATCH, ${dbBad.length} missing or different${strict ? ' (--strict: these fail)' : ' (informational; --strict makes them fail)'}.`);
+      console.log(`\nEffective: ${rows.length - differs.length} MATCH, ${differs.length} DIFFERS. Stored: ${rows.filter((r) => !r.id.endsWith('(assembled)')).length - dbBad.length} MATCH, ${dbBad.length} missing or different${strict ? ' (--strict: these fail)' : ' (informational; --strict makes them fail)'}.`);
     }
     if (differs.length || (strict && dbBad.length)) process.exitCode = 1;
   } finally {

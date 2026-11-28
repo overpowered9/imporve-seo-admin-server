@@ -20,9 +20,10 @@ import {
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
 // sha256 of the fenced "System prompt" blocks of PROMPT 1 and PROMPT 3 in
-// docs/content-v3-prompt-drafts.md (2026-11-11 copy). Change these only with a new doc revision.
-const DOC_TITLE_SHA = 'd0881236521221e777c1c44b2163ced47d4b1ec96c8f88699fae9de38f40e487';
-const DOC_PLANNER_SHA = '85e5204b3fad2737dbc09bbc79e35eb3cfddd169b66614a9199cfdf9a7379ee7';
+// docs/content-v3-prompt-drafts.md (27 Nov 2026 copy: "Content v3: changes to apply" of 23 Nov
+// applied). Change these only with a new doc revision.
+const DOC_TITLE_SHA = 'efffa03ed815fce0fa887a613ba29f0afe686326991206b453fb6442500f0540';
+const DOC_PLANNER_SHA = '5032c1af5b740e433fbd5049d95e85240fcfb850a511dce12b05ea301f498fba';
 
 describe('V1 = the design doc', () => {
   test('Title V1 is PROMPT 1, byte for byte', () => {

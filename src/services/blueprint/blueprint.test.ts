@@ -14,6 +14,7 @@ import {
   optionalPool,
   patternShares,
   priceAvailable,
+  servicePriceAvailable,
   recentHeadingsBlock,
   rescaledBlueprint,
   scaleTargets,
@@ -177,7 +178,11 @@ describe('draw rules (B2–B7, B10, B11)', () => {
   test('FAQ top 3/4/5 by size, fewer when fewer exist; TOC auto by size (B10)', () => {
     assert.equal(buildBlueprint({ ...BASE, postSize: 'small', suggestedSize: 'small' }).picks.faq_count, 3);
     assert.equal(buildBlueprint({ ...BASE, postSize: 'large', suggestedSize: 'large' }).picks.faq_count, 5);
-    assert.equal(buildBlueprint({ ...BASE, faqQuestions: ['only one?'] }).picks.faq_count, 1);
+    // 5.3 (23 Nov): fewer than 2 surviving questions → no FAQ section; a repeat of a body question does not count.
+    assert.equal(buildBlueprint({ ...BASE, faqQuestions: ['only one?'] }).picks.faq_count, 0);
+    assert.match(buildBlueprint({ ...BASE, faqQuestions: ['only one?'] }).block, /FAQ: no FAQ section in this article\./);
+    assert.equal(buildBlueprint({ ...BASE, faqQuestions: ['two?', 'three?'] }).picks.faq_count, 2);
+    assert.equal(buildBlueprint({ ...BASE, faqQuestions: [BASE.bodyQuestions[0], 'other?'] }).picks.faq_count, 0);
     assert.equal(tocAuto('small'), false);
     assert.equal(tocAuto('medium'), true);
     assert.equal(buildBlueprint({ ...BASE, pins: { toc: false } }).picks.toc, false);
@@ -396,7 +401,32 @@ describe('assembly (B9 and the fixed order)', () => {
   });
 });
 
-test('a quick-answer blueprint says it is the only summary (Writer added takeaways on top, 14 Nov run)', () => {
+test('a quick-answer blueprint: the 23 Nov quick answer piece (6.3), and it is the only summary', () => {
   const r = buildBlueprint({ ...BASE, pins: { summary: { form: 'quick_answer' } } });
-  assert.match(r.block, /SUMMARY: a quick answer, directly after the introduction: one paragraph of 40 to 60 words\. Its first sentence answers the title\. This is the only summary: no key takeaways list\./);
+  assert.ok(r.block.includes(`SUMMARY: a quick answer, directly after the introduction, as one paragraph. ${pieceText(BLUEPRINT_PIECES_V1, 'summary_quick_answer')} This is the only summary: no key takeaways list.`));
+  assert.match(r.block, /The quick answer summarizes the whole article in 40 to 60 words/);
+  assert.doesNotMatch(r.block, /quick_answer: /, 'the key prefix is not sent');
+});
+
+test('6.4: the opening rule follows every opening; the key prefix is not sent', () => {
+  for (const opening of ['reader_situation', 'reader_stakes', 'direct_question', 'contrarian_claim', 'myth_correction'] as const) {
+    const r = buildBlueprint({ ...BASE, pins: { opening } });
+    assert.ok(r.block.includes(`OPENING: ${pieceText(BLUEPRINT_PIECES_V1, opening)}\nOpen with the searcher's situation or worry described indirectly`), opening);
+    assert.doesNotMatch(r.block, /\nrule: /);
+  }
+});
+
+test('6.1: table of contents = tester pin, then the site setting, then Auto (none on Small)', () => {
+  assert.equal(buildBlueprint({ ...BASE, postSize: 'small', suggestedSize: 'small' }).picks.toc, false);
+  assert.equal(buildBlueprint({ ...BASE, postSize: 'small', suggestedSize: 'small', tocPref: 'include' }).picks.toc, true);
+  assert.equal(buildBlueprint({ ...BASE, postSize: 'large', suggestedSize: 'large', tocPref: 'omit' }).picks.toc, false);
+  assert.equal(buildBlueprint({ ...BASE, postSize: 'large', suggestedSize: 'large', tocPref: 'auto' }).picks.toc, true);
+  assert.equal(buildBlueprint({ ...BASE, tocPref: 'omit', pins: { toc: true } }).picks.toc, true, 'the tester pin wins');
+});
+
+test('6.2: a price counts only from a service_price fact or a business detail', () => {
+  assert.equal(servicePriceAvailable([{ service_price: false }], []), false, 'a permit fee is not the service price');
+  assert.equal(servicePriceAvailable([{ service_price: true }], []), true);
+  assert.equal(servicePriceAvailable([], ['Beginner series: 4 weeks, one class a week, $96.']), true);
+  assert.equal(servicePriceAvailable(undefined, [undefined, 'Small studio.']), false);
 });

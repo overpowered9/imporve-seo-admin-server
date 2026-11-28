@@ -16,11 +16,14 @@
  * Nothing is deleted. Idempotent: a second run reports every slot "already current" and writes
  * nothing. There is no prompt cache to clear: the server reads the active version per call
  * (prompt-management.service.ts), and the plugin stores no prompt text.
+ *
+ * SUPERSEDED (27 Nov 2026) by migration 029, which stores the text with "Content v3: changes to
+ * apply" (23 Nov) applied. Run 029 on any site; 026 is kept for its history and backups.
  */
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import { PromptManagementService } from '../services/prompt-management.service.js';
-import { applyArtifactPrompts } from '../services/content-v3/prompt-artifact.js';
+import { applyArtifactPrompts, ARTIFACT_BACKUP_LABEL, ARTIFACT_LABEL } from '../services/content-v3/prompt-artifact.js';
 
 async function main(): Promise<void> {
   dotenv.config({ quiet: true } as dotenv.DotenvConfigOptions);
@@ -32,7 +35,9 @@ async function main(): Promise<void> {
   }
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 20_000 });
   try {
-    const report = await applyArtifactPrompts(new PromptManagementService(), { dryRun: !apply });
+    // 27 Nov 2026: the slot texts are now the 23 Nov text; migration 029 stores them under its own
+    // labels. This migration keeps its 23 Nov labels so its backups stay recognisable.
+    const report = await applyArtifactPrompts(new PromptManagementService(), { dryRun: !apply, createdBy: 'migration-026', label: ARTIFACT_LABEL, backupLabel: ARTIFACT_BACKUP_LABEL, migration: 'migration 026' });
     console.log(`migration 026 (${apply ? 'APPLIED' : 'dry run; add --apply to write'}):`);
     for (const r of report) {
       const before = r.before ? `v${r.before.version} ${r.before.sha256.slice(0, 12)}${r.before.label ? ` "${r.before.label}"` : ''}` : 'no active version';

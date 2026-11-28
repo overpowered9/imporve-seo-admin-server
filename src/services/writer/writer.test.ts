@@ -133,7 +133,7 @@ describe('Writer prompt texts = the doc (WR1)', () => {
       searcher_profile: PLAN.searcher_profile,
       research: RESEARCH,
     });
-    const order = ['<niche_profile>', '<blueprint>', '<title>T</title>', '<seed_keyword>', '<language>', '<post_size>medium: 1200 to 2400 words</post_size>', '<business_name>', '<reach>', '<target_town>', '<tone>', '<point_of_view>we / our</point_of_view>', '<cta url="https://acme.example/book">Book a visit</cta>', '<post_answers>', '<answer question="Typical cost?">About $300 with parts.</answer>', '<searcher_profile>', '<their_words>no hot water; leaking</their_words>', '<research>', '<fact id="S1" scope="national">', '<local_conditions>', '<condition id="S4">', 'Write the article.'];
+    const order = ['<niche_profile>', '<blueprint>', '<title>T</title>', '<seed_keyword>', '<language>', '<post_size>medium: 1200 to 2400 words</post_size>', '<business_name>', '<reach>', '<target_town>', '<tone>', '<point_of_view>we / our</point_of_view>', '<cta url="https://acme.example/book">Book a visit</cta>', '<post_answers>', '<answer id="O1">Question: Typical cost? Answer: About $300 with parts.</answer>', '<searcher_profile>', '<their_words>no hot water; leaking</their_words>', '<research>', '<fact id="S1" scope="national">', '<local_conditions>', '<condition id="S4">', 'Write the article.'];
     let at = 0;
     for (const part of order) {
       const i = u.indexOf(part, at);
@@ -428,7 +428,9 @@ const INPUT = (over: Partial<ArticleV3Input> = {}): ArticleV3Input => ({
   ...over,
 });
 
-const DEPS = (call: ProviderCall, logs: string[] = []) => ({ call, writerModel: 'claude-sonnet-5', metaModel: 'claude-sonnet-5', writerTimeoutMs: 1000, metaTimeoutMs: 1000, log: (l: string) => logs.push(l) });
+// The tests below this line exercise the rollback flow (CONTENT_V3_CLEANUP=off, CONTENT_V3_REPAIR=writer,
+// the interim U1/U2); the 23 Nov chain (Cleanup → Repair) is tested with NEW_DEPS further down.
+const DEPS = (call: ProviderCall, logs: string[] = []) => ({ call, writerModel: 'claude-sonnet-5', metaModel: 'claude-sonnet-5', writerTimeoutMs: 1000, metaTimeoutMs: 1000, log: (l: string) => logs.push(l), cleanupMode: 'off' as const, repairMode: 'writer' as const });
 
 /** The article the scripted writer returns: valid for the picks the same seed will draw. */
 function writerText(input: ArticleV3Input, mutate: (html: string) => string = (h) => h, bodyWords?: number): string {
@@ -491,7 +493,7 @@ describe('generateArticleV3', () => {
     assert.ok(r.meta_title.length >= 50 && r.meta_title.length <= 60, r.meta_title);
     assert.equal(r.proof_level, 'standard');
     assert.match(r.prompt_version, /^content_v3_writer@code#[0-9a-f]{8}$/);
-    assert.match(logs.join('\n'), /\[content-v3\] article run=- type=cost size=medium proof=standard words=\d+ validator=pass repaired=no links=3/);
+    assert.match(logs.join('\n'), /\[content-v3\] article run=- type=cost size=medium proof=standard words=\d+ validator=pass cleanup=off repair=not_needed links=3/);
     assert.match(s.users[0], /^<niche_profile>\nNICHE: Plumbing\. PROFILE: Trades and repair\./);
     assert.match(s.users[0], /<blueprint>\nARTICLE TYPE: Cost guide\./);
   });
@@ -549,7 +551,7 @@ describe('generateArticleV3', () => {
     assert.equal(r.repaired, false);
     assert.equal(r.needs_review, true);
     assert.deepEqual(r.validator.issues.filter((i) => i.severity === 'error').map((i) => i.code), ['regulated_sources']);
-    assert.match(logs.join('\n'), /second run skipped \(regulated sources need research: 2 source\(s\)\)/);
+    assert.match(logs.join('\n'), /repair skipped \(regulated sources need research: 2 source\(s\)\)/);
     // Another failure next to it still gets the second run; so does the same failure with 3+ sources.
     const report = (codes: string[]) => ({ passed: false, errors: codes.length, warnings: 0, word_count: 900, issues: codes.map((code) => ({ code, severity: 'error' as const, message: code })) });
     assert.equal(skipSecondRun(report(['regulated_sources']), 2), true);
@@ -618,5 +620,308 @@ describe('OPS2: version labels for the code-held texts', () => {
     assert.deepEqual({ source: core?.source, dbVersion: core?.dbVersion }, { source: 'db', dbVersion: 4 });
     assert.equal(r.prompt_sources.filter((p) => p.source === 'fallback').length, 6);
     assert.match(r.prompt_version, /@db1of7#/);
+  });
+});
+
+// ---------------------------------------------------------------- 23 Nov: Cleanup (#11) → Repair (#12)
+describe('23 Nov chain: Writer → Cleanup → integrity → validator → Repair → finishing', async () => {
+  const { CLEANUP_CORE_V1, REPAIR_CORE_V1, RULES_AUDIT_V1 } = await import('./audit-prompts.js');
+  const { AUDIT_MARKER, REPAIR_MARKER } = await import('./audit-steps.js');
+  const NEW_DEPS = (call: ProviderCall, logs: string[] = []) => ({ ...DEPS(call, logs), cleanupMode: 'on' as const, repairMode: 'prompt' as const });
+  const htmlOf = (writer: string) => writer.slice(0, writer.indexOf(WRITER_MARKER)).trim();
+  const AUDIT_OK = { claims_removed: [], claims_unresolved: [], general_allowed: [], owner_answers_used: ['O1'], swap_test: { pass: true, reason: 'owner answer O1' }, structure_issues: [] };
+  const cleanupText = (html: string, audit: object = AUDIT_OK) => `${html}\n${AUDIT_MARKER}\n${JSON.stringify(audit)}`;
+  const repairText = (html: string, notFixed: object[] = []) => `${html}\n${REPAIR_MARKER}\n${JSON.stringify({ not_fixed: notFixed })}`;
+  const answers = [{ question: 'Typical cost?', answer: 'Most of our repairs are a thermostat or an element.' }];
+
+  test('happy path: Cleanup runs on the token article with its own cached system; no Repair; links deduped after', async () => {
+    const input = INPUT({ meta_on_approve: true, post_answers: answers } as Partial<ArticleV3Input>);
+    const w = writerText(input);
+    const s = scripted([w, cleanupText(htmlOf(w))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    assert.equal(s.systems.length, 2, 'Writer + Cleanup');
+    assert.ok(s.systems[1].startsWith(CLEANUP_CORE_V1), 'Cleanup core first');
+    assert.ok(s.systems[1].endsWith(`<rules_audit>\n${RULES_AUDIT_V1}\n</rules_audit>`), '<rules_audit> last');
+    assert.ok(s.systems[1].includes('<rules_no_invention>') && s.systems[1].includes('<rules_local_seo>'));
+    const u = s.users[1];
+    assert.match(u, /<writer_json>\{.*facts_used/);
+    assert.match(u, /<article>\n<p>Water heater repair cost/);
+    assert.match(u, /\[S1\]/, 'the article travels with its tokens');
+    assert.match(u, /<post_answers>\n {2}<answer id="O1">/);
+    assert.match(u, /<proof_level>standard<\/proof_level>/);
+    assert.doesNotMatch(u, /<searcher_profile>|<ideal_client>/, 'section 15: no audience data for Cleanup');
+    assert.equal(u.trimEnd().split('\n').pop(), 'Audit and repair the article.');
+    assert.equal(r.cleanup.status, 'ok');
+    assert.equal(r.cleanup.integrity?.ok, true);
+    assert.equal(r.repair.status, 'not_needed');
+    assert.deepEqual(r.owner_answers, { used: ['O1'], given: 1 });
+    assert.doesNotMatch(r.content, /\[S\d\]/);
+    assert.equal(r.linked_sources.length, 3);
+    assert.match(logs.join('\n'), /\[content-v3\] cleanup run=- status=ok integrity=ok words=\d+->\d+ change=0%/);
+    assert.match(logs.join('\n'), /cleanup=ok repair=not_needed links=3/);
+  });
+
+  test('a Cleanup that breaks a locked item (a source token) is discarded; the Writer article is kept', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const w = writerText(input);
+    const s = scripted([w, cleanupText(htmlOf(w).replace(' [S2]', ''))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    assert.equal(r.cleanup.status, 'discarded');
+    assert.deepEqual(r.cleanup.integrity?.broken.map((b) => b.item), ['tokens']);
+    assert.match(r.content, /extension\.nmsu\.edu/, 'S2 still linked: the Writer article was kept');
+    assert.match(logs.join('\n'), /cleanup run=- status=discarded integrity=broken items=\[tokens\] kept=writer/);
+  });
+
+  test('an unreadable Cleanup answer: the article is still returned (Cleanup failed, logged)', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const s = scripted([writerText(input), 'not an article', 'still not an article']);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    assert.equal(r.cleanup.status, 'failed');
+    assert.equal(r.audit, null);
+    assert.equal(r.validator.passed, true);
+    assert.match(logs.join('\n'), /cleanup run=- failed: .* keeping the Writer's article/);
+  });
+
+  test('a note before the article (seen in the STOP 2 Repair probes) is dropped and logged, not a failed attempt', async () => {
+    const { parseRepairOutput, parseCleanupOutput } = await import('./audit-steps.js');
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const html = htmlOf(writerText(input));
+    const note = 'Looking at the failures:\n\n1. **word_count**: I can add a detail inside an existing <p> paragraph.\n\n';
+    const r = parseRepairOutput(`${note}${repairText(html)}`);
+    assert.equal(r.html, html);
+    assert.equal(r.preamble_chars, note.length);
+    assert.equal(parseCleanupOutput(cleanupText(html)).preamble_chars, 0);
+    assert.throws(() => parseRepairOutput(`I could not repair it.\n${REPAIR_MARKER}\n{"not_fixed":[]}`), /text before the article/);
+    // Through the chain: the swap-test Repair still runs on its first attempt.
+    const w = writerText(input);
+    const s = scripted([w, cleanupText(htmlOf(w), { ...AUDIT_OK, swap_test: { pass: false, reason: 'x' } }), `${note}${repairText(htmlOf(w).replace('</p><p>', ' Most of our repairs are a thermostat or an element.</p><p>'))}`]);
+    const logs: string[] = [];
+    const out = await generateArticleV3({ ...input, post_answers: answers } as ArticleV3Input, NEW_DEPS(s.call, logs));
+    assert.equal(s.systems.length, 3, 'no second Repair attempt');
+    assert.equal(out.repair.status, 'ok');
+    assert.match(logs.join('\n'), /repair run=- note before the article dropped \(\d+ chars\)/);
+  });
+
+  test('10.5: a too-short article is reported, never sent to Repair as a failure (STOP 2 probes P7, P8 padded)', async () => {
+    const input = INPUT({ meta_on_approve: true, post_size: 'large' } as Partial<ArticleV3Input>);
+    const w = writerText(input, (h) => h, 130); // far below Large's 2,400
+    const s = scripted([w, cleanupText(htmlOf(w))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    assert.equal(s.systems.length, 2, 'Writer + Cleanup, no Repair');
+    assert.deepEqual(r.validator.issues.filter((i) => i.severity === 'error').map((i) => i.code), ['word_count']);
+    assert.equal(r.repair.status, 'skipped');
+    assert.equal(r.repair.ran, false);
+    assert.equal(r.repair.not_fixed.length, 1);
+    assert.equal(r.repair.not_fixed[0].check, 'word_count');
+    assert.match(r.repair.not_fixed[0].reason, /^\d+ words; this size needs 2400 to 3600$/);
+    assert.equal(r.repair.not_fixed[0].message, 'The article is shorter or longer than its size; it was not padded or cut.');
+    assert.match(logs.join('\n'), /repair run=- skipped: the article is too short .* reported, not padded \(10\.5\)/);
+    // Too short AND a failed swap test: Repair runs for the swap test only; the shortfall is reported.
+    const s2 = scripted([w, cleanupText(htmlOf(w), { ...AUDIT_OK, swap_test: { pass: false, reason: 'x' } }), repairText(htmlOf(w))]);
+    const r2 = await generateArticleV3({ ...input, post_answers: answers } as ArticleV3Input, NEW_DEPS(s2.call));
+    assert.equal(s2.systems.length, 3);
+    assert.equal(r2.repair.ran, true);
+    assert.ok(r2.repair.failures.some((f) => f.check === 'swap_test'));
+    assert.ok(!r2.repair.failures.some((f) => f.check === 'word_count'), 'no word_count failure sent to Repair');
+    assert.doesNotMatch(s2.users[2], /check="word_count"/);
+    assert.deepEqual(r2.repair.not_fixed.map((x) => x.check), ['word_count'], 'still short after Repair: reported');
+  });
+
+  test('too short AND regulated with fewer than 3 sources: no Repair call (A2 after the shortfall is taken out; audit N-1)', async () => {
+    const twoSources: MappedResearch = { ...RESEARCH, sources: { S1: RESEARCH.sources.S1, S2: RESEARCH.sources.S2 } };
+    const input = INPUT({ meta_on_approve: true, post_size: 'large', business_proof_level: 'regulated', research: twoSources } as Partial<ArticleV3Input>);
+    const w = writerText(input, (h) => h, 130);
+    const s = scripted([w, cleanupText(htmlOf(w))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    const codes = r.validator.issues.filter((i) => i.severity === 'error').map((i) => i.code).sort();
+    assert.ok(codes.includes('word_count') && codes.includes('regulated_sources'), codes.join(','));
+    assert.equal(s.systems.length, 2, 'Writer + Cleanup, no Repair');
+    assert.equal(r.repair.status, 'skipped');
+    assert.deepEqual(r.repair.not_fixed.map((x) => x.check), ['word_count']);
+    assert.match(logs.join('\n'), /repair run=- skipped: regulated sources need research \(\d source\(s\)\); the article is too short/);
+  });
+
+  test('swap test failed → Repair runs once with check="swap_test"; the repaired article is kept', async () => {
+    const input = INPUT({ meta_on_approve: true, post_answers: answers } as Partial<ArticleV3Input>);
+    const w = writerText(input);
+    const html = htmlOf(w);
+    const added = html.replace('</p><p>', ' Most of our repairs are a thermostat or an element.</p><p>');
+    const s = scripted([w, cleanupText(html, { ...AUDIT_OK, owner_answers_used: [], swap_test: { pass: false, reason: 'nothing only this business could give' } }), repairText(added)]);
+    const r = await generateArticleV3(input, NEW_DEPS(s.call));
+    assert.equal(s.systems.length, 3);
+    assert.ok(s.systems[2].startsWith(REPAIR_CORE_V1));
+    assert.match(s.users[2], /<failures>\n {2}<failure check="swap_test" where="whole article">No fact only this business could give/);
+    assert.match(s.users[2], /<audit>\{.*swap_test/);
+    assert.doesNotMatch(s.users[2], /<writer_json>/, 'Repair gets Cleanup\'s tags without <writer_json>');
+    assert.equal(s.users[2].trimEnd().split('\n').pop(), 'Repair the article.');
+    assert.equal(r.repair.ran, true);
+    assert.equal(r.repair.kept, 'repair');
+    assert.match(r.content, /Most of our repairs are a thermostat or an element\./);
+    assert.deepEqual(r.owner_answers, { used: [], given: 1 });
+  });
+
+  test('Repair reports nothing_to_add: step 4 gets the plain-words line', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const w = writerText(input);
+    const html = htmlOf(w);
+    const s = scripted([w, cleanupText(html, { ...AUDIT_OK, swap_test: { pass: false, reason: 'no business detail' } }), repairText(html, [{ check: 'swap_test', reason: 'nothing_to_add' }])]);
+    const r = await generateArticleV3(input, NEW_DEPS(s.call));
+    assert.deepEqual(r.repair.not_fixed.map((x) => x.message), ["Couldn't add business detail: answer the owner questions to make this article yours."]);
+  });
+
+  test('a validator failure (banned phrase) is sent to Repair with its place; the fixed version wins', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const w = writerText(input, (h) => h.replace('<h2 data-iseo="body">Thermostat repairs and what they involve</h2><p>', '<h2 data-iseo="body">Thermostat repairs and what they involve</h2><p>A good thermostat plays a crucial role here. '));
+    const html = htmlOf(w);
+    const s = scripted([w, cleanupText(html), repairText(html.replace('A good thermostat plays a crucial role here. ', 'A good thermostat keeps the water at the set heat. '))]);
+    const r = await generateArticleV3(input, NEW_DEPS(s.call));
+    assert.match(s.users[2], /<failure check="banned_phrase" where="section \d+ \(Thermostat repairs and what they involve\), paragraph 1">/);
+    assert.equal(r.repair.kept, 'repair');
+    assert.equal(r.validator.passed, true, JSON.stringify(r.validator.issues));
+    assert.doesNotMatch(r.content, /plays a crucial role/);
+  });
+
+  test('R3: with too little time left, Cleanup and Repair are skipped and the article still returns', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const s = scripted([writerText(input)]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, { ...NEW_DEPS(s.call, logs), deadlineAt: Date.now() + 60_000 });
+    assert.equal(s.systems.length, 1);
+    assert.equal(r.cleanup.status, 'skipped');
+    assert.match(logs.join('\n'), /cleanup run=- skipped \(deadline: \d+ s left\)/);
+  });
+
+  test('audit_only: the audit is used, the Writer article is kept', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const w = writerText(input);
+    const s = scripted([w, cleanupText(htmlOf(w).replace('every winter', 'often'))]);
+    const r = await generateArticleV3(input, { ...NEW_DEPS(s.call), cleanupMode: 'audit_only' });
+    assert.equal(r.cleanup.status, 'audit_only');
+    assert.match(r.content, /every winter/);
+    assert.ok(r.audit);
+  });
+});
+
+describe('23 Nov: integrity check, validator additions, link dedupe', async () => {
+  const { checkIntegrity, dataFigureSet } = await import('./integrity.js');
+  const { copiedRun, spellingVariant, BANNED_PHRASES, LIMIT_CONNECTIVES } = await import('./validator.js');
+  const { linkSourceTokens } = await import('./postprocess.js');
+  const base = '<p>Water heater repair cost in Española is $150 to $700 [S1]. Most fixes are quick.</p><h2 data-iseo="quick-answer">Q</h2><p>x</p><h2 data-iseo="body">Body</h2><ul><li>a</li><li>b</li></ul><p>See <a href="https://acme.example/book">us</a>.</p><h2 data-iseo="faq">Questions</h2><h3>Is it worth it?</h3><p>Yes.</p><h2 data-iseo="closing">Book</h2><p>Call.</p>';
+  const ctx = { seedKeyword: 'water heater repair cost', targetTown: 'Española', dataFigures: dataFigureSet(['Repairs run $150 to $700.']) };
+
+  test('each locked item is caught; an untouched article passes', () => {
+    assert.equal(checkIntegrity(base, base, ctx).ok, true);
+    const broken = (after: string) => checkIntegrity(base, after, ctx).broken.map((b) => b.item);
+    assert.deepEqual(broken(base.replace('<h2 data-iseo="body">Body</h2>', '<h3>Body</h3>')), ['headings']);
+    assert.deepEqual(broken(base.replace('data-iseo="body"', 'data-iseo="closing"')), ['headings']);
+    assert.deepEqual(broken(base.replace('Is it worth it?', 'Is a repair worth it?')), ['faq']);
+    assert.deepEqual(broken(base.replace('<li>b</li>', '')), ['lists']);
+    assert.deepEqual(broken(base.replace(' [S1]', '')), ['tokens']);
+    // 10.4: a token inside the summary may be removed (Repair's rule for summary_token).
+    const withSummaryToken = base.replace('<h2 data-iseo="quick-answer">Q</h2><p>x</p>', '<h2 data-iseo="quick-answer">Q</h2><p>x [S1]</p>');
+    assert.equal(checkIntegrity(withSummaryToken, base, ctx).ok, true);
+    assert.deepEqual(broken(base.replace('https://acme.example/book', 'https://acme.example/x')), ['links']);
+    assert.deepEqual(broken(base.replace('$150 to $700', 'a few hundred dollars')), ['figures']);
+    assert.deepEqual(broken(base.replace('Water heater repair cost in Española is', 'In Española, fixing one is')), ['keyword']);
+    const shorter = checkIntegrity(base, base.replace(' Most fixes are quick.', ''), ctx);
+    assert.ok(shorter.ok && shorter.word_change_pct < 0 && shorter.changed_sentence_share > 0);
+  });
+
+  test('10.2 copied wording: 8 words in a row from a claim (numbers, names, units ignored); a paraphrase passes', () => {
+    const claim = 'Beginners should avoid extreme practices such as headstands, shoulder stands, the lotus position and forceful breathing.';
+    assert.ok(copiedRun('Beginners should avoid extreme practices such as headstands, shoulder stands and more.', claim));
+    // Counted as content words: the benchmark's own list of pose names is not a copy.
+    assert.equal(copiedRun("headstands, shoulder stands, the lotus position and forceful breathing are on the list of things beginners should leave for later", claim), null);
+    assert.equal(copiedRun('Beginners are better off leaving advanced poses like headstands for later.', claim), null);
+    // Numbers and units do not break a run: a copy with another figure is still a copy.
+    assert.ok(copiedRun('A little yoga every day, even 15 minutes, is better than once every few weeks.', 'A little yoga every day, even 10 minutes, is better than once every few weeks.') !== null);
+    // Quoted in the paragraph's own wording, function words and token-free (what Repair is told to rewrite).
+    assert.equal(
+      copiedRun('Good news: on a first visit you most likely don\u2019t need to bring anything but water and a towel [S16], since studios rent mats.', 'On a first visit you most likely don\'t need to bring anything but water and a towel, and many studios rent mats.'),
+      "first visit you most likely don't need to bring anything but water and a towel",
+    );
+  });
+
+  test('phrase lists come from <rules_human_style>; the connective limit leaves "and", "but", "so" alone', () => {
+    assert.ok(BANNED_PHRASES.includes('plays a crucial role') && BANNED_PHRASES.includes('experts agree'));
+    assert.ok(LIMIT_CONNECTIVES.includes('Moreover') && !LIMIT_CONNECTIVES.includes('and'));
+    assert.equal(spellingVariant('English (US)'), 'us');
+    assert.equal(spellingVariant('English (UK)'), 'uk');
+    assert.equal(spellingVariant('Español'), null);
+  });
+
+  test('10.1, 10.3, 10.4 and the style checks, each with its place', () => {
+    const picks = { summary_form: 'quick_answer', faq_count: 0, order: 'faq_first', numbered: null } as unknown as BlueprintPicks;
+    const art = (body: string) => `<p>Water heater repair cost in Española, from Acme Plumbing.</p><h2 data-iseo="quick-answer">Answer</h2><p>${words(45)} [S1]</p>${body}<h2 data-iseo="closing">Book a repair with Acme Plumbing</h2><p>Acme Plumbing answers.</p>`;
+    const v = (body: string, extra: Record<string, unknown> = {}) => validateArticle({ html: art(body), picks, postSize: 'small', seedKeyword: 'water heater repair cost', regulated: false, linkedSources: 1, businessName: 'Acme Plumbing', language: 'English (US)', ...extra } as never);
+    const codes = (r: ReturnType<typeof v>) => r.issues.filter((i) => i.severity === 'error').map((i) => `${i.code}@${i.where ?? ''}`);
+    const r1 = v('<h2 data-iseo="body">Why repairs cost more?</h2><p>Acme Plumbing fixes them. Acme Plumbing is quick.</p><h2 data-iseo="body">When to call?</h2><p>The colour of the water plays a crucial role. Moreover, it is robust and seamless. Furthermore, x.</p>');
+    const c = codes(r1);
+    assert.ok(c.some((x) => x.startsWith('summary_token@section 1')), c.join(' | '));
+    assert.ok(c.some((x) => x.startsWith('business_name@section 2')), 'twice in one section');
+    assert.ok(c.some((x) => x.startsWith('question_headings@')), 'both body headings are questions (more than half)');
+    assert.ok(c.some((x) => x.startsWith('banned_phrase@section 3') && x.endsWith('paragraph 1')));
+    assert.ok(c.some((x) => x.startsWith('limit_overused@section 3')));
+    assert.ok(c.some((x) => x.startsWith('limit_connectives@section 3')));
+    assert.ok(c.some((x) => x.startsWith('spelling_variant@section 3')));
+    // One spelling issue for the article, naming every word and place (not one line per paragraph).
+    const r3 = v('<h2 data-iseo="body">Repair or replace</h2><p>The colour changes.</p><p>Labour is billed by the hour.</p><h2 data-iseo="body">Older tanks</h2><p>Mould grows.</p>');
+    const sp = r3.issues.filter((i) => i.code === 'spelling_variant');
+    assert.equal(sp.length, 1);
+    assert.equal(sp[0].detail, 'colour, labour, mould');
+    assert.equal(sp[0].where, 'section 2 (Repair or replace), paragraph 1; section 2 (Repair or replace), paragraph 2; section 3 (Older tanks), paragraph 1');
+    const r2 = v('<h2 data-iseo="body">Why repairs cost more?</h2><p>A part costs more.</p><h2 data-iseo="body">Repair or replace</h2><p>Older tanks often leak.</p>');
+    assert.ok(!codes(r2).some((x) => x.startsWith('question_headings')), 'one of two is a question: allowed (no more than half)');
+    assert.ok(!codes(r2).some((x) => x.startsWith('business_name')), 'the intro and the closing do not count');
+    assert.ok(!r2.issues.some((i) => i.code === 'heading_first_word'), '7.5: that rule was deleted');
+  });
+
+  test('10.6: one link per URL, the lowest S-numbers first, at most 4', () => {
+    const src = (u: string) => ({ url: u, title: '', date: null });
+    const sources = { S1: src('https://a.gov/x'), S2: src('https://b.org/x'), S3: src('https://a.gov/x'), S5: src('https://c.edu/x'), S7: src('https://d.com/x'), S9: src('https://e.com/x') };
+    const r = linkSourceTokens('<p>One [S9]. Two [S3]. Three [S1]. Four [S7]. Five [S2]. Six [S5].</p>', sources);
+    assert.deepEqual(r.report.linked.map((l) => l.url), ['https://a.gov/x', 'https://d.com/x', 'https://b.org/x', 'https://c.edu/x'], 'e.com (S9) left out; a.gov linked once, at its first use');
+    assert.equal((r.html.match(/<a /g) ?? []).length, 4);
+    assert.doesNotMatch(r.html, /\[S\d\]/);
+  });
+
+  test('7.1 / F17: owner-answer IDs never reach the page; a mixed bracket keeps its source (Phase 7 run)', () => {
+    const sources = { S1: { url: 'https://a.gov/x', title: '', date: null } };
+    const r = linkSourceTokens('<p>Finding the leak costs most [O1]. Canales first [O1, O2].</p><p>Mild exercise helps [S1, O3].</p><h2>Why [O2]</h2>', sources);
+    assert.doesNotMatch(r.html, /\[\s*O\d/);
+    assert.match(r.html, /Finding the leak costs most\. Canales first\./);
+    assert.match(r.html, /Mild exercise helps \(<a href="https:\/\/a\.gov\/x"/);
+    assert.equal(r.report.owner_ids, 5);
+    assert.equal(r.report.linked.length, 1);
+  });
+});
+
+describe('self-test: Nathan\'s benchmark article (Case study 1) passes the checks', async () => {
+  const { CASE_STUDY_1_ARTICLE_HTML: html } = await import('../content-v3/benchmark/case-study-1.article.js');
+  const { CASE_STUDY_1: cs } = await import('../content-v3/benchmark/case-study-1.js');
+  const { linkSourceTokens } = await import('./postprocess.js');
+  const { keywordInFirstWords } = await import('./validator.js');
+
+  test('the validator finds nothing; finishing links the benchmark\'s four sources (NCCIH, MyTopo, Cleveland Clinic, UCLA Health)', () => {
+    const linked = linkSourceTokens(html, cs.research.sources);
+    assert.deepEqual(linked.report.linked.map((l) => new URL(l.url).hostname), ['www.nccih.nih.gov', 'health.clevelandclinic.org', 'geo.mytopo.com', 'www.uclahealth.org']);
+    const picks = { summary_form: 'quick_answer', faq_count: 3, order: 'faq_first', numbered: null } as unknown as BlueprintPicks;
+    const r = validateArticle({
+      html, picks, postSize: 'small', seedKeyword: cs.seed_keyword, targetTown: 'Santa Fe', regulated: false, linkedSources: linked.report.linked.length,
+      faqQuestions: cs.plan.faq_questions.slice(0, 3), businessName: cs.business_name, language: cs.language,
+      researchClaims: [...cs.research.facts.map((f) => f.claim), ...cs.research.local_conditions.map((c) => c.claim)],
+    });
+    assert.deepEqual(r.issues, []);
+    assert.ok(r.word_count >= 860 && r.word_count <= 880, String(r.word_count));
+  });
+
+  test('27 Nov stemmer fix: a keyword word ending in "ss" ("class") matches its plural and itself', () => {
+    assert.equal(keywordInFirstWords('<p>Your first beginner yoga class is slow.</p>', 'beginner yoga classes santa fe', 100, 'Santa Fe'), true);
+    assert.equal(keywordInFirstWords('<p>A glass of water.</p>', 'glasses', 100), true);
   });
 });
