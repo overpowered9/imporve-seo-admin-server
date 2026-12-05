@@ -35,7 +35,7 @@ interface FakeCall {
 function makeClient(volumesByLocation: Record<number, Record<string, number | null>>, opts: { locationsCost?: number } = {}) {
   const calls: FakeCall[] = [];
   let locationsCalls = 0;
-  const client: DataForSeoAdsClient = {
+  const client: Pick<DataForSeoAdsClient, 'adsSearchVolume' | 'adsLocations'> = {
     async adsLocations() {
       locationsCalls += 1;
       return { result: US_LOCATIONS, cost: opts.locationsCost ?? 0, latencyMs: 1, taskId: 't', attempts: 1 };

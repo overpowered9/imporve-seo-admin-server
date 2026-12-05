@@ -58,6 +58,7 @@
     "prompts:generate": "tsx src/scripts/generate-canonical-prompts.ts",
     "prompts:verify": "tsx src/scripts/verify-prompts.ts",
     "keyword-relevance:accuracy": "tsx src/scripts/keyword-relevance-accuracy.ts",
+    "keyword-finder:town-replay": "tsx src/scripts/town-discovery-replay.ts",
     "v3:ten-keywords": "tsx src/scripts/content-v3-ten-keywords.ts",
     "v3:benchmark": "tsx src/scripts/content-v3-benchmark.ts",
     "email:preview": "tsx src/scripts/preview-emails.ts",

@@ -120,6 +120,7 @@ add_stripe_price_id.sql
 !/src/scripts/generate-canonical-prompts.test.ts
 !/src/scripts/verify-prompts.ts
 !/src/scripts/keyword-relevance-accuracy.ts
+!/src/scripts/town-discovery-replay.ts
 /claude reference
 email-previews/
 
@@ -132,3 +133,5 @@ email-previews/
 # A/B harness output (JSON + CSV per run). Local artefacts, never committed.
 data/ab-tests/
 data/v3-runs/
+# Keyword Finder town-discovery replay test (npm run keyword-finder:town-replay): saved API responses.
+data/town-replay/

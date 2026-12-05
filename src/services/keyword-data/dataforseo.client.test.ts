@@ -20,6 +20,7 @@ import {
   DataForSeoError,
   ADS_ENDPOINTS,
   ADS_MAX_KEYWORDS_PER_TASK,
+  ADS_MAX_SEEDS_FOR_IDEAS,
   LABS_ENDPOINTS,
   SERP_ENDPOINTS,
   isAdsKeywordAcceptable,
@@ -286,7 +287,7 @@ describe('Labs-only guarantee', () => {
     assert.throws(() => assertLabsPath('/keywords_data/google_ads/search_volume/live'), /only Labs endpoints/);
   });
 
-  test('the only Keywords Data paths named in the client source are the two allow-listed ones', () => {
+  test('the only Keywords Data paths named in the client source are the allow-listed ones', () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const src = fs.readFileSync(path.join(here, 'dataforseo.client.ts'), 'utf8');
     const code = src.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n');
@@ -294,24 +295,27 @@ describe('Labs-only guarantee', () => {
     //   v1: assert.doesNotMatch(code, /keywords_data|google_ads|serp\/google\/organic/);
     //   Content v3 (14 Nov): the two Google SERP paths were added.
     //   Keyword Finder (17 Nov): local volume needs Google Ads, so a blanket ban would have to go.
-    // It is replaced rather than deleted: the source may still only name the exact two Ads paths,
+    //   Town discovery (5 Dec): keywords_for_keywords added by exact path, for the replay test.
+    // It is replaced rather than deleted: the source may still only name the exact Ads paths,
     // so a later edit cannot quietly reach keywords_for_site, google_trends, the task_post queue or
     // any other Keywords Data endpoint. Deleting this test is the thing it exists to prevent.
     const named = [...code.matchAll(/'(\/keywords_data\/[^']*)'/g)].map((m) => m[1]);
     assert.deepEqual([...new Set(named)].sort(), [...Object.values(ADS_ENDPOINTS)].sort());
   });
 
-  test('non-Labs access is exactly the two SERP paths and the two Google Ads paths', () => {
+  test('non-Labs access is exactly the two SERP paths and the three Google Ads paths', () => {
     assert.deepEqual(Object.values(SERP_ENDPOINTS), ['/serp/google/organic/live/advanced', '/serp/google/locations']);
     assert.deepEqual(Object.values(ADS_ENDPOINTS), [
       '/keywords_data/google_ads/search_volume/live',
       '/keywords_data/google_ads/locations',
+      '/keywords_data/google_ads/keywords_for_keywords/live',
     ]);
     assertAllowedPath('/serp/google/organic/live/advanced');
     assertAllowedPath('/serp/google/locations/us');
     assertAllowedPath(LABS_ENDPOINTS.keyword_overview);
     assertAllowedPath('/keywords_data/google_ads/search_volume/live');
     assertAllowedPath('/keywords_data/google_ads/locations/us');
+    assertAllowedPath('/keywords_data/google_ads/keywords_for_keywords/live');
     for (const bad of [
       '/serp/google/organic/task_post',
       '/serp/bing/organic/live/advanced',
@@ -320,7 +324,7 @@ describe('Labs-only guarantee', () => {
       '/backlinks/summary/live',
       // Still refused, and this is the point of the narrow list: the rest of Keywords Data.
       '/keywords_data/google_ads/keywords_for_site/live',
-      '/keywords_data/google_ads/keywords_for_keywords/live',
+      '/keywords_data/google_ads/keywords_for_keywords/task_post',
       '/keywords_data/google_ads/search_volume/task_post',
       '/keywords_data/google_trends/explore/live',
       '/keywords_data/clickstream_data/dataforseo_search_volume/live',
@@ -363,6 +367,44 @@ describe('Labs-only guarantee', () => {
     );
     assert.throws(() => client.adsSearchVolume({ keywords: ['fine', 'a'.repeat(81)], ...ok }), /breaks a Google Ads limit/);
     assert.equal(called, 0, 'a rejected batch must never reach the network, because Ads bills per request');
+  });
+
+  test('adsKeywordsForKeywords posts the seeds at the given location, with no ad-partner or adult results', async () => {
+    const items = [{ keyword: 'water heater repair spokane', search_volume: 30 }];
+    const { client, calls } = makeClient([jsonResponse(200, okEnvelope(items, 0.075))]);
+    const r = await client.adsKeywordsForKeywords({ keywords: ['water heater repair'], location_code: 1027744, language_code: 'en' });
+    assert.equal(calls[0].url, `https://api.dataforseo.com/v3${ADS_ENDPOINTS.ads_keywords_for_keywords}`);
+    assert.equal(calls[0].init.method, 'POST');
+    const body = JSON.parse(String(calls[0].init.body));
+    assert.equal(body.length, 1);
+    assert.deepEqual(body[0].keywords, ['water heater repair']);
+    assert.equal(body[0].location_code, 1027744);
+    assert.equal(body[0].language_code, 'en');
+    assert.equal(body[0].search_partners, false);
+    assert.equal(body[0].include_adult_keywords, false);
+    assert.equal('sort_by' in body[0], false, "Google's own order unless asked");
+    assert.deepEqual(r.result, items);
+    assert.equal(r.cost, 0.075);
+  });
+
+  test('adsKeywordsForKeywords refuses too many or unacceptable seeds without calling out', async () => {
+    let called = 0;
+    const client = createDataForSeoClient({
+      login: 'l',
+      password: 'p',
+      fetchImpl: (async () => {
+        called += 1;
+        throw new Error('should not be reached');
+      }) as unknown as typeof fetch,
+    });
+    const ok = { location_code: 2840, language_code: 'en' };
+    assert.throws(() => client.adsKeywordsForKeywords({ keywords: [], ...ok }), /no seed keywords/);
+    assert.throws(
+      () => client.adsKeywordsForKeywords({ keywords: new Array(ADS_MAX_SEEDS_FOR_IDEAS + 1).fill('x'), ...ok }),
+      /exceeds the 20 per-task cap/,
+    );
+    assert.throws(() => client.adsKeywordsForKeywords({ keywords: ['a'.repeat(81)], ...ok }), /breaks a Google Ads limit/);
+    assert.equal(called, 0, 'billed per request: a bad task must never reach the network');
   });
 
   test('refuses to build without credentials', () => {

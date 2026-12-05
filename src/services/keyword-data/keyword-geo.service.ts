@@ -103,7 +103,8 @@ export function requiredCoverage(eligible: number, rules = GEO_SUFFICIENCY): num
 }
 
 export interface GeoServiceDeps {
-  client: DataForSeoAdsClient;
+  /** Only volume and the location list: the ladder never discovers keywords. */
+  client: Pick<DataForSeoAdsClient, 'adsSearchVolume' | 'adsLocations'>;
   log?: (line: string) => void;
   /** How long the free per-country location list is held in memory. Default 24 h. */
   locationsTtlMs?: number;

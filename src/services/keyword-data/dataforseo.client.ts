@@ -19,6 +19,12 @@
  * (country-only to state and city), not the provenance of the number. Every other path under
  * /keywords_data/ stays refused.
  *
+ * TOWN DISCOVERY ADDITION (decided 5 Dec): one more exact Ads path, keywords for keywords (POST,
+ * live) — Google's own keyword ideas for a seed, AT a given location, so a town can be asked what
+ * it searches rather than only how often it searches a nationally-found list. Added first for the
+ * town-discovery replay test (scripts/town-discovery-replay.ts), which decides whether the Finder
+ * uses it at all. Billed per request; up to 20 seeds per task.
+ *
  * ADS DATA IS VOLUME ONLY. `competition`, `competition_index` and `cpc` describe the ad auction and
  * must never be read as organic ranking difficulty — a word can be fiercely bid on and trivial to
  * rank for, and the reverse. They are typed on the wire item so nothing is silently dropped, but
@@ -306,8 +312,24 @@ export interface AdsSearchVolumeParams {
   timeoutMs?: number;
 }
 
+export interface AdsKeywordsForKeywordsParams {
+  /** 1 to ADS_MAX_SEEDS_FOR_IDEAS seeds, each already passing isAdsKeywordAcceptable. */
+  keywords: string[];
+  /** A Google Ads location code: a country, a state or a city. */
+  location_code: number;
+  language_code: string;
+  /** Google's ordering of the ideas. Default: Google's own (relevance). */
+  sort_by?: 'relevance' | 'search_volume' | 'competition_index' | 'low_top_of_page_bid' | 'high_top_of_page_bid';
+  timeoutMs?: number;
+}
+
 export interface DataForSeoAdsClient {
   adsSearchVolume(params: AdsSearchVolumeParams): Promise<DataForSeoCallResult<DfsAdsSearchVolumeItem>>;
+  /**
+   * Google's keyword ideas for up to 20 seeds, with volumes measured at `location_code`. Same flat
+   * item shape as search volume; the ad-auction fields are ad-auction fields here too.
+   */
+  adsKeywordsForKeywords(params: AdsKeywordsForKeywordsParams): Promise<DataForSeoCallResult<DfsAdsSearchVolumeItem>>;
   /** Free. ISO 3166-1 alpha-2, e.g. "us". Returns countries, states and cities with parent codes. */
   adsLocations(countryIso: string, opts?: { timeoutMs?: number }): Promise<DataForSeoCallResult<DfsLocation>>;
 }
@@ -358,6 +380,7 @@ export type SerpEndpointKey = keyof typeof SERP_ENDPOINTS;
 export const ADS_ENDPOINTS = Object.freeze({
   ads_search_volume: '/keywords_data/google_ads/search_volume/live',
   ads_locations: '/keywords_data/google_ads/locations',
+  ads_keywords_for_keywords: '/keywords_data/google_ads/keywords_for_keywords/live',
 });
 
 export type AdsEndpointKey = keyof typeof ADS_ENDPOINTS;
@@ -367,6 +390,8 @@ type EndpointKey = LabsEndpointKey | SerpEndpointKey | AdsEndpointKey;
 export const ADS_MAX_KEYWORDS_PER_TASK = 1000;
 export const ADS_MAX_KEYWORD_CHARS = 80;
 export const ADS_MAX_KEYWORD_WORDS = 10;
+/** keywords_for_keywords takes at most this many seeds in one task. */
+export const ADS_MAX_SEEDS_FOR_IDEAS = 20;
 
 /**
  * Google Ads is billed per REQUEST, not per keyword, and accepts up to 1000 keywords per task.
@@ -409,8 +434,9 @@ export function assertAllowedPath(path: string): void {
   if (/^\/serp\/google\/locations\/[a-z]{2}$/.test(path)) return;
   if (path === ADS_ENDPOINTS.ads_search_volume) return;
   if (/^\/keywords_data\/google_ads\/locations\/[a-z]{2}$/.test(path)) return;
+  if (path === ADS_ENDPOINTS.ads_keywords_for_keywords) return;
   throw new Error(
-    `DataForSEO path "${path}" is not allowed; only Labs, the Content v3 SERP endpoints and the two ` +
+    `DataForSEO path "${path}" is not allowed; only Labs, the Content v3 SERP endpoints and the ` +
       `Google Ads paths in ADS_ENDPOINTS are`,
   );
 }
@@ -731,6 +757,38 @@ export function createDataForSeoClient(
             include_adult_keywords: false,
           },
         ]),
+        params.timeoutMs ?? Math.max(timeoutMs, ADS_DEFAULT_TIMEOUT_MS),
+      );
+    },
+    adsKeywordsForKeywords(params) {
+      const keywords = params.keywords ?? [];
+      if (keywords.length === 0) {
+        throw new Error('adsKeywordsForKeywords: no seed keywords');
+      }
+      if (keywords.length > ADS_MAX_SEEDS_FOR_IDEAS) {
+        throw new Error(
+          `adsKeywordsForKeywords: ${keywords.length} seeds exceeds the ${ADS_MAX_SEEDS_FOR_IDEAS} per-task cap`,
+        );
+      }
+      const rejected = keywords.find((k) => !isAdsKeywordAcceptable(k));
+      if (rejected !== undefined) {
+        throw new Error(
+          `adsKeywordsForKeywords: seed "${rejected}" breaks a Google Ads limit (${ADS_MAX_KEYWORD_CHARS} chars, ` +
+            `${ADS_MAX_KEYWORD_WORDS} words, no emoji); filter with isAdsKeywordAcceptable first`,
+        );
+      }
+      const task: Record<string, unknown> = {
+        keywords,
+        location_code: params.location_code,
+        language_code: params.language_code,
+        search_partners: false,
+        include_adult_keywords: false,
+      };
+      if (params.sort_by) task.sort_by = params.sort_by;
+      return request<DfsAdsSearchVolumeItem>(
+        'ads_keywords_for_keywords',
+        ADS_ENDPOINTS.ads_keywords_for_keywords,
+        JSON.stringify([task]),
         params.timeoutMs ?? Math.max(timeoutMs, ADS_DEFAULT_TIMEOUT_MS),
       );
     },
