@@ -31,6 +31,13 @@ import { toUserView } from '../services/keyword-data/keyword-finder-user.js';
 import { NEAR_ME_TERMS_DEFAULT } from '../services/keyword-data/keyword-near-me.js';
 import { normalizePlace, parseTown } from '../services/search-data/towns.js';
 import type { FinderUsageStore } from '../models/keyword-finder-usage.js';
+import {
+  searchRecordFromError,
+  searchRecordFromResult,
+  type FinderSearchLog,
+  type SearchMeta,
+  type SearchRecord,
+} from '../models/keyword-finder-searches.js';
 
 const countryIsoSchema = z
   .string({ required_error: 'country is required', invalid_type_error: 'country must be a string' })
@@ -126,7 +133,55 @@ export interface KeywordFinderDeps {
   geo: () => GeoService;
   /** False when DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD are absent. */
   configured: () => boolean;
+  /** The search log (migration 030). Absent → searches are not recorded and GET /searches answers 503. */
+  searches?: () => FinderSearchLog;
   log?: (line: string) => void;
+}
+
+export const searchesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  source: z.enum(['admin', 'site']).optional(),
+  website_id: z.coerce.number().int().positive().optional(),
+  /** The window the cost summary covers. */
+  days: z.coerce.number().int().min(1).max(365).default(30),
+});
+
+const SEARCH_LOG_UNAVAILABLE = {
+  success: false as const,
+  error: 'The search log is not available on this server.',
+  code: 'SEARCH_LOG_UNAVAILABLE' as const,
+};
+
+/** The stable code a failed search is recorded with: the same code the client was sent. */
+export function searchErrorCode(err: unknown): string {
+  const mapped = keywordDataErrorResponse(err);
+  if (mapped) return String((mapped.body as { code?: unknown }).code ?? 'KEYWORD_DATA_ERROR');
+  const message = err instanceof Error ? err.message : String(err);
+  if (/not a Google Ads location|no country row/.test(message)) return 'VALIDATION_ERROR';
+  return 'KEYWORD_FINDER_ERROR';
+}
+
+/**
+ * Record a search without holding up the answer: the write runs after the response, and a failed
+ * write is logged and dropped. A search must never fail because its record could not be kept.
+ *
+ * The record is passed as a builder and built here, inside the guard: built at the call site, a
+ * builder that threw would land in the route's catch after the response had been sent.
+ */
+export function recordSearch(searches: (() => FinderSearchLog) | undefined, build: () => SearchRecord, log: (l: string) => void): void {
+  if (!searches) return;
+  let store: FinderSearchLog;
+  let rec: SearchRecord;
+  try {
+    store = searches();
+    rec = build();
+  } catch (err) {
+    log(`[keyword-finder] search not recorded: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  void store.record(rec).catch((err) => {
+    log(`[keyword-finder] could not record the search: ${err instanceof Error ? err.message : String(err)}`);
+  });
 }
 
 export interface DiscoverCall {
@@ -195,8 +250,57 @@ function fail(res: Response, err: unknown, log: (l: string) => void): void {
 }
 
 export function createKeywordFinderRouter(deps: KeywordFinderDeps): Router {
-  const { auth, finder, geo, configured, log = (l: string) => console.log(l) } = deps;
+  const { auth, finder, geo, configured, searches, log = (l: string) => console.log(l) } = deps;
   const router = Router();
+
+  // The search log: recent searches with their cost, and a cost summary over a window.
+  router.get('/searches', auth, async (req, res) => {
+    if (!searches) {
+      res.status(503).json(SEARCH_LOG_UNAVAILABLE);
+      return;
+    }
+    const parsed = searchesQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json(validationErrorBody(parsed.error));
+      return;
+    }
+    const q = parsed.data;
+    try {
+      const store = searches();
+      const [summary, rows] = await Promise.all([
+        store.summary(q.days),
+        store.recent({ limit: q.limit, source: q.source, website_id: q.website_id }),
+      ]);
+      res.json({ success: true, summary, searches: rows });
+    } catch (err) {
+      log(`[keyword-finder] search log read failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ success: false, error: 'Could not read the search log.', code: 'SEARCH_LOG_ERROR' });
+    }
+  });
+
+  // One search in full, with what it recommended.
+  router.get('/searches/:id', auth, async (req, res) => {
+    if (!searches) {
+      res.status(503).json(SEARCH_LOG_UNAVAILABLE);
+      return;
+    }
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ success: false, error: 'id must be a positive integer', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    try {
+      const row = await searches().get(id);
+      if (!row) {
+        res.status(404).json({ success: false, error: 'No such search.', code: 'NOT_FOUND' });
+        return;
+      }
+      res.json({ success: true, search: row });
+    } catch (err) {
+      log(`[keyword-finder] search log read failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ success: false, error: 'Could not read the search log.', code: 'SEARCH_LOG_ERROR' });
+    }
+  });
 
   router.get('/locations', auth, async (req, res) => {
     if (!configured()) {
@@ -227,6 +331,21 @@ export function createKeywordFinderRouter(deps: KeywordFinderDeps): Router {
       return;
     }
     const body = parsed.data;
+    const started = Date.now();
+    const meta = (): SearchMeta => ({
+      source: 'admin',
+      website_id: null,
+      user_id: null,
+      seed: body.seed,
+      country_iso: body.country_iso,
+      requested_town: null,
+      requested_location_code: body.location_code ?? null,
+      mode: body.mode,
+      list_limit: body.limit ?? null,
+      serp_check: body.serp_check,
+      business: body.business ?? null,
+      duration_ms: Date.now() - started,
+    });
     try {
       // Labs takes a country code, so it is resolved here rather than trusted from the request:
       // a caller that could choose it could point a "national" figure at the wrong nation.
@@ -244,8 +363,10 @@ export function createKeywordFinderRouter(deps: KeywordFinderDeps): Router {
       });
       // D14 / change 2: the admin's "Preview as user" renders exactly what the plugin route sends.
       res.json({ success: true, ...result, user_view: toUserView(result) });
+      recordSearch(searches, () => searchRecordFromResult(meta(), result), log);
     } catch (err) {
       fail(res, err, log);
+      recordSearch(searches, () => searchRecordFromError(meta(), searchErrorCode(err)), log);
     }
   });
 
@@ -263,12 +384,14 @@ export interface KeywordFinderSiteDeps {
   usage: () => FinderUsageStore;
   dailyLimit: () => number;
   nearMeTerms?: () => readonly string[];
+  /** The search log (migration 030). Absent → searches are not recorded. */
+  searches?: () => FinderSearchLog;
   log?: (line: string) => void;
 }
 
 /** Plugin-facing Keyword Finder (changes 2 to 5). Sends the user view only. */
 export function createKeywordFinderSiteRouter(deps: KeywordFinderSiteDeps): Router {
-  const { auth, rateLimit, finder, geo, configured, usage, dailyLimit, nearMeTerms = () => NEAR_ME_TERMS_DEFAULT, log = (l: string) => console.log(l) } = deps;
+  const { auth, rateLimit, finder, geo, configured, usage, dailyLimit, searches, nearMeTerms = () => NEAR_ME_TERMS_DEFAULT, log = (l: string) => console.log(l) } = deps;
   const router = Router();
   const guards: RequestHandler[] = rateLimit ? [auth, rateLimit] : [auth];
 
@@ -305,9 +428,25 @@ export function createKeywordFinderSiteRouter(deps: KeywordFinderSiteDeps): Rout
     }
 
     let delivered = false;
+    const started = Date.now();
+    let step: GeoStep | null = null;
+    const meta = (): SearchMeta => ({
+      source: 'site',
+      website_id: websiteId,
+      user_id: Number(r.user?.id ?? 0) > 0 ? Number(r.user?.id) : null,
+      seed: body.seed,
+      country_iso: body.country_iso,
+      requested_town: body.town ? body.town : null,
+      requested_location_code: step?.location_code ?? null,
+      mode: SITE_SEARCH.mode,
+      list_limit: SITE_SEARCH.limit,
+      serp_check: SITE_SEARCH.serp_check,
+      business: body.business ?? null,
+      duration_ms: Date.now() - started,
+    });
     try {
       const country = await geo().countryLocationCode(body.country_iso);
-      const step = body.town ? await resolveSiteLocation(geo(), body.country_iso, body.town, body.state_hint) : null;
+      step = body.town ? await resolveSiteLocation(geo(), body.country_iso, body.town, body.state_hint) : null;
       const terms = nearMeTerms();
       const result = await finder().discover({
         seed: body.seed,
@@ -334,8 +473,10 @@ export function createKeywordFinderSiteRouter(deps: KeywordFinderSiteDeps): Rout
         town_found: body.town ? step !== null : null,
         searches_left_today: Math.max(0, limit - (delivered ? reservation.used : reservation.used - 1)),
       });
+      recordSearch(searches, () => searchRecordFromResult(meta(), result), log);
     } catch (err) {
       fail(res, err, log);
+      recordSearch(searches, () => searchRecordFromError(meta(), searchErrorCode(err)), log);
     } finally {
       if (!delivered) {
         try {

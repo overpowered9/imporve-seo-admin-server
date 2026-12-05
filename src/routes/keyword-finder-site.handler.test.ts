@@ -9,6 +9,8 @@
  *  4. The per-site daily cap: the 6th search of the day is refused; failed or empty searches give
  *     their slot back.
  *  5. "Palo Alto, CA" resolves to the city; an unknown town runs nationwide and says so.
+ *  6. Every search the site runs is written to the search log (030) with the site, the town as
+ *     typed and where it resolved; a search the cap refused is not (it ran nothing).
  */
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,6 +22,7 @@ import type { GeoService, GeoStep } from '../services/keyword-data/keyword-geo.s
 import type { FinderItem, FinderResult } from '../services/keyword-data/keyword-finder.service.js';
 import { SCORING_DEFAULTS } from '../services/keyword-data/keyword-scoring.js';
 import { createMemoryFinderUsage } from '../models/keyword-finder-usage.js';
+import { createMemorySearchLog, type FinderSearchLog } from '../models/keyword-finder-searches.js';
 
 const PALO_ALTO: GeoStep = { location_code: 1014109, location_name: 'Palo Alto,California,United States', location_type: 'City', parent_code: 21137, depth: 0 };
 const PALO_ALTO_TX: GeoStep = { location_code: 9999999, location_name: 'Palo Alto,Texas,United States', location_type: 'City', parent_code: 21176, depth: 0 };
@@ -52,6 +55,7 @@ function fullResult(): FinderResult {
     ],
     level_used: PALO_ALTO, country_location_code: 2840, notice: 'Palo Alto had enough data.', geo_ladder: [{ cost: 0.09 }],
     keywords_without_data: 1, serp_checked: 2, cost_usd: 0.1626, rules: SCORING_DEFAULTS as FinderResult['rules'],
+    cost_breakdown: { labs_related: 0.0238, labs_overview: 0.0101, ads_volume: 0.09, serp_check: 0.0387 },
     relevance: { ran: true, prompt_version: 'p', kept: 4, dropped: 76, unchecked: 0, cached: 0, cost_usd: 0.0686 },
     excluded: [{ keyword: 'dentist salary', national_volume: 27100, keyword_difficulty: null, difficulty_reported: 0, intent: 'informational', relevance: { customer_search: false, reason: 'career', source: 'model' } }],
     near_me: [item({ keyword: 'dentist near me', volume_used: 720 })],
@@ -65,7 +69,7 @@ afterEach(async () => {
   await a?.close();
 });
 
-function build(opts: { discover?: (p: DiscoverCall) => Promise<FinderResult>; search?: (q: string) => GeoStep[]; limit?: number } = {}) {
+function build(opts: { discover?: (p: DiscoverCall) => Promise<FinderResult>; search?: (q: string) => GeoStep[]; limit?: number; searches?: FinderSearchLog } = {}) {
   const calls: DiscoverCall[] = [];
   const geo = {
     async searchLocations(_c: string, q: string) { return opts.search ? opts.search(q) : [PALO_ALTO, PALO_ALTO_TX]; },
@@ -75,7 +79,8 @@ function build(opts: { discover?: (p: DiscoverCall) => Promise<FinderResult>; se
   } as unknown as GeoService;
   const finder = () => ({ discover: async (p: DiscoverCall) => { calls.push(p); return opts.discover ? opts.discover(p) : fullResult(); } });
   const usage = createMemoryFinderUsage();
-  const site = createKeywordFinderSiteRouter({ auth: pluginAuth, finder, geo: () => geo, configured: () => true, usage: () => usage, dailyLimit: () => opts.limit ?? 5, log: () => {} });
+  const searches = opts.searches ? () => opts.searches! : undefined;
+  const site = createKeywordFinderSiteRouter({ auth: pluginAuth, finder, geo: () => geo, configured: () => true, usage: () => usage, dailyLimit: () => opts.limit ?? 5, searches, log: () => {} });
   const adminRouter = createKeywordFinderRouter({ auth: admin, finder, geo: () => geo, configured: () => true, log: () => {} });
   const router = Router();
   router.use('/site', site);
@@ -203,5 +208,64 @@ describe('admin route: user_view for "Preview as user"', () => {
     assert.equal(r.body.cost_usd, 0.1626);
     assert.deepEqual(r.body.user_view.items.map((i: any) => i.verdict), ['Possible', 'Possible', 'Skip']);
     assert.deepEqual(r.body.user_view.tip.keywords, ['dentist near me']);
+  });
+});
+
+describe('search log', () => {
+  const settle = () => new Promise((r) => setImmediate(r));
+
+  test('a site search is recorded with the site, the town as typed, where it resolved and what it recommended', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({ searches });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    await app.post('/api/v1/keyword-finder/site/discover', BODY, KEY);
+    await settle();
+
+    const [row] = await searches.recent({ limit: 10 });
+    assert.equal(row.source, 'site');
+    assert.equal(row.status, 'ok');
+    assert.equal(row.website_id, 7);
+    assert.equal(row.user_id, 3);
+    assert.equal(row.requested_town, 'Palo Alto, CA');
+    assert.equal(row.requested_location_code, PALO_ALTO.location_code);
+    assert.equal(row.level_used_code, PALO_ALTO.location_code);
+    assert.deepEqual([row.mode, row.list_limit, row.serp_check], ['list', 100, 'top'], 'what the server fixed, not what the plugin sent');
+    assert.equal(row.business?.business_type, 'Dentist');
+    assert.equal(row.dataforseo_cost_usd, 0.1626);
+    assert.equal(row.ai_cost_usd, 0.0686);
+
+    const full = await searches.get(row.id);
+    assert.deepEqual(full?.results?.items.map((i) => `${i.k}|${i.light}`), ['dentist|yellow', 'find a dentist by insurance|red', 'what type of dentist do i need|yellow']);
+    assert.deepEqual(full?.results?.near_me, ['dentist near me']);
+    assert.equal(full?.results?.excluded[0].k, 'dentist salary');
+  });
+
+  test('a failed site search is recorded with its code and the town it was aimed at', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({
+      searches,
+      discover: async () => {
+        throw new DataForSeoError({ kind: 'server', level: 'http', endpoint: 'related_keywords', message: 'HTTP 503' });
+      },
+    });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    const r = await app.post('/api/v1/keyword-finder/site/discover', BODY, KEY);
+    await settle();
+
+    const [row] = await searches.recent({ limit: 10 });
+    assert.equal(row.status, 'error');
+    assert.equal(row.error_code, r.body.code);
+    assert.equal(row.requested_location_code, PALO_ALTO.location_code, 'resolved before the failure, so still known');
+    assert.equal(row.dataforseo_cost_usd, null);
+  });
+
+  test('a search the daily cap refused ran nothing and is not recorded', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({ searches, limit: 1 });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    await app.post('/api/v1/keyword-finder/site/discover', BODY, KEY);
+    assert.equal((await app.post('/api/v1/keyword-finder/site/discover', BODY, KEY)).status, 429);
+    await settle();
+    assert.equal((await searches.recent({ limit: 10 })).length, 1);
   });
 });

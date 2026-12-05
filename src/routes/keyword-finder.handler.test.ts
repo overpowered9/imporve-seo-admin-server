@@ -6,15 +6,18 @@
  *  2. A server without DataForSEO credentials says so plainly instead of failing obscurely.
  *  3. The country code is resolved server-side, never taken from the request.
  *  4. Provider failures map to the same stable codes the metrics route already uses.
+ *  5. Every search, ok or failed, is written to the search log (030), and a log that fails never
+ *     fails the search. The log's read endpoints are admin only.
  */
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RequestHandler } from 'express';
 import { startTestApp, type TestApp } from '../test/helpers/http-app.js';
-import { createKeywordFinderRouter, type DiscoverCall } from './keyword-finder.handler.js';
+import { createKeywordFinderRouter, recordSearch, type DiscoverCall } from './keyword-finder.handler.js';
 import { DataForSeoError } from '../services/keyword-data/dataforseo.client.js';
 import type { GeoService, GeoStep } from '../services/keyword-data/keyword-geo.service.js';
 import type { FinderResult } from '../services/keyword-data/keyword-finder.service.js';
+import { createMemorySearchLog, type FinderSearchLog } from '../models/keyword-finder-searches.js';
 
 const admin: RequestHandler = (req, res, next) =>
   req.header('authorization') === 'Bearer admin' ? next() : res.status(401).json({ success: false });
@@ -46,6 +49,7 @@ function emptyResult(over: Partial<FinderResult> = {}): FinderResult {
     keywords_without_data: 0,
     serp_checked: 0,
     cost_usd: 0.03,
+    cost_breakdown: { labs_related: 0.02, labs_overview: 0.01, ads_volume: 0, serp_check: 0 },
     rules: {} as FinderResult['rules'],
     relevance: { ran: false, prompt_version: null, kept: 0, dropped: 0, unchecked: 0, cached: 0, cost_usd: 0 },
     excluded: [],
@@ -60,6 +64,8 @@ function build(
     discover?: (p: DiscoverCall) => Promise<FinderResult>;
     countryCode?: () => Promise<number>;
     search?: () => Promise<GeoStep[]>;
+    searches?: FinderSearchLog;
+    log?: (line: string) => void;
   } = {},
 ) {
   const calls: DiscoverCall[] = [];
@@ -88,7 +94,8 @@ function build(
         return opts.discover ? opts.discover(p) : emptyResult();
       },
     }),
-    log: () => {},
+    searches: opts.searches ? () => opts.searches! : undefined,
+    log: opts.log ?? (() => {}),
   });
   return { router, calls };
 }
@@ -279,5 +286,178 @@ describe('serp_check', () => {
     const bad = await app.post('/api/v1/keyword-finder/discover', { seed: 'x', serp_check: 'yes' }, h);
     assert.equal(bad.status, 400);
     assert.equal(bad.body.code, 'VALIDATION_ERROR');
+  });
+});
+
+/** Recording runs after the response is sent; let it finish before looking. */
+const settle = () => new Promise((r) => setImmediate(r));
+const H = { Authorization: 'Bearer admin' };
+
+describe('search log', () => {
+  test('a successful search is recorded with what was asked, what it cost and where the volumes came from', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({ searches, discover: async () => emptyResult({ cost_usd: 0.12, level_used: AUSTIN }) });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    await app.post('/api/v1/keyword-finder/discover', { seed: 'Leather Wallets', location_code: 1026201, mode: 'recommend', limit: 20, serp_check: 'top' }, H);
+    await settle();
+
+    const [s] = await searches.recent({ limit: 10 });
+    assert.equal(s.source, 'admin');
+    assert.equal(s.status, 'ok');
+    assert.equal(s.seed, 'Leather Wallets');
+    assert.equal(s.requested_location_code, 1026201);
+    assert.equal(s.level_used_code, 1026201);
+    assert.equal(s.mode, 'recommend');
+    assert.equal(s.list_limit, 20);
+    assert.equal(s.serp_check, 'top');
+    assert.equal(s.dataforseo_cost_usd, 0.12);
+    assert.deepEqual(s.cost_breakdown, { labs_related: 0.02, labs_overview: 0.01, ads_volume: 0, serp_check: 0 });
+    assert.equal(s.website_id, null);
+    assert.ok(s.duration_ms >= 0);
+  });
+
+  test('a failed search is recorded with the code the client was sent', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({
+      searches,
+      discover: async () => {
+        throw new DataForSeoError({ kind: 'timeout', level: 'transport', endpoint: 'related_keywords', message: 'slow', retryable: false });
+      },
+    });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    const r = await app.post('/api/v1/keyword-finder/discover', { seed: 'x' }, H);
+    await settle();
+
+    const [s] = await searches.recent({ limit: 10 });
+    assert.equal(s.status, 'error');
+    assert.equal(s.error_code, r.body.code);
+    assert.equal(s.error_code, 'KEYWORD_DATA_TIMEOUT');
+    assert.equal(s.dataforseo_cost_usd, null, 'unknown, not zero');
+  });
+
+  test('a request refused by validation is not a search and is not recorded', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({ searches });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    await app.post('/api/v1/keyword-finder/discover', { seed: '   ' }, H);
+    await settle();
+    assert.equal((await searches.recent({ limit: 10 })).length, 0);
+  });
+
+  test('a log that cannot write never fails the search; the failure is logged', async () => {
+    const lines: string[] = [];
+    const broken: FinderSearchLog = {
+      record: async () => {
+        throw new Error('db down');
+      },
+      recent: async () => [],
+      get: async () => null,
+      summary: async () => {
+        throw new Error('unused');
+      },
+    };
+    const { router } = build({ searches: broken, log: (l) => lines.push(l) });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    const r = await app.post('/api/v1/keyword-finder/discover', { seed: 'x' }, H);
+    await settle();
+    assert.equal(r.status, 200);
+    assert.equal(r.body.success, true);
+    assert.ok(lines.some((l) => /could not record the search: db down/.test(l)));
+  });
+
+  test('GET /searches: the cost summary and recent searches, filterable; admin only', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({ searches });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    await app.post('/api/v1/keyword-finder/discover', { seed: 'a' }, H);
+    await app.post('/api/v1/keyword-finder/discover', { seed: 'b' }, H);
+    await settle();
+
+    assert.equal((await app.get('/api/v1/keyword-finder/searches')).status, 401);
+
+    const r = await app.get('/api/v1/keyword-finder/searches?days=7', H);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.success, true);
+    assert.deepEqual(r.body.searches.map((s: any) => s.seed), ['b', 'a']);
+    assert.equal(r.body.summary.days, 7);
+    assert.equal(r.body.summary.searches, 2);
+    assert.equal(r.body.summary.dataforseo_cost_usd, 0.06);
+    assert.equal(r.body.summary.per_search_usd, 0.03);
+
+    assert.equal((await app.get('/api/v1/keyword-finder/searches?limit=1', H)).body.searches.length, 1);
+    assert.equal((await app.get('/api/v1/keyword-finder/searches?source=site', H)).body.searches.length, 0);
+    for (const q of ['limit=0', 'limit=500', 'source=plugin', 'days=0', 'days=400']) {
+      const bad = await app.get(`/api/v1/keyword-finder/searches?${q}`, H);
+      assert.equal(bad.status, 400, q);
+      assert.equal(bad.body.code, 'VALIDATION_ERROR');
+    }
+  });
+
+  test('GET /searches/:id: one search with its results; 404 and 400 otherwise', async () => {
+    const searches = createMemorySearchLog();
+    const { router } = build({ searches });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    await app.post('/api/v1/keyword-finder/discover', { seed: 'a' }, H);
+    await settle();
+    const [s] = await searches.recent({ limit: 1 });
+
+    assert.equal((await app.get(`/api/v1/keyword-finder/searches/${s.id}`)).status, 401);
+    const r = await app.get(`/api/v1/keyword-finder/searches/${s.id}`, H);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.search.seed, 'a');
+    assert.deepEqual(r.body.search.results, { items: [], near_me: [], excluded: [] });
+    assert.equal((await app.get('/api/v1/keyword-finder/searches/9999', H)).status, 404);
+    assert.equal((await app.get('/api/v1/keyword-finder/searches/abc', H)).status, 400);
+  });
+
+  test('a read that fails is a 500 that does not leak the error', async () => {
+    const broken: FinderSearchLog = {
+      record: async () => {},
+      recent: async () => {
+        throw new Error('postgres://user:secret@host');
+      },
+      get: async () => {
+        throw new Error('postgres://user:secret@host');
+      },
+      summary: async () => {
+        throw new Error('postgres://user:secret@host');
+      },
+    };
+    const { router } = build({ searches: broken });
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    for (const path of ['/api/v1/keyword-finder/searches', '/api/v1/keyword-finder/searches/1']) {
+      const r = await app.get(path, H);
+      assert.equal(r.status, 500, path);
+      assert.equal(r.body.code, 'SEARCH_LOG_ERROR');
+      assert.ok(!/secret/.test(JSON.stringify(r.body)));
+    }
+  });
+
+  test('a record that cannot even be built is logged and dropped, never thrown into the route', () => {
+    const lines: string[] = [];
+    let wrote = false;
+    const store = createMemorySearchLog();
+    store.record = async () => {
+      wrote = true;
+    };
+    assert.doesNotThrow(() =>
+      recordSearch(
+        () => store,
+        () => {
+          throw new TypeError("Cannot read properties of undefined (reading 'map')");
+        },
+        (l) => lines.push(l),
+      ),
+    );
+    assert.equal(wrote, false);
+    assert.match(lines[0], /search not recorded: Cannot read properties/);
+  });
+
+  test('a server built without a log says so', async () => {
+    const { router } = build();
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    const r = await app.get('/api/v1/keyword-finder/searches', H);
+    assert.equal(r.status, 503);
+    assert.equal(r.body.code, 'SEARCH_LOG_UNAVAILABLE');
   });
 });

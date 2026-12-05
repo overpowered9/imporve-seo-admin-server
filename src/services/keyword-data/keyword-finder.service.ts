@@ -135,6 +135,13 @@ export interface ExcludedItem {
   relevance: { customer_search: boolean | null; reason: string; source: string };
 }
 
+export interface FinderCostBreakdown {
+  labs_related: number;
+  labs_overview: number;
+  ads_volume: number;
+  serp_check: number;
+}
+
 export interface FinderResult {
   seed: string;
   mode: FinderMode;
@@ -150,6 +157,8 @@ export interface FinderResult {
   /** How many rows the SERP check covered. 0 when it was off. */
   serp_checked: number;
   cost_usd: number;
+  /** cost_usd split by step (DataForSEO only; the relevance check's model cost is under `relevance`). */
+  cost_breakdown: FinderCostBreakdown;
   rules: ScoringRules;
   /** Change 1: what the relevance check did. ran=false when no business was given or no check is wired. */
   relevance: { ran: boolean; prompt_version: string | null; kept: number; dropped: number; unchecked: number; cached: number; cost_usd: number | null };
@@ -252,6 +261,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
 
     // ---- 1. Discovery and the seed itself, nationally. Labs cannot do better than a country. ----
     let cost = 0;
+    const breakdown: FinderCostBreakdown = { labs_related: 0, labs_overview: 0, ads_volume: 0, serp_check: 0 };
     let aiCost: number | null = 0;
     // Two independent calls, and they are not equally important. related_keywords IS the product:
     // without it there is no list and nothing to show. keyword_overview only fills in the seed's
@@ -271,11 +281,13 @@ export function createKeywordFinderService(deps: FinderDeps) {
     if (relatedSettled.status === 'rejected') throw relatedSettled.reason;
     const related = relatedSettled.value;
     cost += related.cost;
+    breakdown.labs_related += related.cost;
 
     let overview = null as DataForSeoCallResult<DfsKeywordOverviewResult> | null;
     if (overviewSettled.status === 'fulfilled') {
       overview = overviewSettled.value;
       cost += overview.cost;
+      breakdown.labs_overview += overview.cost;
     } else {
       const why = overviewSettled.reason;
       log(
@@ -362,6 +374,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
         language_code: language,
       });
       cost += local.cost_usd;
+      breakdown.ads_volume += local.cost_usd;
       levelUsed = local.level_used;
       notice = local.notice;
       ladder = local.ladder as unknown[];
@@ -460,6 +473,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
             });
             row.serp = r.signal;
             cost += r.cost_usd;
+            breakdown.serp_check += r.cost_usd;
             serpChecked += 1;
           } catch (err) {
             // One failed SERP call must not lose a search the user has already paid for.
@@ -517,6 +531,12 @@ export function createKeywordFinderService(deps: FinderDeps) {
       excluded,
       near_me: nearMe,
       cost_usd: Number(cost.toFixed(6)),
+      cost_breakdown: {
+        labs_related: Number(breakdown.labs_related.toFixed(6)),
+        labs_overview: Number(breakdown.labs_overview.toFixed(6)),
+        ads_volume: Number(breakdown.ads_volume.toFixed(6)),
+        serp_check: Number(breakdown.serp_check.toFixed(6)),
+      },
       rules,
     };
   }

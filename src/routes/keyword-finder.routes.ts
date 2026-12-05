@@ -3,8 +3,13 @@
  *
  *   GET  /api/v1/keyword-finder/locations        requireAdmin
  *   POST /api/v1/keyword-finder/discover         requireAdmin (full table + user_view)
+ *   GET  /api/v1/keyword-finder/searches         requireAdmin: recent searches + cost summary
+ *   GET  /api/v1/keyword-finder/searches/:id     requireAdmin: one search with its stored results
  *   POST /api/v1/keyword-finder/site/discover    plugin auth (x-api-key + x-site-code): the USER
  *                                                view only, capped per site per day (D13)
+ *
+ * Every discover, admin or site, ok or failed, is written to the search log (migration 030)
+ * after the response is sent; a log failure never fails the search.
  *
  * Mounted from v1.ts. The admin routes are the panel where the tool is proven and tuned; the site
  * route is what plugin users get (changes 2 to 5, Nathan, 23 Nov 2026).
@@ -13,6 +18,7 @@ import { Router } from 'express';
 import { requireAdmin } from '../middleware/adminAuth.middleware.js';
 import { validateApiAccess } from '../middleware/apiAuth.middleware.js';
 import { rateLimitPerUser } from '../middleware/rateLimit.middleware.js';
+import { liveFinderSearchLog } from '../models/keyword-finder-searches.js';
 import { finderSiteDailyLimit, liveFinderUsage } from '../models/keyword-finder-usage.js';
 import {
   getGeoService,
@@ -27,6 +33,7 @@ const adminRouter = createKeywordFinderRouter({
   finder: getKeywordFinderService,
   geo: getGeoService,
   configured: isKeywordFinderConfigured,
+  searches: () => liveFinderSearchLog(),
 });
 
 const siteRouter = createKeywordFinderSiteRouter({
@@ -43,6 +50,7 @@ const siteRouter = createKeywordFinderSiteRouter({
   usage: () => liveFinderUsage(),
   dailyLimit: () => finderSiteDailyLimit(),
   nearMeTerms: () => nearMeTermsFromEnv(),
+  searches: () => liveFinderSearchLog(),
 });
 
 const router = Router();

@@ -42,6 +42,7 @@ const migrations = [
   ['025 — rank tracker (keyword/domain targets + position history)', '../migrations/025-rank-tracker.js'],
   ['027 — Keyword Finder relevance cache (change 1)', '../migrations/027-keyword-relevance-cache.js'],
   ['028 — Keyword Finder searches per site per day (D13)', '../migrations/028-keyword-finder-site-usage.js'],
+  ['030 — Keyword Finder search log (searches, cost, recommendations)', '../migrations/030-keyword-finder-searches.js'],
 ] as const;
 // NOTE: 009–013 are absent from this list and were before 014 was added. Left
 // alone deliberately rather than fixed in passing — whoever added them either
