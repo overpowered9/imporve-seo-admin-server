@@ -24,6 +24,9 @@
  *                                            409 while CONTENT_V3_ENABLED is off.
  *   POST /api/v1/content-v3/article        — validateApiAccess (plugin), PAID like v2: the Writer
  *                                            draft 2 article from the session's plan (phase 8).
+ *   POST /api/v1/content-v3/article/status — validateApiAccess (plugin), free. What became of one
+ *                                            click on Generate (running, succeeded with the stored
+ *                                            article, failed, unknown).
  *   POST /api/v1/content-v3/wizard/approve — validateApiAccess (plugin). Title check → Research →
  *                                            Planner (W3, P1–P6, G2).
  *   GET  /api/v1/content-v3/status         — validateApiAccess (plugin). Is CONTENT_V3_ENABLED on?
@@ -140,6 +143,7 @@ const lazyRuns: RunsStore = {
   takePendingRefunds: async (n) => (await getContentV3Runs()).takePendingRefunds(n),
   refundDone: async (id, ok) => (await getContentV3Runs()).refundDone(id, ok),
   bySession: async (k, n) => (await getContentV3Runs()).bySession(k, n),
+  byRequest: async (u, k, r) => (await getContentV3Runs()).byRequest(u, k, r),
   purge: async (d) => (await getContentV3Runs()).purge(d),
   sweepStale: async (ms) => (await getContentV3Runs()).sweepStale(ms),
   forgetResponses: async (u, k) => (await getContentV3Runs()).forgetResponses(u, k),
@@ -226,6 +230,8 @@ router.use(
     deadlineMs: contentV3Config().articleDeadlineMs,
     // B-5: credits already bound the article; this stops a client hammering the route.
     rateLimit: rateLimitPerUser({ limit: 30, windowMs: 60_000, keyPrefix: 'content-v3-article', message: 'Too many requests in a short time. Please wait a minute and try again.' }),
+    // The plugin asks every 10 s while it waits for an article; several open tabs still fit.
+    statusRateLimit: rateLimitPerUser({ limit: 60, windowMs: 60_000, keyPrefix: 'content-v3-article-status', message: 'Too many requests in a short time. Please wait a minute and try again.' }),
     quota: getContentV3Quota,
   }),
 );

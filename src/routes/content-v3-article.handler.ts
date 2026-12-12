@@ -74,6 +74,12 @@ export const articleRequestSchema = z.object({
 
 export type ArticleRequest = z.infer<typeof articleRequestSchema>;
 
+/** What became of one click on Generate (the plugin lost the answer, or is still waiting for it). */
+export const articleStatusSchema = z.object({
+  session_key: sessionKeySchema,
+  request_id: z.string({ required_error: 'request_id is required' }).trim().regex(REQUEST_ID_RE, 'request_id is not valid'),
+});
+
 /** RO7: the finished article the user is approving (step 4), for the meta prompt. */
 export const metaRequestSchema = z.object({
   session_key: sessionKeySchema,
@@ -121,6 +127,8 @@ export interface ContentV3ArticleDeps {
   disclaimerKeys?: () => Promise<string[]>;
   /** B-5: per-minute limiter per account (none = no limit). */
   rateLimit?: RequestHandler;
+  /** The same for /article/status, which the plugin asks every few seconds while it waits. */
+  statusRateLimit?: RequestHandler;
   /** M1: false while the v3 tables (migrations 023 and 024) are missing; the article is then refused as v3 off. */
   ready?: () => Promise<boolean>;
   /** B-5: today's counters; a delivered article raises the free steps' daily allowance. */
@@ -243,6 +251,40 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
     }
   });
 
+  /**
+   * What became of one click on Generate. A web host often cuts a request that runs for minutes, so
+   * the article can be finished (and paid for) without the plugin ever seeing it; the plugin then
+   * asks here until the run ends, and shows the stored article. Free, reads only, and answers
+   * while v3 is switched off too (the article was bought while it was on).
+   *   running     still writing
+   *   succeeded   `response` is exactly what POST /article answered
+   *   failed      `error` and `message` as POST /article would have answered; `refund` done | pending | none
+   *   unknown     no such click reached this server (or its stored answer is gone)
+   */
+  router.post('/article/status', deps.auth, deps.statusRateLimit ?? pass, async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = articleStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json(v3ErrorBody(v3Error('invalid_request', parsed.error.issues[0]?.message ?? 'The request was not valid.')));
+    }
+    const { session_key, request_id } = parsed.data;
+    const userId = Number(req.user?.id);
+    const answer = (data: Record<string, unknown>) => res.json({ success: true, data });
+    try {
+      const run = deps.runs ? await deps.runs.byRequest(userId, session_key, request_id) : null;
+      // Not in the ledger (yet, or the ledger is down): this process may still be writing it.
+      if (!run) return answer({ status: inFlight.has(`${userId}:${session_key}`) ? 'running' : 'unknown' });
+      if (run.status === 'running') return answer({ status: 'running' });
+      if (run.status === 'succeeded') return answer(run.response ? { status: 'succeeded', response: run.response } : { status: 'unknown' });
+      const e = run.error === 'insufficient_credits' ? v3Error('insufficient_credits') : toV3UserError(new Error(run.error ?? ''));
+      const refund = run.status === 'refunded' ? 'done' : run.status === 'failed' ? 'none' : 'pending';
+      return answer({ status: 'failed', error: e.code, message: e.message, refund });
+    } catch (err) {
+      log(`[content-v3] article status error run=${session_key}: ${err instanceof Error ? err.message : String(err)}`);
+      const e = toV3UserError(err);
+      return res.status(e.status).json(v3ErrorBody(e));
+    }
+  });
+
   router.post('/article', deps.auth, deps.rateLimit ?? pass, async (req: AuthenticatedRequest, res: Response) => {
     if (!contentV3Enabled(env)) return res.status(409).json(v3ErrorBody(v3Error('v3_disabled')));
     if (deps.ready && !(await deps.ready().catch(() => false))) return res.status(409).json(v3ErrorBody(v3Error('v3_disabled')));
@@ -286,6 +328,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         try {
           const claim = await deps.runs.claim({ user_id: userId, website_id: websiteId, session_key: b.session_key, request_id: requestId, stale_after_ms: Math.max(deadlineMs + STALE_GRACE_MS, STALE_AFTER_MS) });
           if (claim.kind === 'replay') {
+            // The answer was deleted with its wizard session (Leave), so there is nothing to replay.
+            if (!claim.response) return res.status(409).json(v3ErrorBody(v3Error('session_expired')));
             log(`[content-v3] article replayed run=${b.session_key} request=${requestId} (no charge)`);
             return res.json(claim.response);
           }
@@ -565,7 +609,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
                 : 'The server restarted while writing this article. Your credits will be refunded automatically. Please try again in a minute.',
             )
           : toV3UserError(err);
-        return res.status(e.status).json(v3ErrorBody(e));
+        // `refund`: what the plugin tells the user about the credits.
+        return res.status(e.status).json({ ...v3ErrorBody(e), refund: charged === 0 ? 'none' : refundedHere ? 'done' : 'pending' });
       } finally {
         shutdownHooks.delete(stop);
         inFlight.delete(lockKey);

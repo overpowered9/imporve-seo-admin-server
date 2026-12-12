@@ -500,7 +500,8 @@ describe('generateArticleV3', () => {
 
   test('U2: a failing article is written once more; still failing → needs_review with the report', async () => {
     const input = INPUT();
-    const bad = writerText(input, (h) => h.replace(/data-iseo="closing"/, ''));
+    // No closing at all (a closing that only lost its data-iseo is now put right by code).
+    const bad = writerText(input, (h) => h.replace(/<h2 data-iseo="closing">.*?<\/h2><p>.*?<\/p>/s, ''));
     const s1 = scripted([bad, writerText(input)]);
     const r1 = await generateArticleV3(input, DEPS(s1.call));
     assert.equal(s1.systems.length, 2);
@@ -509,7 +510,7 @@ describe('generateArticleV3', () => {
     const s2 = scripted([bad, bad]);
     const r2 = await generateArticleV3(INPUT(), DEPS(s2.call));
     assert.equal(r2.needs_review, true);
-    assert.ok(r2.validator.issues.some((i) => i.code === 'data_iseo'));
+    assert.ok(r2.validator.issues.some((i) => i.code === 'closing'));
   });
 
   test('A1: a too-short draft gets its second run with rescaled targets, same BODY wording', async () => {
@@ -784,6 +785,100 @@ describe('23 Nov chain: Writer → Cleanup → integrity → validator → Repai
     assert.equal(r.repair.kept, 'repair');
     assert.equal(r.validator.passed, true, JSON.stringify(r.validator.issues));
     assert.doesNotMatch(r.content, /plays a crucial role/);
+  });
+
+  // Repair may not add, remove or move a heading, section, list item or FAQ question, and the
+  // integrity check throws its article away when it does: it must never be paid for that.
+  const CLOSING = /<h2 data-iseo="closing">.*?<\/h2><p>.*?<\/p>/s;
+
+  test('structure: what code can put right costs no extra call (closing without its tag, sections out of order, one FAQ question too many)', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const good = writerText(input);
+    const cases: Array<[string, (h: string) => string]> = [
+      ['closing without its tag', (h) => h.replace(' data-iseo="closing"', '')],
+      ['closing first of the body', (h) => { const c = CLOSING.exec(h)![0]; return h.replace(c, '').replace('<h2 data-iseo="body">', `${c}<h2 data-iseo="body">`); }],
+      ['summary after the first section', (h) => { const m = /<h2 data-iseo="(?:quick-answer|takeaways)">[\s\S]*?(?=<h2)/.exec(h)![0]; const cut = h.replace(m, ''); const at = cut.indexOf('<h2', cut.indexOf('<h2 data-iseo="body">') + 5); return cut.slice(0, at) + m + cut.slice(at); }],
+      ['one FAQ question too many', (h) => h.replace(/(<h2 data-iseo="faq">.*?<\/h2>)/, `$1<h3>Is this one planned?</h3><p>${words(12)}</p>`)],
+    ];
+    for (const [name, mutate] of cases) {
+      const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>); // a fresh seed each time
+      const bad = writerText(input, mutate);
+      assert.notEqual(bad, good, name);
+      const s = scripted([bad, cleanupText(htmlOf(good))]);
+      const logs: string[] = [];
+      const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+      assert.equal(s.systems.length, 2, `${name}: Writer + Cleanup only`);
+      assert.match(logs.join('\n'), /\[content-v3\] structure run=- .* kept=fixed/, name);
+      assert.equal(r.cleanup.status, 'ok', `${name}: Cleanup gets the fixed article`);
+      assert.equal(r.validator.passed, true, `${name}: ${JSON.stringify(r.validator.issues)}`);
+      assert.equal(r.rewrite?.status, 'not_needed');
+    }
+  });
+
+  test('structure: a missing section is written again before Cleanup, and Repair is not paid for it', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const good = writerText(input);
+    const bad = writerText(input, (h) => h.replace(CLOSING, ''));
+    const s = scripted([bad, good, cleanupText(htmlOf(good))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    assert.equal(s.systems.length, 3, 'Writer, Writer again, Cleanup');
+    assert.equal(s.systems[0], s.systems[1]);
+    assert.equal(s.users[1], s.users[0], 'the same inputs');
+    assert.ok(s.systems[2].startsWith(CLEANUP_CORE_V1));
+    assert.deepEqual(r.rewrite, { status: 'ok', codes: ['closing'], kept: 'rewrite' });
+    assert.equal(r.repair.status, 'not_needed');
+    assert.equal(r.validator.passed, true);
+    assert.equal(r.needs_review, false);
+    assert.match(logs.join('\n'), /codes=closing — writing again \(Repair cannot change the structure\)/);
+    assert.match(logs.join('\n'), /rewrite=ok\/rewrite cleanup=ok/);
+  });
+
+  test('structure: still wrong after the rewrite → reported in plain words, no Repair call for it', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const bad = writerText(input, (h) => h.replace(CLOSING, ''));
+    const s = scripted([bad, bad, cleanupText(htmlOf(bad))]);
+    const logs: string[] = [];
+    const r = await generateArticleV3(input, NEW_DEPS(s.call, logs));
+    assert.equal(s.systems.length, 3, 'no Repair');
+    assert.equal(r.needs_review, true);
+    assert.equal(r.repair.ran, false);
+    assert.equal(r.repair.status, 'skipped');
+    assert.deepEqual(r.repair.not_fixed.map((x) => ({ check: x.check, message: x.message })), [{ check: 'closing', message: 'The closing section is missing.' }]);
+    assert.match(logs.join('\n'), /repair run=- skipped: the structure differs from the plan \(closing\); Repair may not change it/);
+    // With a wording failure next to it, Repair gets the wording only and its article is kept.
+    const opener = '<h2 data-iseo="body">Thermostat repairs and what they involve</h2><p>';
+    const worse = writerText(input, (h) => h.replace(CLOSING, '').replace(opener, `${opener}A good thermostat plays a crucial role here. `));
+    const mended = htmlOf(worse).replace('A good thermostat plays a crucial role here. ', 'A good thermostat keeps the water at the set heat. ');
+    const s2 = scripted([worse, worse, cleanupText(htmlOf(worse)), repairText(mended)]);
+    const r2 = await generateArticleV3(INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>), NEW_DEPS(s2.call));
+    assert.equal(s2.systems.length, 4);
+    assert.match(s2.users[3], /check="banned_phrase"/);
+    assert.doesNotMatch(s2.users[3], /check="closing"/);
+    assert.equal(r2.repair.kept, 'repair');
+    assert.deepEqual(r2.repair.not_fixed.map((x) => x.check), ['closing']);
+  });
+
+  test('structure: no time for a second draft plus Cleanup → the first is kept; a failed rewrite too', async () => {
+    const input = INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>);
+    const bad = writerText(input, (h) => h.replace(CLOSING, ''));
+    const s = scripted([bad, cleanupText(htmlOf(bad))]);
+    const r = await generateArticleV3(input, { ...NEW_DEPS(s.call), deadlineAt: Date.now() + 200_000 });
+    assert.equal(s.systems.length, 2, 'Writer + Cleanup');
+    assert.deepEqual(r.rewrite, { status: 'skipped', codes: ['closing'], kept: null });
+    assert.equal(r.cleanup.status, 'ok');
+    const s2 = scripted([bad, 'no article here', 'no article here', cleanupText(htmlOf(bad))]);
+    const r2 = await generateArticleV3(INPUT({ meta_on_approve: true } as Partial<ArticleV3Input>), { ...NEW_DEPS(s2.call), maxAttempts: 2 });
+    assert.equal(r2.rewrite?.status, 'failed');
+    assert.ok(r2.content.length > 1000, 'the first article is returned');
+  });
+
+  test("structure: the Writer's own item count alone (JSON) is reported, never sent to Repair", () => {
+    const picks = { summary_form: 'quick_answer', faq_count: 0, order: 'faq_first', numbered: { items: 2, grouping: 'h2_items', kind: 'tips' } } as unknown as BlueprintPicks;
+    const html = `<p>Water heater repair cost, plainly. ${words(40)}</p><h2 data-iseo="quick-answer">Answer</h2><p>${words(50)}</p><h2 data-iseo="body">One thing</h2><p>${words(300)}</p><h2 data-iseo="body">Two things</h2><p>${words(300)}</p><h2 data-iseo="closing">Book</h2><p>${words(30)}</p>`;
+    const report = validateArticle({ html, picks, postSize: 'small', seedKeyword: 'water heater repair cost', regulated: false, linkedSources: 0, itemsDelivered: 3 });
+    const errors = report.issues.filter((i) => i.severity === 'error');
+    assert.deepEqual(errors.map((i) => [i.code, i.fix]), [['items_delivered', 'none']]);
   });
 
   test('R3: with too little time left, Cleanup and Repair are skipped and the article still returns', async () => {

@@ -240,6 +240,85 @@ describe('POST /content-v3/article', () => {
     assert.equal(runs.rows[0].generation_id, 555);
   });
 
+  test('B-3: a finished click whose answer was deleted is refused, never answered with nothing', async () => {
+    const runs = createMemoryRunsStore();
+    const { app, events } = await start({ runs });
+    const body = { ...BODY, request_id: 'iseo_rq_0123456789abcde1' };
+    assert.equal((await app.post('/api/v1/content-v3/article', body, PLUGIN_HEADERS)).status, 200);
+    runs.rows[0].response = null;
+    const again = await app.post('/api/v1/content-v3/article', body, PLUGIN_HEADERS);
+    assert.equal(again.status, 409);
+    assert.equal((again.body as { error?: string }).error, 'session_expired');
+    assert.deepEqual(events, ['reserve:10', 'generate'], 'not bought again');
+  });
+
+  describe('POST /article/status: what became of a click whose answer was lost', () => {
+    const ID = 'iseo_rq_status0000001';
+    const ask = (app: TestApp, over: Record<string, unknown> = {}, headers = PLUGIN_HEADERS) => app.post('/api/v1/content-v3/article/status', { session_key: KEY, request_id: ID, ...over }, headers);
+
+    test('running, then the stored article exactly as POST /article answered it; never charges', async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const runs = createMemoryRunsStore();
+      const { app, events } = await start({ runs, generate: async () => { await gate; return result(); } });
+      assert.deepEqual((await ask(app)).body, { success: true, data: { status: 'unknown' } }, 'nothing asked for yet');
+      const pending = app.post('/api/v1/content-v3/article', { ...BODY, request_id: ID }, PLUGIN_HEADERS);
+      for (let i = 0; i < 200 && !events.includes('generate'); i++) await new Promise((r) => setTimeout(r, 5));
+      assert.deepEqual((await ask(app)).body.data, { status: 'running' });
+      release();
+      const first = await pending;
+      const done = await ask(app);
+      assert.equal(done.status, 200);
+      assert.equal(done.body.data.status, 'succeeded');
+      assert.deepEqual(done.body.data.response, first.body);
+      assert.deepEqual(events, ['reserve:10', 'generate']);
+    });
+
+    test('a failure: the same code and message, and what happened to the credits', async () => {
+      const runs = createMemoryRunsStore();
+      const { app } = await start({ runs, generate: async () => { throw Object.assign(new Error('timed out: no article within 480 s')); } });
+      const r = await app.post('/api/v1/content-v3/article', { ...BODY, request_id: ID }, PLUGIN_HEADERS);
+      assert.equal(r.body.error, 'timeout');
+      assert.equal(r.body.refund, 'done');
+      assert.deepEqual((await ask(app)).body.data, { status: 'failed', error: 'timeout', message: r.body.message, refund: 'done' });
+      runs.rows[0].status = 'refund_pending';
+      assert.equal((await ask(app)).body.data.refund, 'pending');
+      Object.assign(runs.rows[0], { status: 'failed', error: 'insufficient_credits' });
+      const broke = (await ask(app)).body.data;
+      assert.equal(broke.error, 'insufficient_credits');
+      assert.equal(broke.refund, 'none');
+      Object.assign(runs.rows[0], { status: 'failed', error: 'ANTHROPIC_API_KEY is not set' });
+      assert.doesNotMatch(JSON.stringify((await ask(app)).body), /ANTHROPIC/, 'no internal error text');
+    });
+
+    test('someone else\'s click, another session, a forgotten answer: unknown; a bad id: 400; v3 off: still answers', async () => {
+      const runs = createMemoryRunsStore();
+      const { app } = await start({ runs });
+      await app.post('/api/v1/content-v3/article', { ...BODY, request_id: ID }, PLUGIN_HEADERS);
+      assert.equal((await ask(app)).body.data.status, 'succeeded');
+      assert.equal((await ask(app, { session_key: 'iseo_tk_ffffffffffffffffffffffffffffffff' })).body.data.status, 'unknown');
+      runs.rows[0].user_id = 8;
+      assert.equal((await ask(app)).body.data.status, 'unknown');
+      runs.rows[0].user_id = 7;
+      await runs.forgetResponses(7, KEY);
+      assert.equal((await ask(app)).body.data.status, 'unknown');
+      const bad = await ask(app, { request_id: 'no spaces' });
+      assert.equal(bad.status, 400);
+      assert.equal(bad.body.error, 'invalid_request');
+      await app.close();
+      const off = await start({ env: {}, runs });
+      assert.equal((await ask(off.app)).status, 200);
+    });
+
+    test('the ledger failing is an error the plugin can retry, never "unknown"', async () => {
+      const broken: RunsStore = { ...createMemoryRunsStore(), byRequest: async () => { throw new Error('connection terminated'); } };
+      const { app } = await start({ runs: broken });
+      const r = await ask(app);
+      assert.equal(r.status, 500);
+      assert.equal(r.body.error, 'server_error');
+    });
+  });
+
   test('B-3: a different click while one runs is refused by the ledger (any instance)', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

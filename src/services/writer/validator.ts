@@ -58,6 +58,18 @@ export interface ValidatorIssue {
   detail?: string;
   /** Where in the article ("section 2, paragraph 3"), for Repair's <failures>. */
   where?: string;
+  /**
+   * What can put it right, when Repair cannot (Repair may not add, remove or move a heading, a
+   * section, a list item or an FAQ question, and the integrity check discards an article where it
+   * did): 'structure' = code (structure.ts) or a new Writer draft; 'none' = nothing to change in the
+   * article. Absent = wording, which is Repair's job.
+   */
+  fix?: 'structure' | 'none';
+}
+
+/** The failures Repair cannot fix: the article's structure differs from the plan. */
+export function structuralIssues(report: ValidatorReport): ValidatorIssue[] {
+  return report.issues.filter((x) => x.severity === 'error' && x.fix === 'structure');
 }
 
 export interface ValidatorReport {
@@ -295,12 +307,14 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   const issues: ValidatorIssue[] = [];
   const err = (code: string, message: string, detail?: string, where?: string) => issues.push({ code, severity: 'error', message, detail, ...(where ? { where } : {}) });
   const warn = (code: string, message: string, detail?: string, where?: string) => issues.push({ code, severity: 'warning', message, detail, ...(where ? { where } : {}) });
+  /** An error Repair cannot fix (see ValidatorIssue.fix). */
+  const struct = (code: string, message: string, detail?: string, where?: string) => issues.push({ code, severity: 'error', message, detail, ...(where ? { where } : {}), fix: 'structure' });
   const { introHtml, sections } = splitSections(i.html);
   const $intro = load(introHtml, null, false);
 
   // Every h2 has a known data-iseo value.
   const missing = sections.filter((s) => !s.kind);
-  if (missing.length) err('data_iseo', 'Some sections are missing their structure tag.', missing.map((s) => s.heading).join(' | '));
+  if (missing.length) struct('data_iseo', 'Some sections are missing their structure tag.', missing.map((s) => s.heading).join(' | '));
 
   // Introduction: first, 1–3 paragraphs, no heading.
   const introParas = $intro('p').length;
@@ -309,8 +323,8 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
 
   // Exactly one summary, directly after the introduction.
   const summaries = sections.filter((s) => s.kind === 'quick-answer' || s.kind === 'takeaways');
-  if (summaries.length !== 1) err('summary', 'The article needs exactly one summary right after the introduction.', `${summaries.length} found`);
-  else if (sections[0] !== summaries[0]) err('summary', 'The summary is not directly after the introduction.');
+  if (summaries.length !== 1) struct('summary', 'The article needs exactly one summary right after the introduction.', `${summaries.length} found`);
+  else if (sections[0] !== summaries[0]) struct('summary', 'The summary is not directly after the introduction.');
   const summary = summaries[0];
   if (summary) {
     const $s = load(summary.html, null, false);
@@ -319,14 +333,14 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
     if (summary.kind === 'quick-answer') {
       const paras = $s('p').toArray();
       const words = paras.length ? countWords($s.html(paras[0]) ?? '') : 0;
-      if (i.picks.summary_form !== 'quick_answer') err('summary', 'The summary form differs from the plan.', 'quick answer instead of takeaways', sumWhere);
+      if (i.picks.summary_form !== 'quick_answer') struct('summary', 'The summary form differs from the plan.', 'quick answer instead of takeaways', sumWhere);
       if (paras.length !== 1 || words < 40 || words > 60) err('quick_answer_words', 'The quick answer should be one paragraph of 40 to 60 words.', `${paras.length} paragraph(s), ${words} words`, sumWhere);
     } else {
       const points = $s('li').length;
-      if (i.picks.summary_form !== 'takeaways') err('summary', 'The summary form differs from the plan.', 'takeaways instead of a quick answer', sumWhere);
+      if (i.picks.summary_form !== 'takeaways') struct('summary', 'The summary form differs from the plan.', 'takeaways instead of a quick answer', sumWhere);
       if (!/^key takeaways:\s*\S/i.test(summary.heading)) err('takeaways', 'The takeaways heading must start with "Key takeaways:" and name the topic.', summary.heading, sumWhere);
-      if (points < 3 || points > 5) err('takeaways', 'Key takeaways need 3 to 5 points.', `${points} points`, sumWhere);
-      else if (i.picks.takeaway_points && points !== i.picks.takeaway_points) err('takeaways', 'The number of takeaways differs from the plan.', `${points} instead of ${i.picks.takeaway_points}`, sumWhere);
+      if (points < 3 || points > 5) struct('takeaways', 'Key takeaways need 3 to 5 points.', `${points} points`, sumWhere);
+      else if (i.picks.takeaway_points && points !== i.picks.takeaway_points) struct('takeaways', 'The number of takeaways differs from the plan.', `${points} instead of ${i.picks.takeaway_points}`, sumWhere);
     }
   }
 
@@ -334,30 +348,30 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
   const faq = sections.find((s) => s.kind === 'faq');
   const faqSections = sections.filter((s) => s.kind === 'faq');
   const faqWhere = faq ? `section ${sections.indexOf(faq) + 1} (FAQ)` : 'FAQ section (missing; it goes before or after the closing, as the blueprint orders)';
-  if (faqSections.length > 1) err('faq_count', 'There is more than one FAQ section.', undefined, faqWhere);
+  if (faqSections.length > 1) struct('faq_count', 'There is more than one FAQ section.', undefined, faqWhere);
   if (i.picks.faq_count > 0) {
-    if (!faq) err('faq_count', 'The FAQ section is missing.', undefined, faqWhere);
+    if (!faq) struct('faq_count', 'The FAQ section is missing.', undefined, faqWhere);
     else {
       const $f = load(faq.html, null, false);
       const qs = $f('h3').toArray();
-      if (qs.length !== i.picks.faq_count) err('faq_count', 'The number of FAQ questions differs from the plan.', `${qs.length} instead of ${i.picks.faq_count}`, faqWhere);
+      if (qs.length !== i.picks.faq_count) struct('faq_count', 'The number of FAQ questions differs from the plan.', `${qs.length} instead of ${i.picks.faq_count}`, faqWhere);
       const noAnswer = qs.filter((h) => !$f(h).nextAll().first().is('p'));
       if (noAnswer.length) err('faq_count', 'Every FAQ question needs a short answer paragraph.', undefined, faqWhere);
       if (/(^|>)\s*(Q|A)\s*:/m.test(faq.html)) err('faq_count', 'FAQ answers must not use "Q:" or "A:".', undefined, faqWhere);
     }
   } else if (faq) {
-    err('faq_count', 'The plan has no FAQ, but the article added one.', undefined, faqWhere);
+    struct('faq_count', 'The plan has no FAQ, but the article added one.', undefined, faqWhere);
   }
 
   // Closing, and the last two sections in the blueprint's order.
   const closing = sections.find((s) => s.kind === 'closing');
-  if (!closing) err('closing', 'The closing section is missing.');
+  if (!closing) struct('closing', 'The closing section is missing.');
   if (closing && faq) {
     const last2 = sections.slice(-2).map((s) => s.kind);
     const want = i.picks.order === 'faq_first' ? ['faq', 'closing'] : ['closing', 'faq'];
-    if (last2.join() !== want.join()) err('last_two', 'The FAQ and the closing must be the last two sections, in the planned order.', last2.join(' → '));
+    if (last2.join() !== want.join()) struct('last_two', 'The FAQ and the closing must be the last two sections, in the planned order.', last2.join(' → '));
   } else if (closing && sections[sections.length - 1] !== closing) {
-    err('last_two', 'The closing must be the last section.');
+    struct('last_two', 'The closing must be the last section.');
   }
 
   // Numbered titles: exactly N items.
@@ -372,11 +386,13 @@ export function validateArticle(i: ValidateInput): ValidatorReport {
     // for the type's remaining content (the numbered piece), so N to N + 2 body sections.
     const ok = i.picks.numbered.grouping === 'h2_items' ? delivered >= n && delivered <= n + 2 : delivered === n;
     const itemsWhere = i.picks.numbered.grouping === 'h2_items' ? 'body sections (one per item)' : 'body sections (h3 items)';
-    if (!ok) err('items_delivered', `The title promises ${n} items, but the article has ${delivered}.`, undefined, itemsWhere);
+    if (!ok) struct('items_delivered', `The title promises ${n} items, but the article has ${delivered}.`, undefined, itemsWhere);
     if (i.itemsDelivered !== n) {
+      // The Writer's own count, in its JSON: there is no article text to change for this one.
       err('items_delivered', typeof i.itemsDelivered === 'number'
         ? `The writer reported ${i.itemsDelivered} items for a title that promises ${n}.`
         : `The writer did not report how many of the ${n} items it delivered.`, undefined, 'writer JSON (items_delivered)');
+      issues[issues.length - 1].fix = 'none';
     }
   }
 

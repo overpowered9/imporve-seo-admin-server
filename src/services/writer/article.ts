@@ -43,7 +43,8 @@ import {
   type FaqPair,
   type WriterOutput,
 } from './postprocess.js';
-import { validateArticle, SIZE_RANGE, type ValidatorReport } from './validator.js';
+import { fixStructure } from './structure.js';
+import { structuralIssues, validateArticle, SIZE_RANGE, type ValidatorIssue, type ValidatorReport } from './validator.js';
 import { generateMetaV3, META_PROMPT_VERSION } from './meta.js';
 
 export type ArticleType = 'cost' | 'decision' | 'question' | 'topic';
@@ -186,6 +187,8 @@ export interface ArticleV3Result {
   /** Cleanup's audit (section 15), or null when Cleanup did not run or its answer was unreadable. */
   audit: CleanupAudit | null;
   cleanup: { status: 'ok' | 'discarded' | 'audit_only' | 'skipped' | 'failed' | 'off'; integrity?: IntegrityResult; reason?: string; ms: number };
+  /** The new draft written when the first one's structure is wrong in a way Repair may not touch. */
+  rewrite?: { status: 'not_needed' | 'ok' | 'skipped' | 'failed'; codes: string[]; kept: 'rewrite' | 'first' | null };
   repair: {
     ran: boolean;
     mode: 'prompt' | 'writer' | 'off';
@@ -391,10 +394,71 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     writerCost = writerCost === null || r.cost_usd === null ? null : Math.round((writerCost + r.cost_usd) * 1e6) / 1e6;
     // B-4: only the CTA link survives from the model; source tokens stay until finishing.
     const clean = sanitizeArticle(r.value.html, { ctaUrl: input.cta?.url });
-    return { html: clean.html, json: r.value.json, report: validate(clean.html, r.value.json, bp.picks), user: userMessage, picks: bp.picks };
+    const draft = { html: clean.html, json: r.value.json, report: validate(clean.html, r.value.json, bp.picks), user: userMessage, picks: bp.picks, block: bp.block };
+    // What is wrong with the structure and needs no writing is fixed here, free (structure.ts).
+    if (structuralIssues(draft.report).length) {
+      const fixed = fixStructure(draft.html, bp.picks, input.plan.faq_questions);
+      if (fixed.changes.length) {
+        const report = validate(fixed.html, draft.json, bp.picks);
+        const kept = report.errors < draft.report.errors;
+        log(`[content-v3] structure run=${deps.runId ?? '-'} ${fixed.changes.join('; ')} errors=${draft.report.errors}->${report.errors} kept=${kept ? 'fixed' : 'writer'}`);
+        if (kept) return { ...draft, html: fixed.html, report };
+      }
+    }
+    return draft;
   };
 
   let best = await writeOnce(user);
+  const timeLeft = () => (deps.deadlineAt === undefined ? Infinity : deps.deadlineAt - now());
+  const errorCodes = (issues: ValidatorIssue[]) => issues.filter((x) => x.severity === 'error').map((x) => x.code).join(',');
+
+  /**
+   * A whole new draft, with rescaled targets when the length is out too (A1). The one with fewer
+   * errors wins; on a tie, the one closer to the size.
+   */
+  const writeAgain = async (why: string) => {
+    const factor = best.report.issues.some((x) => x.code === 'word_count') ? repairTargetFactor(best.report.word_count, input.post_size) : 1;
+    const rescaled = factor !== 1 ? rescaledBlueprint(bp.picks, { bodyQuestions: input.plan.body_questions, faqQuestions: input.plan.faq_questions }, factor, pieces) : null;
+    log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${errorCodes(best.report.issues)} — ${why}` + (rescaled ? ` with targets ×${factor.toFixed(2)} (${rescaled.picks.writer_targets.join('/')})` : ''));
+    const second = await writeOnce(rescaled ? userFor(rescaled.block) : user);
+    if (rescaled) {
+      second.picks = rescaled.picks;
+      second.block = rescaled.block;
+    }
+    const better =
+      second.report.errors < best.report.errors ||
+      (second.report.errors === best.report.errors && rangeDistance(second.report.word_count, input.post_size) <= rangeDistance(best.report.word_count, input.post_size));
+    if (better) best = second;
+    return better;
+  };
+
+  // ------------------------------------------------------------ a structure only the Writer can fix
+  // A missing section, question, takeaway or numbered item: Repair may not add one, so it is
+  // written again, before Cleanup (which then runs once, on the draft that is kept). Cleanup's
+  // time is kept free: checking the facts matters more than the structure.
+  const repairMode = deps.repairMode ?? 'prompt';
+  let repaired = false;
+  const rewrite: NonNullable<ArticleV3Result['rewrite']> = { status: 'not_needed', codes: [], kept: null };
+  const broken = structuralIssues(best.report);
+  if (repairMode === 'prompt' && broken.length) {
+    rewrite.codes = [...new Set(broken.map((x) => x.code))];
+    const needMs = SECOND_RUN_MIN_MS + ((deps.cleanupMode ?? 'on') === 'off' ? 0 : AUDIT_STEP_MIN_MS);
+    if (timeLeft() < needMs) {
+      rewrite.status = 'skipped';
+      log(`[content-v3] rewrite run=${deps.runId ?? '-'} codes=${rewrite.codes.join(',')} skipped (deadline: ${Math.round(timeLeft() / 1000)} s left)`);
+    } else {
+      try {
+        const better = await writeAgain('writing again (Repair cannot change the structure)');
+        repaired = true;
+        rewrite.status = 'ok';
+        rewrite.kept = better ? 'rewrite' : 'first';
+        log(`[content-v3] rewrite run=${deps.runId ?? '-'} codes=${rewrite.codes.join(',')} kept=${rewrite.kept} errors=${best.report.errors}`);
+      } catch (err) {
+        rewrite.status = 'failed';
+        log(`[content-v3] rewrite run=${deps.runId ?? '-'} failed: ${err instanceof Error ? err.message : String(err)} — keeping the first article`);
+      }
+    }
+  }
   // 7.9: facts_used "from" is a source token, an owner answer ID, anything_else or business.
   const badFrom = best.json.facts_used.map((f) => String(f.from ?? '')).filter((f) => !/^(S\d+|O\d+|anything_else|business)$/.test(f));
   if (badFrom.length) log(`[content-v3] writer run=${deps.runId ?? '-'} facts_used.from not in the contract: ${[...new Set(badFrom)].slice(0, 5).join(', ')}`);
@@ -402,7 +466,7 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
   // ------------------------------------------------------------ Cleanup (#11)
   const auditData: AuditDataInput = {
     nicheProfile: niche.block,
-    blueprint: bp.block,
+    blueprint: best.block,
     title: input.title,
     seed_keyword: input.seed_keyword,
     language: input.language,
@@ -451,8 +515,6 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     log,
     now,
   });
-  const timeLeft = () => (deps.deadlineAt === undefined ? Infinity : deps.deadlineAt - now());
-
   const cleanupMode = deps.cleanupMode ?? 'on';
   let audit: CleanupAudit | null = null;
   let cleanupCost: number | null = 0;
@@ -496,14 +558,12 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
   }
 
   // ------------------------------------------------------------ Repair (#12), once
-  const repairMode = deps.repairMode ?? 'prompt';
   const swapFailed = audit?.swap_test.pass === false;
   let repairCost: number | null = 0;
   const repairUsage: unknown[] = [];
-  let repaired = false;
   const repair: ArticleV3Result['repair'] = { ran: false, mode: repairMode, status: 'not_needed', failures: [], not_fixed: [], kept: null };
   if ((!best.report.passed || swapFailed) && repairMode !== 'off') {
-    const codes = best.report.issues.filter((x) => x.severity === 'error').map((x) => x.code).join(',');
+    const codes = errorCodes(best.report.issues);
     if (!swapFailed && skipSecondRun(best.report, Object.keys(sources).length)) {
       repair.status = 'skipped';
       log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — repair skipped (regulated sources need research: ${Object.keys(sources).length} source(s))`);
@@ -515,7 +575,9 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
         return { ...item, message: notFixedMessage(item) };
       };
       const undersize = isUndersize(best.report, input.post_size);
-      const failures = failuresFrom(best.report.issues.filter((x) => !(undersize && x.code === 'word_count')), swapFailed, audit?.swap_test.reason);
+      // The same for the structure (ValidatorIssue.fix): reported in the validator's own words.
+      const structureItems = (r: ValidatorReport) => structuralIssues(r).map((x) => ({ check: x.code, reason: x.detail ?? '', message: x.message }));
+      const failures = failuresFrom(best.report.issues.filter((x) => !x.fix && !(undersize && x.code === 'word_count')), swapFailed, audit?.swap_test.reason);
       // A2 again on what is left once the shortfall is taken out: "regulated sources" alone, with
       // fewer than 3 sources, is nothing Repair can fix (independent audit N-1: a too-short
       // regulated article with no research went to Repair for it, $0.20 and 49 s for nothing).
@@ -523,11 +585,15 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
       const onlyRegulated = !swapFailed && failures.length > 0 && failures.every((f) => f.check === 'regulated_sources') && nSources < 3;
       if (!failures.length || onlyRegulated) {
         repair.status = 'skipped';
-        repair.not_fixed = undersize ? [shortItem(best.report)] : [];
+        repair.not_fixed = [...(undersize ? [shortItem(best.report)] : []), ...structureItems(best.report)];
+        const left = errorCodes(best.report.issues.filter((x) => x.fix));
         log(
           `[content-v3] repair run=${deps.runId ?? '-'} skipped: ` +
-            (onlyRegulated ? `regulated sources need research (${nSources} source(s))${undersize ? '; ' : ''}` : '') +
-            (undersize ? `the article is too short (${best.report.word_count} words; this size needs ${lo} to ${hi}); reported, not padded (10.5)` : ''),
+            [
+              onlyRegulated ? `regulated sources need research (${nSources} source(s))` : '',
+              undersize ? `the article is too short (${best.report.word_count} words; this size needs ${lo} to ${hi}); reported, not padded (10.5)` : '',
+              left ? `the structure differs from the plan (${left}); Repair may not change it` : '',
+            ].filter(Boolean).join('; '),
         );
       } else if (timeLeft() < AUDIT_STEP_MIN_MS) {
         repair.status = 'skipped';
@@ -559,6 +625,7 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
             if (better) best = { ...best, html: r.html, report: next };
           }
           if (isUndersize(best.report, input.post_size) && !repair.not_fixed.some((x) => x.check === 'word_count')) repair.not_fixed.push(shortItem(best.report));
+          repair.not_fixed.push(...structureItems(best.report).filter((x) => !repair.not_fixed.some((y) => y.check === x.check)));
           log(
             `[content-v3] repair run=${deps.runId ?? '-'} failures=${failures.map((f) => f.check).join(',')} status=${repair.status} kept=${repair.kept} ` +
               `integrity=${integrity.ok ? 'ok' : `broken items=[${integrity.broken.map((b) => b.item).join(',')}]`} not_fixed=${notFixed.map((x) => `${x.check}:${x.reason}`).join(',') || '-'} ` +
@@ -575,20 +642,12 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
         repair.status = 'skipped';
         log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — second run skipped (deadline: ${Math.round((deps.deadlineAt - now()) / 1000)} s left)`);
       } else {
-        const factor = best.report.issues.some((x) => x.code === 'word_count') ? repairTargetFactor(best.report.word_count, input.post_size) : 1;
-        const rescaled = factor !== 1 ? rescaledBlueprint(bp.picks, { bodyQuestions: input.plan.body_questions, faqQuestions: input.plan.faq_questions }, factor, pieces) : null;
-        log(`[content-v3] validator run=${deps.runId ?? '-'} errors=${best.report.errors} codes=${codes} — writing once more (U2)` + (rescaled ? ` with targets ×${factor.toFixed(2)} (${rescaled.picks.writer_targets.join('/')})` : ''));
         repair.ran = true;
         try {
-          const second = await writeOnce(rescaled ? userFor(rescaled.block) : user);
-          if (rescaled) second.picks = rescaled.picks;
+          const better = await writeAgain('writing once more (U2)');
           repaired = true;
-          const better =
-            second.report.errors < best.report.errors ||
-            (second.report.errors === best.report.errors && rangeDistance(second.report.word_count, input.post_size) <= rangeDistance(best.report.word_count, input.post_size));
           repair.kept = better ? 'repair' : 'previous';
           repair.status = 'ok';
-          if (better) best = second;
         } catch (err) {
           repair.status = 'failed';
           log(`[content-v3] repair run failed run=${deps.runId ?? '-'}: ${err instanceof Error ? err.message : String(err)} — keeping the first article`);
@@ -619,7 +678,7 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
 
   log(
     `[content-v3] article run=${deps.runId ?? '-'} type=${article_type} size=${input.post_size} proof=${proof_level} words=${best.report.word_count} ` +
-      `validator=${best.report.passed ? 'pass' : `fail(${best.report.errors})`} cleanup=${cleanup.status} repair=${repair.ran ? `${repair.status}/${repair.kept ?? '-'}` : repair.status} links=${linked.report.linked.length} ` +
+      `validator=${best.report.passed ? 'pass' : `fail(${best.report.errors})`}${rewrite.status === 'not_needed' ? '' : ` rewrite=${rewrite.status}/${rewrite.kept ?? '-'}`} cleanup=${cleanup.status} repair=${repair.ran ? `${repair.status}/${repair.kept ?? '-'}` : repair.status} links=${linked.report.linked.length} ` +
       `fingerprint=${bp.fingerprint} redraws=${bp.redraws}`,
   );
 
@@ -642,6 +701,7 @@ export async function generateArticleV3(input: ArticleV3Input, deps: ArticleV3De
     writer_attempts: writerAttempts,
     audit,
     cleanup,
+    rewrite,
     repair,
     owner_answers: {
       used: (audit?.owner_answers_used ?? best.json.facts_used.map((f) => String(f.from ?? '')))

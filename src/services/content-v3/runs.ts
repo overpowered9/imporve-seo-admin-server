@@ -69,6 +69,8 @@ export interface RunsStore {
   refundDone(id: number, ok: boolean): Promise<void>;
   /** Every run of one session key, newest first (admin trail). */
   bySession(session_key: string, limit?: number): Promise<RunRow[]>;
+  /** One click's run (POST /article/status): what became of it. */
+  byRequest(userId: number, sessionKey: string, requestId: string): Promise<RunRow | null>;
   /** Deletes runs older than this many days; returns how many. */
   purge(olderThanDays: number): Promise<number>;
   /**
@@ -170,6 +172,10 @@ export function createMemoryRunsStore(now: () => number = () => Date.now()): Run
     },
     async bySession(session_key, limit = 20) {
       return rows.filter((r) => r.session_key === session_key).slice().reverse().slice(0, limit).map((r) => structuredClone(r));
+    },
+    async byRequest(userId, sessionKey, requestId) {
+      const r = rows.find((x) => x.user_id === userId && x.session_key === sessionKey && x.request_id === requestId);
+      return r ? structuredClone(r) : null;
     },
     async purge(olderThanDays) {
       const cutoff = now() - olderThanDays * 86_400_000;
@@ -330,6 +336,10 @@ export function createPostgresRunsStore(sql: SqlLike): RunsStore {
     async bySession(session_key, limit = 20) {
       const rows = await sql`SELECT * FROM content_v3_runs WHERE session_key = ${session_key} ORDER BY created_at DESC LIMIT ${limit}`;
       return rows.map(toRow);
+    },
+    async byRequest(userId, sessionKey, requestId) {
+      const rows = await sql`SELECT * FROM content_v3_runs WHERE user_id = ${userId} AND session_key = ${sessionKey} AND request_id = ${requestId} LIMIT 1`;
+      return rows[0] ? toRow(rows[0] as Record<string, unknown>) : null;
     },
     async purge(olderThanDays) {
       const rows = await sql`
