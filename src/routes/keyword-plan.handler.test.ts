@@ -2,7 +2,7 @@ import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RequestHandler } from 'express';
 import { startTestApp, type TestApp } from '../test/helpers/http-app.js';
-import { createKeywordPlanSiteRouter, createKeywordPlanUserRouter, businessCoordinate, planAreaFor, PLAN_INSUFFICIENT_CODE } from './keyword-plan.handler.js';
+import { createKeywordPlanAdminRouter, createKeywordPlanSiteRouter, createKeywordPlanUserRouter, businessCoordinate, planAreaFor, PLAN_INSUFFICIENT_CODE } from './keyword-plan.handler.js';
 import { FINDER_DAILY_LIMIT_CODE } from './keyword-finder.handler.js';
 import { createMemoryPlanStore, type PlanStore } from '../models/keyword-plans.js';
 import { createMemoryFinderUsage } from '../models/keyword-finder-usage.js';
@@ -230,5 +230,89 @@ describe('helpers', () => {
     assert.deepEqual(planAreaFor('us', { kind: 'statewide', towns: [], states: ['FL', 'GA'] }, 'Florida and Georgia').state_names, ['Florida', 'Georgia']);
     assert.equal(businessCoordinate('ca', { kind: 'towns', towns: ['Toronto'], states: [] }), null);
     assert.equal(businessCoordinate('us', { kind: 'nationwide', towns: [], states: [] }), null);
+  });
+});
+
+describe('admin plan tester (/keyword-finder/plans)', () => {
+  const ADMIN_PATH = '/api/v1/keyword-finder/plans';
+  const adminAuth: RequestHandler = (req, res, next) => (req.header('x-admin') === 'yes' ? next() : res.status(401).json({ success: false }));
+  const ADMIN = { 'x-admin': 'yes' };
+
+  function buildAdmin(store: PlanStore = createMemoryPlanStore()) {
+    const jobs: Array<Promise<void>> = [];
+    const discovered: unknown[] = [];
+    const geo = {
+      async countryLocationCode() { return 2840; },
+      async searchLocations() { return [TAMPA]; },
+      async resolveLadder() { return [TAMPA]; },
+    } as unknown as GeoService;
+    const router = createKeywordPlanAdminRouter({
+      auth: adminAuth,
+      configured: () => true,
+      finder: () => ({ discover: async (p: unknown) => { discovered.push(p); return result([item('roof repair tampa'), item('roof leak repair')]); } }) as never,
+      geo: () => geo,
+      store: () => store,
+      checker: () => ({ check: async (k: string) => signal(k), spent: () => 0.0035 }),
+      background: (job) => { jobs.push(job()); },
+      log: () => {},
+    });
+    return { router, store, jobs, discovered };
+  }
+
+  test('admins only', async () => {
+    const b = buildAdmin();
+    app = await startTestApp([[ADMIN_PATH, b.router]]);
+    assert.equal((await app.post(ADMIN_PATH, BODY, {})).status, 401);
+    assert.equal((await app.get(ADMIN_PATH, {})).status, 401);
+  });
+
+  test('runs a real plan, free, with every figure: score parts, page-one evidence, costs, the user view and the search', async () => {
+    const b = buildAdmin();
+    app = await startTestApp([[ADMIN_PATH, b.router]]);
+    const r = await app.post(ADMIN_PATH, BODY, ADMIN);
+    assert.equal(r.status, 202);
+    assert.equal(r.body.data.plan_id, 1);
+    await Promise.all(b.jobs);
+    const p = b.discovered[0] as Record<string, any>;
+    assert.equal(p.google_ideas.location_code, TAMPA.location_code, 'the same search as the plugin: Google ideas at the business city');
+    assert.equal(p.place_filter.kind, 'towns');
+
+    const got = await app.get(`${ADMIN_PATH}/1`, ADMIN);
+    assert.equal(got.status, 200);
+    const d = got.body.data;
+    assert.equal(d.plan.status, 'ready');
+    assert.equal(d.plan.source, 'admin');
+    assert.equal(d.plan.credits_charged, 0);
+    assert.ok(d.plan.dataforseo_cost_usd > 0);
+    assert.equal(typeof d.items[0].score, 'number');
+    assert.equal(d.items[0].score_parts.page_one.top.length, 10);
+    assert.equal(d.items[0].score_parts.page_one.map_pack, true);
+    assert.equal(d.user_view.items[0].page_label, 'Service page');
+    assert.equal(d.search.items.length, 2, 'the full search behind the plan');
+
+    const list = await app.get(ADMIN_PATH, ADMIN);
+    assert.equal(list.body.data[0].source, 'admin');
+    assert.equal(list.body.data[0].pages, d.items.length);
+  });
+
+  test("lists real sites' plans too, and opens one (without the search, which only admin plans keep)", async () => {
+    const store = createMemoryPlanStore();
+    const id = await store.create({ user_id: 3, website_id: 7, seed: 'gutters', country_iso: 'us', service_area: {}, area_label: 'Tampa, FL', business: null, credits_charged: 14, rank_location_code: 1015214 });
+    const b = buildAdmin(store);
+    app = await startTestApp([[ADMIN_PATH, b.router]]);
+    const list = await app.get(ADMIN_PATH, ADMIN);
+    assert.equal(list.body.data[0].source, 'site');
+    assert.equal(list.body.data[0].website_id, 7);
+    const got = await app.get(`${ADMIN_PATH}/${id}`, ADMIN);
+    assert.equal(got.body.data.plan.source, 'site');
+    assert.equal(got.body.data.search, null);
+    assert.equal((await app.get(`${ADMIN_PATH}/999`, ADMIN)).status, 404);
+  });
+
+  test('a bad body is refused before anything runs', async () => {
+    const b = buildAdmin();
+    app = await startTestApp([[ADMIN_PATH, b.router]]);
+    assert.equal((await app.post(ADMIN_PATH, { seed: '' }, ADMIN)).status, 400);
+    assert.equal(b.discovered.length, 0);
   });
 });

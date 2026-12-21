@@ -141,6 +141,28 @@ describe('POST /discover', () => {
     assert.equal(calls[0].language_code, 'en');
   });
 
+  test('a service area searches as the plugin does: area volumes, the place filter and Google ideas; it wins over location_code', async () => {
+    const { router, calls } = build();
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    const r = await app.post(
+      '/api/v1/keyword-finder/discover',
+      { seed: 'roof repair', location_code: 1026201, service_area: { kind: 'towns', towns: ['Austin, TX'] }, state_hint: 'TX' },
+      { Authorization: 'Bearer admin' },
+    );
+    assert.equal(r.status, 200);
+    assert.equal(calls[0].location_code, AUSTIN.location_code, 'the area, not the location_code');
+    assert.equal(calls[0].place_filter?.kind, 'towns');
+    assert.equal(calls[0].google_ideas?.location_code, AUSTIN.location_code);
+  });
+
+  test('without a service area nothing changes: no place filter, no Google ideas', async () => {
+    const { router, calls } = build();
+    app = await startTestApp([['/api/v1/keyword-finder', router]]);
+    await app.post('/api/v1/keyword-finder/discover', { seed: 'x', location_code: 1026201 }, { Authorization: 'Bearer admin' });
+    assert.equal(calls[0].place_filter, undefined);
+    assert.equal(calls[0].google_ideas, undefined);
+  });
+
   test('defaults to a national list when no location is given', async () => {
     const { router, calls } = build();
     app = await startTestApp([['/api/v1/keyword-finder', router]]);

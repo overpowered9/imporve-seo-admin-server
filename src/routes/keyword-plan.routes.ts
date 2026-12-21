@@ -27,7 +27,8 @@ import { createModelPlacement } from '../services/keyword-data/keyword-plan-grou
 import { relevanceModel } from '../services/keyword-data/keyword-relevance.default.js';
 import { getRankTracker } from '../services/keyword-data/rank-tracker.default.js';
 import { sweepStalePlans } from '../services/keyword-data/keyword-plan.runner.js';
-import { createKeywordPlanSiteRouter, createKeywordPlanUserRouter } from './keyword-plan.handler.js';
+import { createKeywordPlanAdminRouter, createKeywordPlanSiteRouter, createKeywordPlanUserRouter } from './keyword-plan.handler.js';
+import { requireAdmin } from '../middleware/adminAuth.middleware.js';
 
 export function planChargingOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return String(env.KEYWORD_PLAN_CHARGING ?? '').trim().toLowerCase() === 'on';
@@ -52,6 +53,19 @@ export const sitePlanRouter = createKeywordPlanSiteRouter({
     refund: (userId, amount, reason, websiteId) => refundCredits(userId, ISEO_CREDIT_TYPE, amount, reason, websiteId),
   },
   track: async (t) => (await getRankTracker().addTarget({ ...t, language_code: 'en' })).id ?? null,
+});
+
+/** Admin plan tester (mounted at /keyword-finder/plans): real plans, no credits, no daily cap. */
+export const adminPlanRouter = createKeywordPlanAdminRouter({
+  auth: requireAdmin,
+  configured: isKeywordFinderConfigured,
+  finder: getKeywordFinderService,
+  geo: getGeoService,
+  nearMeTerms: () => nearMeTermsFromEnv(),
+  searches: () => liveFinderSearchLog(),
+  store: livePlanStore,
+  checker: (where) => createCachedCheck({ serp: createSerpSignalService({ client: getSerpClient() }), cache: liveSerpCache() }, where),
+  placer: (ctx) => createModelPlacement({ model: relevanceModel(), ctx }),
 });
 
 const userRouter = Router();

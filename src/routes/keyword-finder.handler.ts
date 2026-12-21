@@ -72,6 +72,13 @@ export const discoverRequestSchema = z.object({
     .positive('location_code must be a positive Google location code')
     .optional(),
   language_code: languageCodeSchema,
+  /**
+   * Optional: search as the plugin does for this service area (towns / statewide / nationwide):
+   * volumes summed over the area, the other-place filter, Google's ideas at the business city and
+   * the small-town estimate. Overrides location_code.
+   */
+  service_area: z.lazy(() => serviceAreaSchema).optional(),
+  state_hint: z.string().trim().max(40).optional(),
   mode: z.enum(['list', 'recommend'], { invalid_type_error: 'mode must be "list" or "recommend"' }).default('list'),
   /** Opt-in and paid: one SERP call per checked row. Never on by default. */
   serp_check: z.enum(['off', 'top'], { invalid_type_error: 'serp_check must be "off" or "top"' }).default('off'),
@@ -358,7 +365,7 @@ export function createKeywordFinderRouter(deps: KeywordFinderDeps): Router {
       user_id: null,
       seed: body.seed,
       country_iso: body.country_iso,
-      requested_town: null,
+      requested_town: body.service_area ? describeServiceArea(body.service_area) : null,
       requested_location_code: body.location_code ?? null,
       mode: body.mode,
       list_limit: body.limit ?? null,
@@ -370,11 +377,24 @@ export function createKeywordFinderRouter(deps: KeywordFinderDeps): Router {
       // Labs takes a country code, so it is resolved here rather than trusted from the request:
       // a caller that could choose it could point a "national" figure at the wrong nation.
       const countryCode = await geo().countryLocationCode(body.country_iso);
+      // A service area: resolved exactly as the plugin's search resolves it.
+      const area = body.service_area;
+      const resolved = area ? await resolveServiceArea(geo(), body.country_iso, area, body.state_hint) : null;
+      const codes = resolved?.volume_location_codes ?? [];
       const result = await finder().discover({
         seed: body.seed,
         country_iso: body.country_iso,
         country_location_code: countryCode,
-        location_code: body.location_code,
+        location_code: resolved ? (codes.length === 1 ? codes[0] : undefined) : body.location_code,
+        ...(resolved && area
+          ? {
+              location_codes: codes.length > 1 ? codes : undefined,
+              serp_location_code: resolved.serp_location_code ?? undefined,
+              area_estimate: areaEstimateFor(body.country_iso, resolved, body.state_hint) ?? undefined,
+              place_filter: placeFilterFor(body.country_iso, area, body.state_hint) ?? undefined,
+              google_ideas: { location_code: resolved.serp_location_code ?? codes[0] ?? countryCode },
+            }
+          : {}),
         language_code: body.language_code,
         mode: body.mode,
         limit: body.limit,

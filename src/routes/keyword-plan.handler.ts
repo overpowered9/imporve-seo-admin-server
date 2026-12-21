@@ -38,6 +38,7 @@ import type { BuildPlanDeps } from '../services/keyword-data/keyword-plan.js';
 import type { PlanStore } from '../models/keyword-plans.js';
 import { searchRecordFromResult, type SearchMeta } from '../models/keyword-finder-searches.js';
 import type { BusinessContext } from '../services/keyword-data/keyword-relevance.js';
+import type { FinderResult } from '../services/keyword-data/keyword-finder.service.js';
 import { findPlace } from '../services/geo-data/us-places.js';
 import { parseTown, stateName } from '../services/search-data/towns.js';
 
@@ -93,9 +94,102 @@ export function businessCoordinate(countryIso: string, area: ReturnType<typeof s
   return p ? `${p.lat.toFixed(6)},${p.lon.toFixed(6)},10000` : null;
 }
 
-export function createKeywordPlanSiteRouter(deps: KeywordPlanSiteDeps): Router {
-  const { auth, rateLimit, finder, geo, configured, usage, dailyLimit, searches, store, log = (l: string) => console.log(l) } = deps;
+type PlanBody = z.infer<typeof siteDiscoverRequestSchema>;
+type StartDeps = Pick<KeywordPlanSiteDeps, 'finder' | 'geo' | 'searches' | 'store' | 'checker' | 'placer' | 'nearMeTerms' | 'background' | 'log'>;
+
+/**
+ * Create the plan row and run the plan in the background (site and admin alike). Returns the plan
+ * id, or null when it could not start (nothing paid was called yet).
+ */
+export async function startPlan(
+  deps: StartDeps,
+  body: PlanBody,
+  ctx: { userId: number; websiteId: number; source: 'site' | 'admin'; price: number; charge: PlanCharge | null; onResult?: (r: FinderResult, planId: number) => void },
+): Promise<number | null> {
+  const { finder, geo, searches, store } = deps;
+  const log = deps.log ?? ((l: string) => console.log(l));
   const background = deps.background ?? ((job) => void job());
+  const area = serviceAreaFromRequest(body);
+  let planId: number;
+  let country: number;
+  let resolved: Awaited<ReturnType<typeof resolveServiceArea>>;
+  try {
+    country = await geo().countryLocationCode(body.country_iso);
+    resolved = await resolveServiceArea(geo(), body.country_iso, area, body.state_hint);
+    planId = await store().create({
+      user_id: ctx.userId,
+      website_id: ctx.websiteId,
+      seed: body.seed,
+      country_iso: body.country_iso,
+      service_area: area,
+      area_label: resolved.label,
+      business: body.business ?? null,
+      credits_charged: ctx.price,
+      rank_location_code: resolved.serp_location_code ?? country,
+    });
+  } catch (err) {
+    log(`[keyword-plan] could not start: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+
+  const started = Date.now();
+  const codes = resolved.volume_location_codes;
+  const where = { location_code: resolved.serp_location_code ?? country, location_coordinate: businessCoordinate(body.country_iso, area, body.state_hint), language_code: body.language_code };
+  const checker = deps.checker(where);
+  const meta = (): SearchMeta => ({
+    source: ctx.source,
+    website_id: ctx.websiteId || null,
+    user_id: ctx.userId || null,
+    seed: body.seed,
+    country_iso: body.country_iso,
+    requested_town: `plan ${planId}: ${describeServiceArea(area)}`,
+    requested_location_code: codes[0] ?? null,
+    mode: SITE_SEARCH.mode,
+    list_limit: SITE_SEARCH.limit,
+    serp_check: 'off',
+    business: body.business ?? null,
+    duration_ms: Date.now() - started,
+  });
+  background(() =>
+    runPlan(planId, {
+      store: store(),
+      discover: () =>
+        finder().discover({
+          seed: body.seed,
+          country_iso: body.country_iso,
+          country_location_code: country,
+          location_code: codes.length === 1 ? codes[0] : undefined,
+          location_codes: codes.length > 1 ? codes : undefined,
+          serp_location_code: resolved.serp_location_code ?? undefined,
+          area_estimate: areaEstimateFor(body.country_iso, resolved, body.state_hint) ?? undefined,
+          place_filter: placeFilterFor(body.country_iso, area, body.state_hint) ?? undefined,
+          google_ideas: { location_code: resolved.serp_location_code ?? codes[0] ?? country },
+          language_code: body.language_code,
+          mode: SITE_SEARCH.mode,
+          limit: SITE_SEARCH.limit,
+          // The plan runs its own page-one checks (mobile, cached), per page rather than per row.
+          serp_check: 'off',
+          business: body.business,
+          near_me_terms: deps.nearMeTerms?.(),
+        }),
+      onResult: (result) => {
+        recordSearch(searches, () => searchRecordFromResult(meta(), result), log);
+        ctx.onResult?.(result, planId);
+      },
+      area: planAreaFor(body.country_iso, area, resolved.label, body.state_hint),
+      check: checker.check,
+      checkSpent: checker.spent,
+      place: deps.placer && body.business ? deps.placer(body.business) : undefined,
+      ignoreWords: ignoreWordsFor(body.seed, body.business?.niche, body.business?.business_type),
+      charge: ctx.charge,
+      log,
+    }),
+  );
+  return planId;
+}
+
+export function createKeywordPlanSiteRouter(deps: KeywordPlanSiteDeps): Router {
+  const { auth, rateLimit, configured, usage, dailyLimit, store, log = (l: string) => console.log(l) } = deps;
   const router = Router();
   const guards: RequestHandler[] = rateLimit ? [auth, rateLimit] : [auth];
   const who = (req: unknown) => {
@@ -156,84 +250,14 @@ export function createKeywordPlanSiteRouter(deps: KeywordPlanSiteDeps): Router {
     const charge: PlanCharge | null =
       price > 0 ? { user_id: userId, website_id: websiteId, amount: price, refund: (why) => deps.billing!.refund(userId, price, why, websiteId) } : null;
 
-    const area = serviceAreaFromRequest(body);
-    let planId: number;
-    let country: number;
-    let resolved: Awaited<ReturnType<typeof resolveServiceArea>>;
-    try {
-      country = await geo().countryLocationCode(body.country_iso);
-      resolved = await resolveServiceArea(geo(), body.country_iso, area, body.state_hint);
-      planId = await store().create({
-        user_id: userId,
-        website_id: websiteId,
-        seed: body.seed,
-        country_iso: body.country_iso,
-        service_area: area,
-        area_label: resolved.label,
-        business: body.business ?? null,
-        credits_charged: price,
-        rank_location_code: resolved.serp_location_code ?? country,
-      });
-    } catch (err) {
-      log(`[keyword-plan] could not start: ${err instanceof Error ? err.message : String(err)}`);
+    const started = await startPlan(deps, body, { userId, websiteId, source: 'site', price, charge });
+    if (!started) {
       if (charge) await charge.refund('Keyword plan could not start').catch(() => {});
       await releaseDay();
       res.status(500).json({ success: false, error: 'The plan could not be started. Please try again.', code: 'KEYWORD_PLAN_ERROR' });
       return;
     }
-
-    res.status(202).json({ success: true, data: { plan_id: planId, status: 'running', credits_charged: price } });
-
-    const started = Date.now();
-    const codes = resolved.volume_location_codes;
-    const where = { location_code: resolved.serp_location_code ?? country, location_coordinate: businessCoordinate(body.country_iso, area, body.state_hint), language_code: body.language_code };
-    const checker = deps.checker(where);
-    const meta = (): SearchMeta => ({
-      source: 'site',
-      website_id: websiteId,
-      user_id: userId,
-      seed: body.seed,
-      country_iso: body.country_iso,
-      requested_town: `plan ${planId}: ${describeServiceArea(area)}`,
-      requested_location_code: codes[0] ?? null,
-      mode: SITE_SEARCH.mode,
-      list_limit: SITE_SEARCH.limit,
-      serp_check: 'off',
-      business: body.business ?? null,
-      duration_ms: Date.now() - started,
-    });
-    background(() =>
-      runPlan(planId, {
-        store: store(),
-        discover: () =>
-          finder().discover({
-            seed: body.seed,
-            country_iso: body.country_iso,
-            country_location_code: country,
-            location_code: codes.length === 1 ? codes[0] : undefined,
-            location_codes: codes.length > 1 ? codes : undefined,
-            serp_location_code: resolved.serp_location_code ?? undefined,
-            area_estimate: areaEstimateFor(body.country_iso, resolved, body.state_hint) ?? undefined,
-            place_filter: placeFilterFor(body.country_iso, area, body.state_hint) ?? undefined,
-            google_ideas: { location_code: resolved.serp_location_code ?? codes[0] ?? country },
-            language_code: body.language_code,
-            mode: SITE_SEARCH.mode,
-            limit: SITE_SEARCH.limit,
-            // The plan runs its own page-one checks (mobile, cached), per page rather than per row.
-            serp_check: 'off',
-            business: body.business,
-            near_me_terms: deps.nearMeTerms?.(),
-          }),
-        onResult: (result) => recordSearch(searches, () => searchRecordFromResult(meta(), result), log),
-        area: planAreaFor(body.country_iso, area, resolved.label, body.state_hint),
-        check: checker.check,
-        checkSpent: checker.spent,
-        place: deps.placer && body.business ? deps.placer(body.business) : undefined,
-        ignoreWords: ignoreWordsFor(body.seed, body.business?.niche, body.business?.business_type),
-        charge,
-        log,
-      }),
-    );
+    res.status(202).json({ success: true, data: { plan_id: started, status: 'running', credits_charged: price } });
   });
 
   router.get('/', auth, async (req, res) => {
@@ -358,6 +382,97 @@ export function createKeywordPlanUserRouter(deps: { auth: RequestHandler; store:
       return;
     }
     res.json({ success: true, data: { ...planView(got.plan, got.items), website_id: got.plan.website_id } });
+  });
+
+  return router;
+}
+
+/**
+ * Admin (requireAdmin), for testing plans from the admin panel:
+ *   POST /api/v1/keyword-finder/plans        the same body as the plugin's → 202 { plan_id }. A real
+ *                                            plan: every paid call runs, but no credits and no daily cap.
+ *   GET  /api/v1/keyword-finder/plans        every plan (admin tests and real sites), newest first
+ *   GET  /api/v1/keyword-finder/plans/:id    one plan with every figure: score parts, chance, page-one
+ *                                            evidence, costs, what the user sees, and (for plans made
+ *                                            here since the last restart) the full search behind it
+ */
+export interface KeywordPlanAdminDeps extends StartDeps {
+  auth: RequestHandler;
+  configured: () => boolean;
+}
+
+/** The searches behind admin plans, kept in memory (the search log keeps the compact form). */
+const ADMIN_RESULTS_KEPT = 20;
+
+export function createKeywordPlanAdminRouter(deps: KeywordPlanAdminDeps): Router {
+  const router = Router();
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const results = new Map<number, FinderResult>();
+  const keep = (id: number, r: FinderResult) => {
+    results.set(id, r);
+    while (results.size > ADMIN_RESULTS_KEPT) results.delete(results.keys().next().value as number);
+  };
+
+  router.post('/', deps.auth, async (req, res) => {
+    if (!deps.configured()) {
+      res.status(503).json({ success: false, error: 'Keyword data is not configured on this server.', code: 'KEYWORD_FINDER_NOT_CONFIGURED' });
+      return;
+    }
+    const parsed = siteDiscoverRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json(validationErrorBody(parsed.error));
+      return;
+    }
+    const id = await startPlan(deps, parsed.data, {
+      userId: 0,
+      websiteId: 0,
+      source: 'admin',
+      price: 0,
+      charge: null,
+      onResult: (r, planId) => keep(planId, r),
+    });
+    if (!id) {
+      res.status(500).json({ success: false, error: 'The plan could not be started.', code: 'KEYWORD_PLAN_ERROR' });
+      return;
+    }
+    res.status(202).json({ success: true, data: { plan_id: id, status: 'running' } });
+  });
+
+  router.get('/', deps.auth, async (_req, res) => {
+    try {
+      const plans = await deps.store().list({}, 50);
+      res.json({
+        success: true,
+        data: plans.map((p) => ({
+          id: p.id, created_at: p.created_at, finished_at: p.finished_at, status: p.status, stage: p.stage, error: p.error,
+          source: p.website_id ? 'site' : 'admin', website_id: p.website_id || null, user_id: p.user_id || null,
+          seed: p.seed, area_label: p.area_label, pages: p.items, written: p.generated, published: p.published,
+          credits_charged: p.credits_charged, credits_refunded: p.credits_refunded,
+          dataforseo_cost_usd: p.dataforseo_cost_usd, ai_cost_usd: p.ai_cost_usd,
+        })),
+      });
+    } catch (err) {
+      log(`[keyword-plan] admin list failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ success: false, error: 'Could not load plans.' });
+    }
+  });
+
+  router.get('/:id', deps.auth, async (req, res) => {
+    const id = idParam(req.params.id);
+    const got = id ? await deps.store().get(id, {}).catch(() => null) : null;
+    if (!got) {
+      res.status(404).json({ success: false, error: 'Plan not found.' });
+      return;
+    }
+    res.json({
+      success: true,
+      data: {
+        plan: { ...got.plan, source: got.plan.website_id ? 'site' : 'admin' },
+        items: got.items,
+        user_view: planView(got.plan, got.items),
+        search: results.get(got.plan.id) ?? null,
+      },
+    });
   });
 
   return router;

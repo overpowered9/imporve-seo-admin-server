@@ -112,7 +112,14 @@ describe('score and label', () => {
     const main = item('roof repair tampa', { intent: 'commercial', estimated_demand: 300, cpc: 20 });
     const p = scorePage(main, [item('roof repair brandon', { estimated_demand: 100, cpc: 10 })], signal('roof repair tampa', { has_local_pack: true }), AREA, 20, {});
     assert.equal(p.page_type, 'service');
-    assert.deepEqual(p.score_parts, { demand: 400, intent: 1, chance: 0.5, customer_value: 1, adjustments: 1.2 });
+    const { page_one, ...figures } = p.score_parts;
+    assert.deepEqual(figures, { demand: 400, intent: 1, chance: 0.5, customer_value: 1, adjustments: 1.2 });
+    // Admin evidence: why the chance is what it is, one entry per result.
+    assert.equal(page_one?.keyword, 'roof repair tampa');
+    assert.equal(page_one?.map_pack, true);
+    assert.equal(page_one?.top.length, 10);
+    assert.equal(page_one?.beatable, 5);
+    assert.ok(page_one?.top.every((r) => ['ugc', 'thin', 'other_place', 'hard', 'local_firm'].includes(r.kind)));
     assert.equal(p.score, 240);
     assert.equal(p.demand_label, 'Proven');
     assert.ok(p.local_details.some((d) => /Tampa/.test(d)));

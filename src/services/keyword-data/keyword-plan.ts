@@ -87,6 +87,30 @@ export interface PageOne {
   local_results: number;
   beatable: number;
   hard: number;
+  /** Each result and how it was read (admin: why the chance is what it is). */
+  top: PageOneResult[];
+}
+
+/** One page-one result as the plan read it. */
+export interface PageOneResult {
+  rank: number;
+  site: string;
+  title: string | null;
+  /** ugc/thin/other_place: beatable · hard: a big national site · local_firm: counts half (site strength is Phase 2). */
+  kind: 'ugc' | 'thin' | 'other_place' | 'hard' | 'local_firm';
+  in_area: boolean;
+}
+
+/** What page one showed for a page, kept with its score (admin only; never sent to users). */
+export interface PageOneEvidence {
+  keyword: string;
+  map_pack: boolean;
+  shopping_units: number;
+  ai_overview: boolean;
+  local_results: number;
+  beatable: number;
+  hard: number;
+  top: PageOneResult[];
 }
 
 /**
@@ -103,13 +127,21 @@ export function readPageOne(
   let local = 0;
   let beatable = 0;
   let hard = 0;
+  const read: PageOneResult[] = [];
   for (const r of top) {
     const text = `${r.title ?? ''} ${(r.page ?? '').replace(/[/.-]+/g, ' ')}`;
-    if (inArea(text)) local += 1;
-    if (r.is_ugc || hostMatches(r.site, THIN_SITES) || otherPlace(text)) beatable += 1;
-    else if (hostMatches(r.site, HARD_SITES)) hard += 1;
+    const in_area = inArea(text);
+    if (in_area) local += 1;
+    let kind: PageOneResult['kind'];
+    if (r.is_ugc) kind = 'ugc';
+    else if (hostMatches(r.site, THIN_SITES)) kind = 'thin';
+    else if (otherPlace(text)) kind = 'other_place';
+    else if (hostMatches(r.site, HARD_SITES)) kind = 'hard';
     // A local firm: its strength against the user's site is Phase 2. Half until then.
-    else beatable += 0.5;
+    else kind = 'local_firm';
+    if (kind === 'hard') hard += 1;
+    else beatable += kind === 'local_firm' ? 0.5 : 1;
+    read.push({ rank: r.rank, site: r.site, title: r.title ?? null, kind, in_area });
   }
   let page_type: PageType;
   if (signal.shopping_units > 0) page_type = 'skip';
@@ -118,7 +150,7 @@ export function readPageOne(
   else page_type = 'wider_article';
   // Fewer than ten results: the empty places are open.
   const open = Math.max(0, 10 - top.length);
-  return { page_type, chance: Math.min(1, (beatable + open) / 10), local_results: local, beatable, hard };
+  return { page_type, chance: Math.min(1, (beatable + open) / 10), local_results: local, beatable, hard, top: read };
 }
 
 // ---------- grouping ----------
@@ -208,7 +240,7 @@ export interface PlanPage {
   demand_measured: boolean;
   chance: number | null;
   score: number;
-  score_parts: { demand: number; intent: number; chance: number; customer_value: number; adjustments: number };
+  score_parts: { demand: number; intent: number; chance: number; customer_value: number; adjustments: number; page_one?: PageOneEvidence | null };
   outline: string[];
   local_details: string[];
   /** The map pack firms, for the Google Business to-do (service pages). */
@@ -288,10 +320,21 @@ export function scorePage(
   const all = [main, ...members];
   let page_type: PageType;
   let chance: number | null = null;
+  let page_one: PageOneEvidence | null = null;
   if (signal) {
     const p = readPageOne(signal, inArea, otherPlace);
     page_type = p.page_type;
     chance = p.chance;
+    page_one = {
+      keyword: main.keyword,
+      map_pack: !!signal.has_local_pack,
+      shopping_units: signal.shopping_units,
+      ai_overview: !!signal.has_ai_overview,
+      local_results: p.local_results,
+      beatable: p.beatable,
+      hard: p.hard,
+      top: p.top,
+    };
   } else {
     // Not checked: judged from the keywords. Hire intent → service page; a place named → local.
     const hire = all.some((i) => i.intent && HIRE_INTENTS.has(i.intent));
@@ -348,7 +391,7 @@ export function scorePage(
     demand_measured: measured,
     chance,
     score,
-    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments },
+    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments, page_one },
     outline,
     local_details,
     map_firms: page_type === 'service' ? (signal?.local_pack ?? []).slice(0, 3) : [],
