@@ -62,9 +62,17 @@ export interface SearchResults {
     long_tail: boolean;
     /** The first-page check's verdict on whether an article can win; null when not checked. */
     serp_ok: boolean | null;
+    /** Nathan's estimate (searches a month across the service area) and where it came from. */
+    est?: number | null;
+    est_src?: string | null;
+    /** Step 3: the same search worded another way, merged into this row. */
+    var?: string[];
+    /** Step 4: which list found it (labs, google_ideas, both). Absent when the ideas were not asked for. */
+    src?: string;
   }>;
   near_me: string[];
-  excluded: Array<{ k: string; customer_search: boolean | null; reason: string }>;
+  /** by: relevance (the AI check), other_place or firm_name (the free cleaning, step 3). Absent on older rows. */
+  excluded: Array<{ k: string; customer_search: boolean | null; reason: string; by?: string }>;
 }
 
 export interface SearchRecord extends SearchMeta {
@@ -150,9 +158,13 @@ export function searchRecordFromResult(meta: SearchMeta, result: FinderResult): 
         score: i.opportunity_score,
         long_tail: i.long_tail,
         serp_ok: i.serp ? i.serp.article_viable : null,
+        // Nathan's estimate, kept for the pilot (estimated order vs Search Console). Absent when not asked for.
+        ...(i.estimated_demand !== undefined ? { est: i.estimated_demand, est_src: i.demand_source ?? null } : {}),
+        ...(i.variants?.length ? { var: i.variants } : {}),
+        ...(i.found_by ? { src: i.found_by } : {}),
       })),
       near_me: result.near_me.map((i) => i.keyword),
-      excluded: result.excluded.map((e) => ({ k: e.keyword, customer_search: e.relevance.customer_search, reason: e.relevance.reason })),
+      excluded: result.excluded.map((e) => ({ k: e.keyword, customer_search: e.relevance.customer_search, reason: e.relevance.reason, by: e.dropped_by })),
     },
   };
 }

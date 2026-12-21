@@ -97,6 +97,7 @@ import { liveGenerateArticle, liveGenerateMeta } from '../services/writer/articl
 import { isContentV3Regeneration } from '../services/generation-history.js';
 import { reserveCredits, refundCredits, getLiveBalance, ISEO_CREDIT_TYPE } from '../models/user.models.js';
 import { priceOf, affordableWith } from '../services/credit-pricing.js';
+import { livePlanStore } from '../models/keyword-plans.js';
 import sql from '../data/db.js';
 import { researchBlock } from '../services/content-v3-steps/xml.js';
 import { runTestChain } from '../services/writer/test-chain.js';
@@ -223,6 +224,9 @@ router.use(
         RETURNING id
       `;
       return rows[0]?.id ?? null;
+    },
+    linkPlanItem: async (userId, itemId, generationId) => {
+      await livePlanStore().linkGeneration(itemId, userId, generationId);
     },
     disclaimerKeys: liveDisclaimerKeys,
     runs: lazyRuns,

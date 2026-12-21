@@ -271,6 +271,8 @@ export interface SerpOrganicParams {
   depth?: number;
   /** Default 1 (decided 30 Oct). */
   people_also_ask_click_depth?: number;
+  /** Default: DataForSEO's (desktop). The keyword plan checks page one as a phone sees it. */
+  device?: 'desktop' | 'mobile';
   /** Per-call timeout; the Labs default of 8 s is too short for a SERP call with a PAA click. */
   timeoutMs?: number;
 }
@@ -722,6 +724,7 @@ export function createDataForSeoClient(
       };
       if (params.location_coordinate) task.location_coordinate = params.location_coordinate;
       else task.location_code = params.location_code;
+      if (params.device) task.device = params.device;
       return request<DfsSerpResult>('serp_organic_advanced', SERP_ENDPOINTS.serp_organic_advanced, JSON.stringify([task]), params.timeoutMs ?? timeoutMs);
     },
     serpGoogleLocations(countryIso, opts) {

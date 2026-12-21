@@ -1,0 +1,347 @@
+/**
+ * Keyword Finder, step 3 "Clean" (docs/KEYWORD_ALGORITHM.md). Free: no provider call, no cost.
+ *
+ *   1. Merge variants: the same words in another order or number ("roof repair tampa",
+ *      "tampa roof repairs") with the same figures nationally and locally are one search to Google.
+ *      One row stays; the others are listed under it.
+ *   3. Other places: a search naming a town or state outside the saved service area is dropped.
+ *        towns       never drops a saved town; drops every other town, and other states
+ *        statewide   drops towns found in none of the saved states, and other states
+ *        nationwide  drops hire searches (commercial or transactional) that name any other place
+ *      A saved town is never dropped, whatever the kind.
+ *      US only, from the Census town list (geo-data/us-places.ts). Elsewhere nothing is dropped.
+ *   4. Firm names: a search for one named firm (Labs intent "navigational", or a competitor's name
+ *      when one is known) is dropped. It is that firm's customer, not a reader of a blog post.
+ *
+ * (2, the relevance check, is keyword-relevance.ts.) The seed is never dropped or merged away.
+ *
+ * Town names that are everyday words ("mobile", "orange", "spring") or brands ("bryant", "lennox")
+ * are not taken as a place on their own, only after "in/near/around" or before a state; a word that
+ * is in the seed or the business type is never a place either ("mobile home roofing").
+ */
+import { US_PLACES_TSV } from '../geo-data/us-places.data.js';
+import { findPlace } from '../geo-data/us-places.js';
+import { US_STATES, normalizePlace, parseTown } from '../search-data/towns.js';
+import type { KeywordIntent } from './keyword-data.types.js';
+
+// ---------- 1. Variants ----------
+
+const VARIANT_STOPWORDS = new Set(['a', 'an', 'the', 'for', 'of', 'in', 'to', 'and', 'on', 'at', 'with']);
+
+function singular(w: string): string {
+  if (w.length <= 3) return w;
+  if (w.endsWith('ies') && w.length > 4) return `${w.slice(0, -3)}y`;
+  if (/(ches|shes|sses|xes|zes)$/.test(w)) return w.slice(0, -2);
+  if (w.endsWith('s') && !/(ss|us|is)$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+
+/** Same words, any order, singular, small words left out: "Roof Repairs in Tampa" → "repair roof tampa". */
+export function variantKey(keyword: string): string {
+  return normalizePlace(keyword)
+    .split(' ')
+    .filter((w) => w && !VARIANT_STOPWORDS.has(w))
+    .map(singular)
+    .sort()
+    .join(' ');
+}
+
+export interface VariantFigures {
+  national: number | null;
+  local: number | null;
+}
+
+/**
+ * Groups keywords that are one search to Google: the same variant key AND the same figures
+ * (national and local). The same words with different figures are kept apart: Google itself
+ * counts them separately. The first keyword of a group (the list's order) stays, unless the seed
+ * is in it.
+ */
+export function mergeVariants(
+  keywords: string[],
+  figures: (keyword: string) => VariantFigures,
+  seed?: string | null,
+): { kept: string[]; variants: Map<string, string[]> } {
+  const groups = new Map<string, string[]>();
+  const order: string[] = [];
+  for (const k of keywords) {
+    const f = figures(k);
+    const key = `${variantKey(k)}|${f.national ?? '-'}|${f.local ?? '-'}`;
+    const g = groups.get(key);
+    if (g) g.push(k);
+    else {
+      groups.set(key, [k]);
+      order.push(key);
+    }
+  }
+  const kept: string[] = [];
+  const variants = new Map<string, string[]>();
+  for (const key of order) {
+    const g = groups.get(key)!;
+    const head = seed && g.includes(seed) ? seed : g[0];
+    kept.push(head);
+    if (g.length > 1) variants.set(head, g.filter((k) => k !== head));
+  }
+  // The list's order, with each group where its first member was.
+  const pos = new Map(keywords.map((k, i) => [k, i]));
+  const firstPos = (head: string) => Math.min(pos.get(head)!, ...(variants.get(head) ?? []).map((k) => pos.get(k)!));
+  kept.sort((a, b) => firstPos(a) - firstPos(b));
+  return { kept, variants };
+}
+
+// ---------- 3. Places named in a keyword ----------
+
+/** A multi-word town counts from this many people; a one-word town from SINGLE_WORD_MIN_POPULATION. */
+export const PLACE_MIN_POPULATION = 10_000;
+export const SINGLE_WORD_MIN_POPULATION = 25_000;
+/** Without a state written next to it, a town name means the towns of it with at least this share of the largest one's people. */
+export const MEANT_TOWN_SHARE = 0.25;
+
+/**
+ * One-word town names (25,000+ people) that are also everyday words, first names or brands in the
+ * trades. Taken as a place only after "in/near/around" or before a state.
+ */
+export const AMBIGUOUS_TOWN_WORDS: ReadonlySet<string> = new Set([
+  // everyday words
+  'bear', 'bell', 'bend', 'central', 'commerce', 'crystal', 'cypress', 'eagle', 'enterprise', 'fate', 'fountain',
+  'golden', 'green', 'highland', 'holiday', 'hurricane', 'imperial', 'independence', 'liberty', 'marina', 'mission',
+  'mobile', 'normal', 'orange', 'orchards', 'pace', 'paradise', 'paramount', 'pearl', 'plantation', 'plum',
+  'reading', 'savage', 'spring', 'sterling', 'summit', 'sunrise', 'superior', 'surprise', 'temple', 'university',
+  'vineyard', 'vista', 'walnut', 'anthem', 'alliance', 'harmony', 'justice', 'joy',
+  'lakeside', 'midway', 'redan', 'roy', 'sandy', 'sulphur', 'westlake', 'woodland', 'wildwood',
+  'avon', 'cabot', 'cicero', 'eureka', 'lima', 'linda', 'sparks', 'tracy', 'victoria',
+  // brands and products in home services
+  'bryant', 'lennox', 'york', 'carrier', 'kirkland', 'parker', 'murphy', 'allen', 'mason', 'dover', 'kohler',
+  'wright', 'taylor', 'oxford', 'windsor', 'pella', 'anderson', 'marvin', 'franklin', 'warren', 'hamilton',
+  'carlisle', 'sherwood', 'hampton', 'jenks', 'troy', 'harvey', 'shirley', 'whitney', 'sherman',
+  'walker', 'hoover', 'goodyear', 'casper', 'lincoln', 'moore', 'oakley', 'shelby', 'mustang', 'sienna', 'wilson',
+  'winchester', 'revere', 'marshall', 'huntington', 'fargo', 'kent', 'lynn', 'gary',
+  'apex', 'buckeye', 'jupiter', 'mentor', 'meridian', 'portage', 'prosper', 'seaside', 'stow', 'zion', 'garland', 'laurel',
+  'ontario',
+  // also far better known abroad
+  'paris', 'rome', 'athens', 'moscow', 'dublin', 'florence', 'venice', 'geneva', 'lebanon', 'aberdeen',
+]);
+
+const PREPOSITIONS = new Set(['in', 'near', 'around']);
+
+/**
+ * What people type for a Census long name. Listed one by one: a rule ("drop 'city'") would turn
+ * Plant City into "plant" and Panama City into "panama".
+ */
+const SHORT_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  'boise city': 'boise',
+  'nashville davidson': 'nashville',
+  'lexington fayette': 'lexington',
+  'louisville jefferson county metro government': 'louisville',
+  'augusta richmond county': 'augusta',
+  'macon bibb': 'macon',
+  'urban honolulu': 'honolulu',
+});
+
+interface PlaceIndex {
+  /** normalised town name → people in each state that has a town of this name (towns with enough people only). */
+  towns: Map<string, { states: Map<string, number>; population: number }>;
+  /** normalised state name → USPS. */
+  states: Map<string, string>;
+  maxTokens: number;
+}
+
+let placeIndex: PlaceIndex | null = null;
+function loadPlaces(): PlaceIndex {
+  if (placeIndex) return placeIndex;
+  const towns = new Map<string, { states: Map<string, number>; population: number }>();
+  let maxTokens = 1;
+  for (const line of US_PLACES_TSV.split('\n')) {
+    const [name, state, pop] = line.split('\t');
+    const population = Number(pop);
+    if (!name || !state || !(population >= PLACE_MIN_POPULATION)) continue;
+    const full = normalizePlace(name);
+    if (!full) continue;
+    for (const n of SHORT_NAMES[full] ? [full, SHORT_NAMES[full]] : [full]) {
+      const e = towns.get(n) ?? { states: new Map<string, number>(), population: 0 };
+      e.states.set(state, Math.max(e.states.get(state) ?? 0, population));
+      e.population = Math.max(e.population, population);
+      towns.set(n, e);
+      maxTokens = Math.max(maxTokens, n.split(' ').length);
+    }
+  }
+  const states = new Map<string, string>(Object.entries(US_STATES).map(([abbr, nm]) => [normalizePlace(nm), abbr]));
+  placeIndex = { towns, states, maxTokens: Math.min(maxTokens, 5) };
+  return placeIndex;
+}
+
+export interface PlaceMention {
+  /** As normalised in the keyword: "fort myers". */
+  text: string;
+  kind: 'town' | 'state';
+  /** USPS codes: the state itself, or every state that has a town of this name (narrowed by a state written next to it). */
+  states: string[];
+}
+
+/** Every town or state named in a keyword (US). Longest match first; matches never overlap. */
+export function placesInKeyword(keyword: string, ignoreWords: ReadonlySet<string> = new Set()): PlaceMention[] {
+  const { towns, states, maxTokens } = loadPlaces();
+  const tokens = normalizePlace(keyword).split(' ').filter(Boolean);
+  const used = new Array<boolean>(tokens.length).fill(false);
+  const out: Array<PlaceMention & { at: number; end: number }> = [];
+
+  const stateAt = (i: number): { code: string; len: number } | null => {
+    for (const len of [2, 1]) {
+      if (i + len > tokens.length) continue;
+      const g = tokens.slice(i, i + len).join(' ');
+      const full = states.get(g);
+      if (full) return { code: full, len };
+      if (len === 1 && g.length === 2 && US_STATES[g.toUpperCase()]) return { code: g.toUpperCase(), len: 1 };
+    }
+    return null;
+  };
+
+  for (let n = Math.min(maxTokens, tokens.length); n >= 1; n--) {
+    for (let i = 0; i + n <= tokens.length; i++) {
+      if (used.slice(i, i + n).some(Boolean)) continue;
+      const words = tokens.slice(i, i + n);
+      if (words.every((w) => ignoreWords.has(w))) continue;
+      const gram = words.join(' ');
+
+      // A state name is the state, even where a town shares it ("washington", "new york").
+      const asState = states.get(gram);
+      const town = towns.get(gram);
+      if (asState) {
+        out.push({ text: gram, kind: 'state', states: [asState], at: i, end: i + n });
+        used.fill(true, i, i + n);
+        continue;
+      }
+      if (!town) continue;
+      const before = i > 0 ? tokens[i - 1] : '';
+      const after = i + n < tokens.length ? stateAt(i + n) : null;
+      const anchored = PREPOSITIONS.has(before) || !!after;
+      const plain = n >= 2 ? true : town.population >= SINGLE_WORD_MIN_POPULATION && !AMBIGUOUS_TOWN_WORDS.has(gram);
+      if (!anchored && !plain) continue;
+      // "springfield il": the state next to it says which one. Without one, a name means its big
+      // towns: "dallas" is Dallas, Texas, not Dallas, Georgia (14,000 people).
+      const narrowed =
+        after && town.states.has(after.code)
+          ? [after.code]
+          : [...town.states].filter(([, pop]) => pop >= town.population * MEANT_TOWN_SHARE).map(([st]) => st);
+      out.push({ text: gram, kind: 'town', states: narrowed.sort(), at: i, end: i + n });
+      used.fill(true, i, i + n);
+      if (after && town.states.has(after.code)) used.fill(true, i + n, i + n + after.len);
+    }
+  }
+
+  return out.sort((a, b) => a.at - b.at).map(({ at: _a, end: _e, ...m }) => m);
+}
+
+export interface PlaceFilterArea {
+  kind: 'towns' | 'statewide' | 'nationwide';
+  /** The saved towns as typed ("Tampa, FL"). */
+  towns: string[];
+  /** USPS codes: the saved states, or for towns the states the towns are in. */
+  states: string[];
+  /** For "Tampa" with no state written. */
+  state_hint?: string | null;
+}
+
+export interface PlaceVerdict {
+  drop: boolean;
+  /** The place that made it drop: "orlando", "texas". */
+  place?: string;
+}
+
+const HIRE_INTENTS: ReadonlySet<KeywordIntent> = new Set(['commercial', 'transactional']);
+
+/**
+ * The "another place" check for one service area. Words in `ignoreWords` (the seed, the business
+ * type) are never read as a place.
+ */
+export function createPlaceFilter(area: PlaceFilterArea, ignoreWords: ReadonlySet<string> = new Set()) {
+  const savedStates = new Set(area.states.map((s) => s.toUpperCase()));
+  // A saved town in every spelling it may appear in: as typed, and the Census name ("Boise City").
+  const savedTowns = new Set<string>();
+  for (const t of area.towns) {
+    const typed = normalizePlace(parseTown(t).town);
+    if (typed) savedTowns.add(typed);
+    const p = findPlace(t, area.state_hint ?? null);
+    if (p) {
+      savedTowns.add(normalizePlace(p.name));
+      savedStates.add(p.state);
+    }
+  }
+
+  return function check(keyword: string, intent: KeywordIntent | null): PlaceVerdict {
+    const mentions = placesInKeyword(keyword, ignoreWords);
+    for (const m of mentions) {
+      // A saved town is never dropped, whatever the kind (the business city of a nationwide search too).
+      if (m.kind === 'town' && savedTowns.has(m.text)) continue;
+      if (area.kind === 'nationwide') {
+        if (intent && HIRE_INTENTS.has(intent)) return { drop: true, place: m.text };
+        continue;
+      }
+      if (m.kind === 'state') {
+        if (!savedStates.has(m.states[0])) return { drop: true, place: m.text };
+        continue;
+      }
+      if (area.kind === 'towns') return { drop: true, place: m.text };
+      // statewide: a town of this name in one of the saved states is in the area.
+      if (!m.states.some((s) => savedStates.has(s))) return { drop: true, place: m.text };
+    }
+    return { drop: false };
+  };
+}
+
+// ---------- 4. Firm names ----------
+
+const FIRM_SUFFIXES = /\b(llc|l l c|inc|incorporated|co|company|corp|corporation|ltd|pllc|p l l c|pc|p c|pa|p a|group|services?)\b/g;
+
+/** "Smith Roofing, LLC" → "smith roofing". Names of one short word are not matched: too many false hits. */
+export function firmKey(name: string): string {
+  const k = normalizePlace(name).replace(FIRM_SUFFIXES, ' ').replace(/\s+/g, ' ').trim();
+  return k.length >= 4 && (k.includes(' ') || k.length >= 6) ? k : '';
+}
+
+/**
+ * Words that say nothing about which firm: a navigational search made only of these, the seed's
+ * and the business type's words and place names ("dentist tampa", "best roofer near me") is not a
+ * search for one firm, whatever Labs calls it.
+ */
+export const GENERIC_SEARCH_WORDS: ReadonlySet<string> = new Set([
+  'a', 'an', 'the', 'for', 'of', 'in', 'to', 'and', 'on', 'at', 'with', 'my', 'me', 'near', 'nearby', 'around', 'local',
+  'best', 'top', 'good', 'great', 'cheap', 'cheapest', 'affordable', 'low', 'cost', 'price', 'prices', 'pricing', 'free',
+  'emergency', '24', 'hour', 'hours', '7', 'open', 'now', 'today', 'same', 'day', 'weekend', 'sunday', 'saturday',
+  'review', 'reviews', 'rated', 'company', 'companies', 'service', 'services', 'contractor', 'contractors', 'shop', 'store',
+  'office', 'offices', 'clinic', 'clinics', 'center', 'centre', 'pro', 'pros', 'professional', 'professionals', 'expert', 'experts',
+  'licensed', 'certified', 'insured', 'residential', 'commercial', 'repair', 'repairs', 'install', 'installation', 'replacement',
+  'number', 'phone', 'call', 'contact', 'website', 'online', 'appointment', 'quote', 'quotes', 'estimate', 'estimates', 'area',
+  'city', 'county', 'downtown', 'north', 'south', 'east', 'west', 'usa', 'us',
+]);
+
+/**
+ * The firm-name check. A competitor's name in the keyword drops it. Labs' "navigational" drops it
+ * only when a word is left that names something (not generic, not the seed's or the business
+ * type's, not a place): that word is the firm.
+ */
+export function createFirmNameFilter(competitorNames: string[] = [], ignoreWords: ReadonlySet<string> = new Set()) {
+  const keys = [...new Set(competitorNames.map(firmKey).filter(Boolean))];
+  return function check(keyword: string, intent: KeywordIntent | null): { drop: boolean; firm?: string } {
+    const norm = normalizePlace(keyword);
+    const padded = ` ${norm} `;
+    const hit = keys.find((f) => padded.includes(` ${f} `));
+    if (hit) return { drop: true, firm: hit };
+    if (intent !== 'navigational') return { drop: false };
+    const placeWords = new Set(placesInKeyword(keyword, ignoreWords).flatMap((m) => m.text.split(' ')));
+    const naming = norm.split(' ').filter((w) => w && !GENERIC_SEARCH_WORDS.has(w) && !ignoreWords.has(w) && !singularIn(w, ignoreWords) && !placeWords.has(w) && !US_STATES[w.toUpperCase()]);
+    return naming.length ? { drop: true, firm: naming.join(' ') } : { drop: false };
+  };
+}
+
+/** "dentists" when "dentist" is ignored. */
+function singularIn(w: string, words: ReadonlySet<string>): boolean {
+  return words.has(singular(w)) || [...words].some((x) => singular(x) === singular(w));
+}
+
+/** The words that are never a place: the seed's and the business type's. */
+export function ignoreWordsFor(...texts: Array<string | null | undefined>): Set<string> {
+  const out = new Set<string>();
+  for (const t of texts) for (const w of normalizePlace(String(t ?? '')).split(' ')) if (w) out.add(w);
+  return out;
+}

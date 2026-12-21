@@ -1,0 +1,398 @@
+/**
+ * Saved keyword plans (migration 031): the plan, its pages, and what became of each page.
+ *
+ * Every plan is kept on the user's account: what they paid for stays available in the plugin and
+ * the CMS. Each page records the article written for it (user_generations) and, once published, the
+ * rank target (025) that watches it at the business's location.
+ *
+ * Postgres in production; an in-memory store for tests and for a server whose migration is not
+ * applied yet (said once in the log).
+ */
+import sql from '../data/db.js';
+import type { PlanPage } from '../services/keyword-data/keyword-plan.js';
+
+export type PlanStatus = 'running' | 'ready' | 'failed';
+export type ItemStatus = 'suggested' | 'generated' | 'published' | 'dismissed';
+
+export interface PlanRow {
+  id: number;
+  created_at: string;
+  finished_at: string | null;
+  user_id: number;
+  website_id: number;
+  seed: string;
+  country_iso: string;
+  service_area: unknown;
+  area_label: string | null;
+  business: unknown;
+  status: PlanStatus;
+  stage: string | null;
+  error: string | null;
+  credits_charged: number;
+  credits_refunded: boolean;
+  dataforseo_cost_usd: number | null;
+  ai_cost_usd: number | null;
+  rank_location_code: number | null;
+  stats: unknown;
+}
+
+export interface PlanItemRow extends Omit<PlanPage, 'chance' | 'score_parts' | 'checked'> {
+  id: number;
+  plan_id: number;
+  position: number;
+  chance: number | null;
+  score_parts: PlanPage['score_parts'] | null;
+  checked: boolean;
+  refresh: boolean;
+  status: ItemStatus;
+  generation_id: number | null;
+  generated_at: string | null;
+  published_url: string | null;
+  published_at: string | null;
+  rank_target_id: number | null;
+}
+
+export interface NewPlan {
+  user_id: number;
+  website_id: number;
+  seed: string;
+  country_iso: string;
+  service_area: unknown;
+  area_label: string | null;
+  business: unknown;
+  credits_charged: number;
+  rank_location_code: number | null;
+}
+
+export interface PlanStore {
+  create(p: NewPlan): Promise<number>;
+  setStage(id: number, stage: string): Promise<void>;
+  /** Replaces the plan's pages (a later stage of the same run holds more of them). */
+  saveItems(id: number, pages: PlanPage[]): Promise<void>;
+  finish(id: number, f: { status: 'ready' | 'failed'; error?: string | null; dataforseo_cost_usd?: number | null; ai_cost_usd?: number | null; stats?: unknown }): Promise<void>;
+  markRefunded(id: number): Promise<void>;
+  /** A plan of this website, with its pages. */
+  get(id: number, scope: { website_id?: number; user_id?: number }): Promise<{ plan: PlanRow; items: PlanItemRow[] } | null>;
+  list(scope: { website_id?: number; user_id?: number }, limit?: number): Promise<Array<PlanRow & { items: number; generated: number; published: number }>>;
+  setItemStatus(itemId: number, scope: { website_id: number }, status: 'suggested' | 'dismissed'): Promise<boolean>;
+  /** The article written for a page (only the page's owner can link it). */
+  linkGeneration(itemId: number, userId: number, generationId: number | null): Promise<boolean>;
+  markPublished(itemId: number, scope: { website_id: number }, url: string, rankTargetId: number | null): Promise<PlanItemRow | null>;
+  /** Running plans older than this (a restart killed them). */
+  stale(olderThanMs: number): Promise<PlanRow[]>;
+  /** The page an article was written for (the plugin knows the article, not the page). */
+  itemByGeneration(generationId: number, scope: { website_id: number }): Promise<number | null>;
+}
+
+const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+function itemFromRow(r: Record<string, unknown>): PlanItemRow {
+  return {
+    id: Number(r.id),
+    plan_id: Number(r.plan_id),
+    position: Number(r.position),
+    page_type: r.page_type as PlanItemRow['page_type'],
+    main_keyword: String(r.main_keyword),
+    supporting: (r.supporting as string[]) ?? [],
+    demand_label: r.demand_label as PlanItemRow['demand_label'],
+    demand: Number(r.demand ?? 0),
+    demand_measured: !!(r.score_parts as { measured?: boolean } | null)?.measured,
+    score: Number(r.score ?? 0),
+    score_parts: (r.score_parts as PlanItemRow['score_parts']) ?? null,
+    chance: num(r.chance),
+    outline: (r.outline as string[]) ?? [],
+    local_details: (r.local_details as string[]) ?? [],
+    map_firms: (r.map_firms as PlanItemRow['map_firms']) ?? [],
+    ai_summary: !!r.ai_summary,
+    checked: !!r.checked,
+    refresh: !!r.refresh,
+    status: r.status as ItemStatus,
+    generation_id: num(r.generation_id),
+    generated_at: r.generated_at ? String(r.generated_at) : null,
+    published_url: (r.published_url as string | null) ?? null,
+    published_at: r.published_at ? String(r.published_at) : null,
+    rank_target_id: num(r.rank_target_id),
+  };
+}
+
+function planFromRow(r: Record<string, unknown>): PlanRow {
+  return {
+    id: Number(r.id),
+    created_at: String(r.created_at),
+    finished_at: r.finished_at ? String(r.finished_at) : null,
+    user_id: Number(r.user_id),
+    website_id: Number(r.website_id),
+    seed: String(r.seed),
+    country_iso: String(r.country_iso),
+    service_area: r.service_area,
+    area_label: (r.area_label as string | null) ?? null,
+    business: r.business ?? null,
+    status: r.status as PlanStatus,
+    stage: (r.stage as string | null) ?? null,
+    error: (r.error as string | null) ?? null,
+    credits_charged: Number(r.credits_charged ?? 0),
+    credits_refunded: !!r.credits_refunded,
+    dataforseo_cost_usd: num(r.dataforseo_cost_usd),
+    ai_cost_usd: num(r.ai_cost_usd),
+    rank_location_code: num(r.rank_location_code),
+    stats: r.stats ?? null,
+  };
+}
+
+// ---------- memory ----------
+
+export function createMemoryPlanStore(now: () => Date = () => new Date()): PlanStore {
+  const plans = new Map<number, PlanRow>();
+  const items = new Map<number, PlanItemRow[]>();
+  let nextPlan = 1;
+  let nextItem = 1;
+  const inScope = (p: PlanRow, s: { website_id?: number; user_id?: number }) =>
+    (s.website_id === undefined || p.website_id === s.website_id) && (s.user_id === undefined || p.user_id === s.user_id);
+  const findItem = (itemId: number) => {
+    for (const [pid, list] of items) {
+      const it = list.find((i) => i.id === itemId);
+      if (it) return { plan: plans.get(pid)!, item: it };
+    }
+    return null;
+  };
+  return {
+    async create(p) {
+      const id = nextPlan++;
+      plans.set(id, {
+        id, created_at: now().toISOString(), finished_at: null, ...p, status: 'running', stage: 'finding', error: null,
+        credits_refunded: false, dataforseo_cost_usd: null, ai_cost_usd: null, stats: null,
+      });
+      items.set(id, []);
+      return id;
+    },
+    async setStage(id, stage) {
+      const p = plans.get(id);
+      if (p) p.stage = stage;
+    },
+    async saveItems(id, pages) {
+      const old = items.get(id) ?? [];
+      const fresh = pages.map((pg, i) => {
+        // A page kept from an earlier stage keeps its id and status.
+        const prev = old.find((o) => o.main_keyword === pg.main_keyword);
+        return {
+          ...pg, id: prev?.id ?? nextItem++, plan_id: id, position: i + 1, refresh: false,
+          status: prev?.status ?? 'suggested', generation_id: prev?.generation_id ?? null, generated_at: prev?.generated_at ?? null,
+          published_url: prev?.published_url ?? null, published_at: prev?.published_at ?? null, rank_target_id: prev?.rank_target_id ?? null,
+        };
+      });
+      // A page the user already used stays, after the new ones (as in Postgres).
+      const used = old.filter((o) => !pages.some((p) => p.main_keyword === o.main_keyword) && (o.status !== 'suggested' || o.generation_id !== null));
+      items.set(id, [...fresh, ...used.map((u, i) => ({ ...u, position: fresh.length + i + 1 }))]);
+    },
+    async finish(id, f) {
+      const p = plans.get(id);
+      if (!p) return;
+      Object.assign(p, { status: f.status, error: f.error ?? null, finished_at: now().toISOString(), stage: f.status === 'ready' ? 'done' : p.stage });
+      if (f.dataforseo_cost_usd !== undefined) p.dataforseo_cost_usd = f.dataforseo_cost_usd;
+      if (f.ai_cost_usd !== undefined) p.ai_cost_usd = f.ai_cost_usd;
+      if (f.stats !== undefined) p.stats = f.stats;
+    },
+    async markRefunded(id) {
+      const p = plans.get(id);
+      if (p) p.credits_refunded = true;
+    },
+    async get(id, scope) {
+      const p = plans.get(id);
+      if (!p || !inScope(p, scope)) return null;
+      return { plan: { ...p }, items: (items.get(id) ?? []).map((i) => ({ ...i })) };
+    },
+    async list(scope, limit = 20) {
+      return [...plans.values()]
+        .filter((p) => inScope(p, scope))
+        .sort((a, b) => b.id - a.id)
+        .slice(0, limit)
+        .map((p) => {
+          const its = items.get(p.id) ?? [];
+          return { ...p, items: its.length, generated: its.filter((i) => i.generation_id !== null).length, published: its.filter((i) => i.status === 'published').length };
+        });
+    },
+    async setItemStatus(itemId, scope, status) {
+      const f = findItem(itemId);
+      if (!f || f.plan.website_id !== scope.website_id) return false;
+      f.item.status = status;
+      return true;
+    },
+    async linkGeneration(itemId, userId, generationId) {
+      const f = findItem(itemId);
+      if (!f || f.plan.user_id !== userId) return false;
+      f.item.generation_id = generationId;
+      f.item.generated_at = now().toISOString();
+      if (f.item.status === 'suggested') f.item.status = 'generated';
+      return true;
+    },
+    async markPublished(itemId, scope, url, rankTargetId) {
+      const f = findItem(itemId);
+      if (!f || f.plan.website_id !== scope.website_id) return null;
+      Object.assign(f.item, { status: 'published', published_url: url, published_at: now().toISOString(), rank_target_id: rankTargetId });
+      return { ...f.item };
+    },
+    async itemByGeneration(generationId, scope) {
+      for (const [pid, list] of items) {
+        if (plans.get(pid)?.website_id !== scope.website_id) continue;
+        const it = list.find((i) => i.generation_id === generationId);
+        if (it) return it.id;
+      }
+      return null;
+    },
+    async stale(olderThanMs) {
+      const cut = now().getTime() - olderThanMs;
+      return [...plans.values()].filter((p) => p.status === 'running' && new Date(p.created_at).getTime() < cut);
+    },
+  };
+}
+
+// ---------- Postgres ----------
+
+export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
+  return {
+    async create(p) {
+      const rows = await db`
+        INSERT INTO keyword_plans (user_id, website_id, seed, country_iso, service_area, area_label, business, status, stage, credits_charged, rank_location_code)
+        VALUES (${p.user_id}, ${p.website_id}, ${p.seed}, ${p.country_iso}, ${JSON.stringify(p.service_area)}::jsonb, ${p.area_label},
+                ${p.business === null || p.business === undefined ? null : JSON.stringify(p.business)}::jsonb, 'running', 'finding', ${p.credits_charged}, ${p.rank_location_code})
+        RETURNING id`;
+      return Number(rows[0].id);
+    },
+    async setStage(id, stage) {
+      await db`UPDATE keyword_plans SET stage = ${stage} WHERE id = ${id}`;
+    },
+    async saveItems(id, pages) {
+      await db.begin(async (tx) => {
+        const old = await tx`SELECT id, main_keyword FROM keyword_plan_items WHERE plan_id = ${id}`;
+        const keep = new Map(old.map((o) => [String(o.main_keyword), Number(o.id)]));
+        // Positions move between stages: clear them first so the unique (plan, position) holds.
+        await tx`UPDATE keyword_plan_items SET position = -id WHERE plan_id = ${id}`;
+        const kept = new Set<number>();
+        for (const [i, pg] of pages.entries()) {
+          const parts = JSON.stringify({ ...pg.score_parts, measured: pg.demand_measured });
+          const prev = keep.get(pg.main_keyword);
+          if (prev) {
+            kept.add(prev);
+            await tx`
+              UPDATE keyword_plan_items SET position = ${i + 1}, page_type = ${pg.page_type}, supporting = ${JSON.stringify(pg.supporting)}::jsonb,
+                demand_label = ${pg.demand_label}, demand = ${pg.demand}, score = ${pg.score}, score_parts = ${parts}::jsonb, chance = ${pg.chance},
+                outline = ${JSON.stringify(pg.outline)}::jsonb, local_details = ${JSON.stringify(pg.local_details)}::jsonb,
+                map_firms = ${JSON.stringify(pg.map_firms)}::jsonb, ai_summary = ${pg.ai_summary}, checked = ${pg.checked}, updated_at = NOW()
+              WHERE id = ${prev}`;
+          } else {
+            await tx`
+              INSERT INTO keyword_plan_items (plan_id, position, page_type, main_keyword, supporting, demand_label, demand, score, score_parts, chance, outline, local_details, map_firms, ai_summary, checked)
+              VALUES (${id}, ${i + 1}, ${pg.page_type}, ${pg.main_keyword}, ${JSON.stringify(pg.supporting)}::jsonb, ${pg.demand_label}, ${pg.demand}, ${pg.score},
+                      ${parts}::jsonb, ${pg.chance}, ${JSON.stringify(pg.outline)}::jsonb, ${JSON.stringify(pg.local_details)}::jsonb,
+                      ${JSON.stringify(pg.map_firms)}::jsonb, ${pg.ai_summary}, ${pg.checked})`;
+          }
+        }
+        // A page an earlier stage showed but the final plan does not: gone, unless the user already used it.
+        const drop = [...keep.values()].filter((v) => !kept.has(v));
+        if (drop.length) await tx`DELETE FROM keyword_plan_items WHERE id = ANY(${drop}) AND status = 'suggested' AND generation_id IS NULL`;
+        await tx`
+          UPDATE keyword_plan_items SET position = (SELECT COALESCE(MAX(position), 0) FROM keyword_plan_items WHERE plan_id = ${id}) - position
+          WHERE plan_id = ${id} AND position < 0`;
+      });
+    },
+    async finish(id, f) {
+      await db`
+        UPDATE keyword_plans SET status = ${f.status}, error = ${f.error ?? null}, finished_at = NOW(),
+          stage = CASE WHEN ${f.status} = 'ready' THEN 'done' ELSE stage END,
+          dataforseo_cost_usd = COALESCE(${f.dataforseo_cost_usd ?? null}, dataforseo_cost_usd),
+          ai_cost_usd = COALESCE(${f.ai_cost_usd ?? null}, ai_cost_usd),
+          stats = COALESCE(${f.stats === undefined ? null : JSON.stringify(f.stats)}::jsonb, stats)
+        WHERE id = ${id}`;
+    },
+    async markRefunded(id) {
+      await db`UPDATE keyword_plans SET credits_refunded = TRUE WHERE id = ${id}`;
+    },
+    async get(id, scope) {
+      const rows = await db`
+        SELECT * FROM keyword_plans WHERE id = ${id}
+          AND (${scope.website_id ?? null}::int IS NULL OR website_id = ${scope.website_id ?? null})
+          AND (${scope.user_id ?? null}::int IS NULL OR user_id = ${scope.user_id ?? null})`;
+      if (!rows.length) return null;
+      const its = await db`SELECT * FROM keyword_plan_items WHERE plan_id = ${id} ORDER BY position`;
+      return { plan: planFromRow(rows[0]), items: its.map((r) => itemFromRow(r)) };
+    },
+    async list(scope, limit = 20) {
+      const rows = await db`
+        SELECT p.*,
+          (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id) AS items,
+          (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id AND i.generation_id IS NOT NULL) AS generated,
+          (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id AND i.status = 'published') AS published
+        FROM keyword_plans p
+        WHERE (${scope.website_id ?? null}::int IS NULL OR p.website_id = ${scope.website_id ?? null})
+          AND (${scope.user_id ?? null}::int IS NULL OR p.user_id = ${scope.user_id ?? null})
+        ORDER BY p.created_at DESC LIMIT ${Math.min(100, Math.max(1, limit))}`;
+      return rows.map((r) => ({ ...planFromRow(r), items: Number(r.items), generated: Number(r.generated), published: Number(r.published) }));
+    },
+    async setItemStatus(itemId, scope, status) {
+      const rows = await db`
+        UPDATE keyword_plan_items i SET status = ${status}, updated_at = NOW()
+        FROM keyword_plans p WHERE i.id = ${itemId} AND p.id = i.plan_id AND p.website_id = ${scope.website_id} AND i.status <> 'published'
+        RETURNING i.id`;
+      return rows.length > 0;
+    },
+    async linkGeneration(itemId, userId, generationId) {
+      const rows = await db`
+        UPDATE keyword_plan_items i SET generation_id = ${generationId}, generated_at = NOW(), updated_at = NOW(),
+          status = CASE WHEN i.status = 'suggested' THEN 'generated' ELSE i.status END
+        FROM keyword_plans p WHERE i.id = ${itemId} AND p.id = i.plan_id AND p.user_id = ${userId}
+        RETURNING i.id`;
+      return rows.length > 0;
+    },
+    async markPublished(itemId, scope, url, rankTargetId) {
+      const rows = await db`
+        UPDATE keyword_plan_items i SET status = 'published', published_url = ${url}, published_at = NOW(), rank_target_id = ${rankTargetId}, updated_at = NOW()
+        FROM keyword_plans p WHERE i.id = ${itemId} AND p.id = i.plan_id AND p.website_id = ${scope.website_id}
+        RETURNING i.*`;
+      return rows.length ? itemFromRow(rows[0]) : null;
+    },
+    async itemByGeneration(generationId, scope) {
+      const rows = await db`
+        SELECT i.id FROM keyword_plan_items i JOIN keyword_plans p ON p.id = i.plan_id
+        WHERE i.generation_id = ${generationId} AND p.website_id = ${scope.website_id} ORDER BY i.id DESC LIMIT 1`;
+      return rows.length ? Number(rows[0].id) : null;
+    },
+    async stale(olderThanMs) {
+      const rows = await db`
+        SELECT * FROM keyword_plans WHERE status = 'running' AND created_at < NOW() - make_interval(secs => ${Math.round(olderThanMs / 1000)})`;
+      return rows.map((r) => planFromRow(r));
+    },
+  };
+}
+
+/** Postgres, switching to memory once (and saying so) when the tables are missing. */
+export function createFallbackPlanStore(log: (l: string) => void = (l) => console.warn(l)): PlanStore {
+  const pg = createPostgresPlanStore();
+  const memory = createMemoryPlanStore();
+  let useMemory = false;
+  const wrap = <K extends keyof PlanStore>(k: K): PlanStore[K] =>
+    (async (...args: unknown[]) => {
+      if (useMemory) return (memory[k] as (...a: unknown[]) => unknown)(...args);
+      try {
+        return await (pg[k] as (...a: unknown[]) => unknown)(...args);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/relation "keyword_plan/i.test(msg)) {
+          log(`[keyword-plans] tables missing, keeping plans in memory (apply migration 031): ${msg.slice(0, 160)}`);
+          useMemory = true;
+          return (memory[k] as (...a: unknown[]) => unknown)(...args);
+        }
+        throw err;
+      }
+    }) as PlanStore[K];
+  return {
+    create: wrap('create'), setStage: wrap('setStage'), saveItems: wrap('saveItems'), finish: wrap('finish'), markRefunded: wrap('markRefunded'),
+    get: wrap('get'), list: wrap('list'), setItemStatus: wrap('setItemStatus'), linkGeneration: wrap('linkGeneration'),
+    markPublished: wrap('markPublished'), stale: wrap('stale'), itemByGeneration: wrap('itemByGeneration'),
+  };
+}
+
+let live: PlanStore | null = null;
+export function livePlanStore(): PlanStore {
+  if (!live) live = createFallbackPlanStore();
+  return live;
+}

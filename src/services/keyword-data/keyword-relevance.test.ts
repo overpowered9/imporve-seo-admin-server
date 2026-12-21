@@ -5,8 +5,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  RELEVANCE_SYSTEM_V1, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, buildRelevanceUserMessage, checkRelevance,
-  createMemoryRelevanceCache, matchAnswer, parseRelevanceAnswer, relevanceCacheKey, __resetTemperatureMemory,
+  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_DIY_RULE, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, buildRelevanceUserMessage, checkRelevance,
+  createMemoryRelevanceCache, matchAnswer, matchNumbered, parseNumberedAnswer, parseRelevanceAnswer, relevanceCacheKey, relevanceFormat,
+  isReadableRelevancePrompt, __resetTemperatureMemory,
 } from './keyword-relevance.js';
 import type { ProviderCall } from '../model-call.js';
 
@@ -18,20 +19,49 @@ function scripted(answer: (sent: string[], n: number) => string) {
   const calls: Array<{ system: string; user: string; temperature?: number; sent: string[] }> = [];
   const call: ProviderCall = async ({ system, user, temperature }) => {
     const m = /<keywords>\n([\s\S]*?)\n<\/keywords>/.exec(user);
-    const sent = m ? m[1].split('\n') : [];
+    const sent = m ? m[1].split('\n').map((l) => l.replace(/^\d+\. /, '')) : [];
     calls.push({ system, user, temperature, sent });
     return { text: answer(sent, calls.length), usage: { input_tokens: 100, output_tokens: 50 }, cost_usd: 0.001 };
   };
   return { call, calls };
 }
 const judge = (k: string) => !/career|salary|school|website|marketing|software/.test(k);
-const json = (sent: string[]) => JSON.stringify({ results: sent.map((k) => ({ keyword: k, customer_search: judge(k), reason: judge(k) ? 'patient need' : 'not a customer' })) });
+/** The numbered answer (V2, the default): `skip` leaves keywords out of the answer. */
+const json = (sent: string[], skip: string[] = []) => {
+  const all = sent.map((k, i) => ({ k, n: i + 1 })).filter((x) => !skip.includes(x.k));
+  return JSON.stringify({ keep: all.filter((x) => judge(x.k)).map((x) => x.n), drop: all.filter((x) => !judge(x.k)).map((x) => ({ n: x.n, why: 'not a customer' })) });
+};
+/** The per-keyword answer (V1, or an edit of it in the panel). */
+const jsonV1 = (sent: string[]) => JSON.stringify({ results: sent.map((k) => ({ keyword: k, customer_search: judge(k), reason: judge(k) ? 'patient need' : 'not a customer' })) });
 
 describe('prompt and data template', () => {
   test('the approved prompt, stored exactly (pinned hash); the data template as in the brief', () => {
     assert.equal(sha(RELEVANCE_SYSTEM_V1), '3ee2eb189e14ee43730720956187092ba829ef6159bb154ed9fe64830f777d5a');
     assert.ok(!/dentist/i.test(RELEVANCE_SYSTEM_V1), 'no dentist examples, so the dentist rerun is a fair test');
     assert.equal(sha(RELEVANCE_DATA_TEMPLATE_V1).slice(0, 12), '2640e27bd90b');
+  });
+
+  test('V2 keeps the approved judging rules word for word; only the answer format differs', () => {
+    const cut = RELEVANCE_SYSTEM_V1.indexOf('Return only this JSON');
+    assert.ok(cut > 0);
+    assert.equal(RELEVANCE_SYSTEM_V2.slice(0, cut), RELEVANCE_SYSTEM_V1.slice(0, cut));
+    assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V1), 'per_keyword');
+    assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V2), 'numbered');
+    assert.ok(isReadableRelevancePrompt(RELEVANCE_SYSTEM_V1) && isReadableRelevancePrompt(RELEVANCE_SYSTEM_V2));
+    assert.ok(!isReadableRelevancePrompt('Say yes or no.'), 'an edit that lost the answer format is not used');
+  });
+
+  test('V3 is V2 plus the DIY rule, placed before the "false" list so careers stay false', () => {
+    assert.equal(RELEVANCE_SYSTEM_V3.replace(`${RELEVANCE_DIY_RULE}\n\n`, ''), RELEVANCE_SYSTEM_V2);
+    assert.ok(RELEVANCE_SYSTEM_V3.indexOf(RELEVANCE_DIY_RULE) < RELEVANCE_SYSTEM_V3.indexOf('Answer false when'));
+    assert.ok(RELEVANCE_SYSTEM_V3.indexOf('Answer true when') < RELEVANCE_SYSTEM_V3.indexOf(RELEVANCE_DIY_RULE));
+    assert.match(RELEVANCE_DIY_RULE, /learning the trade/);
+    assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V3), 'numbered');
+  });
+
+  test('numbered message: one number per keyword, its place in the batch; an empty keyword never shifts the rest', () => {
+    const u = buildRelevanceUserMessage({ business_type: 'Dentist' }, ['dentist cost', '  ', 'teeth cleaning'], 'numbered');
+    assert.equal(u, '<business_type>Dentist</business_type>\n<keywords>\n1. dentist cost\n3. teeth cleaning\n</keywords>\n\nCheck each keyword.');
   });
 
   test('user message: tags in template order, empty ones left out, one keyword per line, task line last', () => {
@@ -54,6 +84,42 @@ describe('parsing and exact matching', () => {
   });
 });
 
+describe('numbered answers', () => {
+  const sent = ['dentist cost', 'dentist salary', 'braces age'];
+
+  test('kept and dropped by number; the reason comes with the dropped ones', () => {
+    const m = matchNumbered(sent, parseNumberedAnswer('```json\n{"keep":[1,3],"drop":[{"n":2,"why":"  job   seeker "}]}\n```'));
+    assert.deepEqual([...m.judged].map(([k, v]) => `${k}|${v.customer_search}|${v.reason}`).sort(), ['braces age|true|', 'dentist cost|true|', 'dentist salary|false|job seeker']);
+    assert.deepEqual(m.missing, []);
+    assert.deepEqual(m.ignored, []);
+  });
+
+  test('a number left out is missing; one outside the list is ignored, never applied to another keyword', () => {
+    const m = matchNumbered(sent, parseNumberedAnswer('{"keep":[1,0,4],"drop":[{"n":-1}]}'));
+    assert.deepEqual([...m.judged.keys()], ['dentist cost']);
+    assert.deepEqual(m.missing, ['dentist salary', 'braces age']);
+    assert.deepEqual(m.ignored.sort(), ['#-1', '#0', '#4']);
+  });
+
+  test('a number in both lists is a contradiction: not judged, asked again', () => {
+    const m = matchNumbered(sent, parseNumberedAnswer('{"keep":[1,2,3],"drop":[{"n":2,"why":"x"}]}'));
+    assert.deepEqual(m.missing, ['dentist salary']);
+  });
+
+  test('an answer the model takes back and gives again: the last one counts', () => {
+    const first = '{"keep": [1], "drop": [{"n": 2, "why": "too vague; actually keep"}]}';
+    const second = '{\n  "keep": [1, 2], "drop": []\n}';
+    const fence = '~~~'.replaceAll('~', String.fromCharCode(96));
+    const text = [fence + 'json', first, fence, '', 'Wait, I need to reconsider #2.', '', fence + 'json', second, fence].join('\n');
+    assert.deepEqual(parseNumberedAnswer(text), { keep: [1, 2], drop: [] });
+    assert.throws(() => parseNumberedAnswer(first + '\nWait.\n{"keep": [1, 2], "dr'), 'cut short: the answer before it was already taken back');
+  });
+
+  test('anything but the two lists of whole numbers is unreadable', () => {
+    for (const bad of ['{"keep":["1"],"drop":[]}', '{"keep":[1.5],"drop":[]}', '{"keep":[1]}', '{"results":[]}']) assert.throws(() => parseNumberedAnswer(bad), bad);
+  });
+});
+
 describe('checkRelevance', () => {
   test('batches of up to 40 at temperature 0; career and B2B searches judged false', async () => {
     const keywords = Array.from({ length: 85 }, (_, i) => (i % 5 === 0 ? `dentist career path ${i}` : `dentist cost ${i}`));
@@ -61,14 +127,42 @@ describe('checkRelevance', () => {
     const r = await checkRelevance(keywords, CTX, { model: 'm', call: s.call, log: () => {} });
     assert.equal(s.calls.length, 3);
     assert.deepEqual(s.calls.map((c) => c.sent.length), [RELEVANCE_BATCH_SIZE, RELEVANCE_BATCH_SIZE, 5]);
-    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V1));
+    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V3));
     assert.equal(r.verdicts.get('dentist career path 0')!.customer_search, false);
     assert.equal(r.verdicts.get('dentist cost 1')!.customer_search, true);
     assert.equal(r.unchecked, 0);
   });
 
+  test('the batches run together, so the wait is the slowest one and not their sum', async () => {
+    const keywords = Array.from({ length: 100 }, (_, i) => `dentist cost ${i}`);
+    let inFlight = 0;
+    let most = 0;
+    const call: ProviderCall = async ({ user }) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 20));
+      inFlight -= 1;
+      const sent = /<keywords>\n([\s\S]*?)\n<\/keywords>/.exec(user)![1].split('\n').map((l) => l.replace(/^\d+\. /, ''));
+      return { text: json(sent), usage: { input_tokens: 1, output_tokens: 1 }, cost_usd: 0.001 };
+    };
+    const r = await checkRelevance(keywords, CTX, { model: 'm', call, log: () => {} });
+    assert.equal(most, 3);
+    assert.equal(r.model_calls, 3);
+    assert.equal(r.cost_usd, 0.003, 'every batch is counted');
+    assert.equal([...r.verdicts.values()].filter((v) => v.customer_search === true).length, 100);
+  });
+
+  test('one batch that fails leaves the others judged', async () => {
+    const keywords = Array.from({ length: 80 }, (_, i) => `dentist cost ${i}`);
+    const s = scripted((sent) => (sent.includes('dentist cost 0') ? 'not json' : json(sent)));
+    const r = await checkRelevance(keywords, CTX, { model: 'm', call: s.call, log: () => {}, env: { CONTENT_V3_RETRY_BASE_MS: '0' } });
+    assert.equal(r.unchecked, 40);
+    assert.equal(r.verdicts.get('dentist cost 41')!.customer_search, true);
+    assert.equal(r.verdicts.get('dentist cost 0')!.source, 'unchecked');
+  });
+
   test('missing keywords are asked again once; still missing → unchecked (D3)', async () => {
-    const s = scripted((sent, n) => (n === 1 ? json(sent.filter((k) => k !== 'b' && k !== 'c')) : json(sent.filter((k) => k !== 'c'))));
+    const s = scripted((sent, n) => json(sent, n === 1 ? ['b', 'c'] : ['c']));
     const r = await checkRelevance(['a', 'b', 'c'], CTX, { model: 'm', call: s.call, log: () => {} });
     assert.equal(s.calls.length, 2, 'one batch, one re-ask');
     assert.deepEqual(s.calls[1].sent, ['b', 'c'], 'the re-ask sends only the missing ones');
@@ -83,6 +177,8 @@ describe('checkRelevance', () => {
     const r = await checkRelevance(['a', 'b'], CTX, { model: 'm', call: s.call, log: () => {}, env: { CONTENT_V3_RETRY_BASE_MS: '0' } });
     assert.ok(s.calls.length >= 2);
     assert.ok([...r.verdicts.values()].every((v) => v.customer_search === null && v.source === 'unchecked'));
+    assert.equal(s.calls[0].temperature, 0);
+    assert.ok(s.calls.slice(1).every((c) => c.temperature === undefined), 'at temperature 0 the same question gets the same unreadable answer');
   });
 
   test('cached by niche, business type, normalised keyword and prompt version: the second run calls nothing', async () => {
@@ -96,8 +192,17 @@ describe('checkRelevance', () => {
     assert.equal(again.verdicts.get('dentist website design')!.customer_search, false);
     // A different business, or an edited prompt, does not reuse the judgement.
     assert.notEqual(relevanceCacheKey(CTX, 'x', 'v1'), relevanceCacheKey({ ...CTX, business_type: 'Plumber' }, 'x', 'v1'));
-    await checkRelevance(['dentist cost'], CTX, { model: 'm', call: s.call, cache, log: () => {}, resolvePrompt: async () => ({ text: `${RELEVANCE_SYSTEM_V1} `, source: 'db', dbVersion: 2 }) });
+    await checkRelevance(['dentist cost'], CTX, { model: 'm', call: s.call, cache, log: () => {}, resolvePrompt: async () => ({ text: `${RELEVANCE_SYSTEM_V2} `, source: 'db', dbVersion: 2 }) });
     assert.equal(s.calls.length, 2, 'an edited prompt starts a fresh cache');
+  });
+
+  test('a prompt edited in the panel that still asks for the per-keyword format works as before', async () => {
+    const s = scripted((sent) => jsonV1(sent));
+    const r = await checkRelevance(['dentist cost', 'dentist salary'], CTX, { model: 'm', call: s.call, log: () => {}, resolvePrompt: async () => ({ text: `${RELEVANCE_SYSTEM_V1}\nEdited.`, source: 'db', dbVersion: 3 }) });
+    assert.deepEqual(s.calls.map((c) => c.user.includes('1. dentist cost')), [false], 'no numbers: that prompt matches by text');
+    assert.equal(r.verdicts.get('dentist cost')!.customer_search, true);
+    assert.equal(r.verdicts.get('dentist cost')!.reason, 'patient need');
+    assert.equal(r.verdicts.get('dentist salary')!.customer_search, false);
   });
 
   test('without a niche or business type the check does not run (every keyword kept)', async () => {
@@ -115,7 +220,7 @@ describe('temperature 0, where the model accepts it', () => {
     const call: ProviderCall = async ({ user, temperature }) => {
       seen.push(temperature);
       if (temperature !== undefined) throw Object.assign(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"`temperature` is deprecated for this model."}}'), { status: 400 });
-      const sent = /<keywords>\n([\s\S]*?)\n<\/keywords>/.exec(user)![1].split('\n');
+      const sent = /<keywords>\n([\s\S]*?)\n<\/keywords>/.exec(user)![1].split('\n').map((l) => l.replace(/^\d+\. /, ''));
       return { text: json(sent), usage: { input_tokens: 1, output_tokens: 1 } };
     };
     const logs: string[] = [];

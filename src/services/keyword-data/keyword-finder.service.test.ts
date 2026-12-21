@@ -10,7 +10,7 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createKeywordFinderService, FINDER_DEFAULTS, reasonFor } from './keyword-finder.service.js';
+import { createKeywordFinderService, estimateDemand, FINDER_DEFAULTS, reasonFor } from './keyword-finder.service.js';
 import type { DataForSeoClient } from './dataforseo.client.js';
 import type { GeoService, GeoStep } from './keyword-geo.service.js';
 
@@ -104,7 +104,7 @@ describe('discovery', () => {
     const r = await finder.discover({ seed: 'leather wallets', country_iso: 'us', country_location_code: US });
 
     assert.equal(r.keywords_without_data, 0);
-    assert.equal(r.items.length, RELATED.length + 1);
+    assert.equal(r.items.length + r.cleaned.firm_name, RELATED.length + 1, 'every row, less the one firm-name search');
     assert.ok(r.items.every((i) => i.keyword_difficulty !== null && i.national_volume !== null));
   });
 
@@ -152,11 +152,21 @@ describe('ranking', () => {
     assert.equal(r.keywords_without_data, 1);
   });
 
-  test('a navigational head term is red however big it is', async () => {
+  test('a search for one named firm leaves the list (step 3); the admin keeps it in excluded', async () => {
     const finder = createKeywordFinderService({ labs: labsFor(SEED_ROW, RELATED), log: () => {} });
     const r = await finder.discover({ seed: 'leather wallets', country_iso: 'us', country_location_code: US });
-    const lv = r.items.find((i) => i.keyword === 'louis vuitton wallet');
-    assert.equal(lv?.light, 'red');
+    assert.equal(r.items.find((i) => i.keyword === 'louis vuitton wallet'), undefined);
+    const ex = r.excluded.find((e) => e.keyword === 'louis vuitton wallet');
+    assert.equal(ex?.dropped_by, 'firm_name');
+    assert.equal(r.cleaned.firm_name, 1);
+    assert.equal(r.relevance.dropped, 0, 'not counted as a relevance drop');
+  });
+
+  test('a navigational seed is never dropped, and is red however big it is', async () => {
+    const lv: Row = { keyword: 'louis vuitton wallet', volume: 60500, kd: 70, intent: 'navigational' };
+    const finder = createKeywordFinderService({ labs: labsFor(lv, RELATED), log: () => {} });
+    const r = await finder.discover({ seed: 'louis vuitton wallet', country_iso: 'us', country_location_code: US });
+    assert.equal(r.items.find((i) => i.keyword === 'louis vuitton wallet')?.light, 'red');
   });
 });
 
@@ -400,7 +410,7 @@ describe('resilience', () => {
     const finder = createKeywordFinderService({ labs: labsWithFailingOverview(), log: () => {} });
     const r = await finder.discover({ seed: 'leather wallets', country_iso: 'us', country_location_code: US });
 
-    assert.equal(r.items.length, RELATED.length + 1, 'the related list survives, plus the seed row');
+    assert.equal(r.items.length + r.cleaned.firm_name, RELATED.length + 1, 'the related list survives (less the firm-name search), plus the seed row');
     assert.ok(r.items.some((i) => i.keyword === 'best leather wallets for men'));
 
     // The seed is still present, just without its own figures.
@@ -524,5 +534,323 @@ describe('change 4: near-me keywords (Nathan, 23 Nov 2026)', () => {
     const b = await svc.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, near_me_terms: [] });
     assert.deepEqual(b.near_me, []);
     assert.equal(b.items.length, ROWS.length + 1);
+  });
+});
+
+describe('service area: several states, and where page one is checked from', () => {
+  const AREA: GeoStep = { location_code: 21176, location_name: 'Texas + Florida', location_type: 'State', parent_code: 2840, depth: 0 };
+
+  test('two or more state codes use the summed figures (no ladder) and are judged locally', async () => {
+    const summedCalls: number[][] = [];
+    const geo = {
+      async localVolumes() { throw new Error('the ladder must not run for several states'); },
+      async summedVolumes(p: { keywords: string[]; location_codes: number[] }) {
+        summedCalls.push(p.location_codes);
+        return { level_used: AREA, ladder: [], items: p.keywords.map((k) => ({ keyword: k, search_volume: 50 })), notice: null, requests: 2, cost_usd: 0.18, skipped_keywords: [] };
+      },
+    } as unknown as GeoService;
+    const finder = createKeywordFinderService({ labs: labsFor(SEED_ROW, RELATED), geo, log: () => {} });
+    const r = await finder.discover({ seed: 'leather wallets', country_iso: 'us', country_location_code: US, location_codes: [21176, 21142] });
+    assert.deepEqual(summedCalls, [[21176, 21142]]);
+    assert.equal(r.level_used?.location_name, 'Texas + Florida');
+    assert.ok(r.items.every((i) => i.volume_scope === 'local' && i.volume_used === 50));
+    assert.equal(r.cost_breakdown.ads_volume, 0.18);
+  });
+
+  test('the first-page check runs from serp_location_code when given', async () => {
+    const where: number[] = [];
+    const serp = { check: async (p: { keyword: string; location_code: number }) => { where.push(p.location_code); return { signal: { keyword: p.keyword, organic_count: 10, shopping_units: 0, has_ai_overview: false, ugc_results: 0, article_viable: true, top: [] } as any, cost_usd: 0.0035 }; } };
+    const finder = createKeywordFinderService({ labs: labsFor(SEED_ROW, RELATED), serp, log: () => {} });
+    await finder.discover({ seed: 'leather wallets', country_iso: 'us', country_location_code: US, serp_check: 'top', serp_location_code: 1026201 });
+    assert.ok(where.length > 0 && where.every((c) => c === 1026201), 'nationwide figures, page one from the business city');
+  });
+});
+
+describe("Nathan's small-town estimate (decided 21 Dec 2026)", () => {
+  // A 50,000-person service area (city 30,000 + other towns 20,000) in a 5,000,000-person state.
+  const AREA = { area_population: 50_000, other_towns_population: 20_000, state_population: 5_000_000, country_population: 330_000_000 };
+
+  test('a real town figure: the town, plus the other towns\' share of the state figure', () => {
+    assert.deepEqual(estimateDemand({ town: 90, state: 1000, national: 50000 }, AREA), { demand: 94, source: 'town' });
+  });
+
+  test('0, 10 or 20 in the town: state figure × the area\'s share of the state', () => {
+    assert.deepEqual(estimateDemand({ town: 10, state: 3000, national: 50000 }, AREA), { demand: 30, source: 'state_estimate' });
+    assert.deepEqual(estimateDemand({ town: 20, state: 1000, national: 50000 }, AREA), { demand: 20, source: 'state_estimate' }, 'never below what the town showed');
+    assert.deepEqual(estimateDemand({ town: null, state: 500, national: null }, AREA), { demand: 5, source: 'state_estimate' });
+  });
+
+  test('the state shows nothing either: the national figure × the area\'s share of the US', () => {
+    assert.deepEqual(estimateDemand({ town: 0, state: 0, national: 66000 }, AREA), { demand: 10, source: 'national_estimate' });
+    assert.deepEqual(estimateDemand({ town: null, state: null, national: 6600 }, AREA), { demand: 1, source: 'national_estimate' });
+  });
+
+  test('no figure anywhere: no estimate', () => {
+    assert.deepEqual(estimateDemand({ town: null, state: null, national: null }, AREA), { demand: null, source: null });
+  });
+
+  const CITY: GeoStep = { location_code: 1000, location_name: 'Smallville,Kansas,United States', location_type: 'City', parent_code: 21160, depth: 0 };
+  const STATE: GeoStep = { location_code: 21160, location_name: 'Kansas,United States', location_type: 'State', parent_code: US, depth: 1 };
+  // Same difficulty and intent everywhere, so the estimate is the only thing that can order them.
+  const RELATED_SMALL: Row[] = [
+    { keyword: 'roof repair cost', volume: 40000, kd: 10, intent: 'transactional' },
+    { keyword: 'roof leak repair', volume: 9000, kd: 10, intent: 'transactional' },
+    { keyword: 'how to find a roof leak', volume: 30000, kd: 10, intent: 'transactional' },
+  ];
+  const SEED_SMALL: Row = { keyword: 'roof repair', volume: 90000, kd: 10, intent: 'transactional' };
+
+  function smallTownGeo(opts: { landedOnState?: boolean; stateFails?: boolean } = {}) {
+    const calls: { summed: number[][] } = { summed: [] };
+    const geo = {
+      async localVolumes(p: { keywords: string[] }) {
+        const level = opts.landedOnState ? STATE : CITY;
+        return {
+          level_used: level,
+          ladder: [{ step: CITY, attempted: true, covered: 0, eligible: p.keywords.length, sufficient: false }, { step: STATE, attempted: !!opts.landedOnState, covered: 0, eligible: p.keywords.length, sufficient: null }],
+          // The town shows Google's small buckets for everything.
+          items: p.keywords.map((k) => ({ keyword: k, search_volume: opts.landedOnState ? 400 : 10 })),
+          notice: null, requests: 1, cost_usd: 0.09, skipped_keywords: [],
+        };
+      },
+      async summedVolumes(p: { keywords: string[]; location_codes: number[] }) {
+        calls.summed.push(p.location_codes);
+        if (opts.stateFails) throw new Error('HTTP 500');
+        const st: Record<string, number | null> = { 'roof repair': 2000, 'roof repair cost': 100, 'roof leak repair': 1500, 'how to find a roof leak': null };
+        return { level_used: STATE, ladder: [], items: p.keywords.map((k) => ({ keyword: k, search_volume: st[k] ?? null })), notice: null, requests: 1, cost_usd: 0.09, skipped_keywords: [] };
+      },
+    } as unknown as GeoService;
+    return { geo, calls };
+  }
+
+  test('a small town: one state request, every row estimated, the long-tail rows ordered by the estimate', async () => {
+    const { geo, calls } = smallTownGeo();
+    const finder = createKeywordFinderService({ labs: labsFor(SEED_SMALL, RELATED_SMALL), geo, log: () => {} });
+    const r = await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US, location_code: CITY.location_code, area_estimate: AREA });
+    assert.deepEqual(calls.summed, [[STATE.location_code]], 'the state, once');
+    assert.equal(r.cost_breakdown.ads_volume, 0.18);
+    const byKw = Object.fromEntries(r.items.map((i) => [i.keyword, [i.estimated_demand, i.demand_source]]));
+    assert.deepEqual(byKw['roof repair'], [20, 'state_estimate']);
+    assert.deepEqual(byKw['roof leak repair'], [15, 'state_estimate']);
+    assert.deepEqual(byKw['how to find a roof leak'], [10, 'national_estimate'], 'no state figure: national (30,000 × 0.015% = 4.5), never below the town\'s 10');
+    assert.deepEqual(r.items.slice(0, 2).map((i) => i.keyword), ['roof repair', 'roof leak repair'], 'every town figure is 10: the estimate (20, 15, 10, 10) decides');
+    assert.ok(r.items.every((i) => i.volume_used === 10 && i.light === r.items[0].light), 'the verdicts stay on the measured town figure');
+  });
+
+  test('the ladder already landed on the state: its figures are reused, no extra request', async () => {
+    const { geo, calls } = smallTownGeo({ landedOnState: true });
+    const finder = createKeywordFinderService({ labs: labsFor(SEED_SMALL, RELATED_SMALL), geo, log: () => {} });
+    const r = await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US, location_code: CITY.location_code, area_estimate: AREA });
+    assert.equal(calls.summed.length, 0);
+    assert.ok(r.items.every((i) => i.estimated_demand === 4 && i.demand_source === 'state_estimate'), 'no town figure: state 400 × 1%');
+  });
+
+  test('the state request fails: national figures instead, and the search still answers', async () => {
+    const { geo } = smallTownGeo({ stateFails: true });
+    const finder = createKeywordFinderService({ labs: labsFor(SEED_SMALL, RELATED_SMALL), geo, log: () => {} });
+    const r = await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US, location_code: CITY.location_code, area_estimate: AREA });
+    assert.ok(r.items.length > 0);
+    assert.ok(r.items.every((i) => i.demand_source === 'national_estimate'), 'every row from the national figure');
+    assert.equal(r.items.find((i) => i.keyword === 'roof repair cost')?.demand_source, 'national_estimate');
+  });
+
+  test('no area given: no estimate fields, no extra request', async () => {
+    const { geo, calls } = smallTownGeo();
+    const finder = createKeywordFinderService({ labs: labsFor(SEED_SMALL, RELATED_SMALL), geo, log: () => {} });
+    const r = await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US, location_code: CITY.location_code });
+    assert.equal(calls.summed.length, 0);
+    assert.ok(r.items.every((i) => i.estimated_demand === undefined));
+  });
+});
+
+describe('step 3: clean (variants, other places, firm names)', () => {
+  const ROOF: Row = { keyword: 'roof repair', volume: 40500, kd: 30, intent: 'commercial' };
+  const ROWS: Row[] = [
+    { keyword: 'roof repair tampa', volume: 1300, kd: 12, intent: 'commercial' },
+    { keyword: 'tampa roof repair', volume: 1300, kd: 12, intent: 'commercial' },
+    { keyword: 'roof repairs tampa', volume: 1300, kd: 12, intent: 'commercial' },
+    { keyword: 'roof repair orlando', volume: 1600, kd: 14, intent: 'commercial' },
+    { keyword: 'roof repair brandon fl', volume: 90, kd: 5, intent: 'commercial' },
+    { keyword: 'texas roof repair laws', volume: 70, kd: 3, intent: 'informational' },
+    { keyword: 'how to patch a roof leak', volume: 2900, kd: 8, intent: 'informational' },
+    { keyword: 'mobile home roof repair', volume: 2400, kd: 10, intent: 'commercial' },
+  ];
+  const AREA = { kind: 'towns' as const, towns: ['Tampa, FL', 'Brandon, FL'], states: ['FL'], state_hint: 'FL' };
+
+  test('another place is dropped before the AI check and Google Ads; saved towns and everyday words stay', async () => {
+    const sentToAi: string[] = [];
+    const relevance = async (keywords: string[]) => {
+      sentToAi.push(...keywords);
+      return { ran: true, verdicts: new Map(keywords.map((k) => [k, { keyword: k, customer_search: true, reason: 'ok', source: 'model' }])) as any, prompt_version: 'p', cost_usd: 0.001, model_calls: 1, cached: 0, unchecked: 0 };
+    };
+    const geo = geoFor({}, { level: null });
+    let geoKeywords: string[] = [];
+    const orig = geo.localVolumes.bind(geo);
+    (geo as any).localVolumes = async (p: any) => { geoKeywords = p.keywords; return orig(p); };
+    const finder = createKeywordFinderService({ labs: labsFor(ROOF, ROWS), geo, relevance, log: () => {} });
+    const r = await finder.discover({
+      seed: 'roof repair', country_iso: 'us', country_location_code: US, location_code: AUSTIN.location_code,
+      business: { niche: 'Roofing', business_type: 'Roofer' }, place_filter: AREA,
+    });
+    const dropped = r.excluded.filter((e) => e.dropped_by === 'other_place').map((e) => e.keyword).sort();
+    assert.deepEqual(dropped, ['roof repair orlando', 'texas roof repair laws']);
+    assert.match(r.excluded.find((e) => e.keyword === 'roof repair orlando')!.relevance.reason, /outside the service area \(orlando\)/);
+    assert.ok(!sentToAi.includes('roof repair orlando'), 'a free drop never costs an AI call');
+    assert.ok(!geoKeywords.includes('roof repair orlando'));
+    for (const k of ['roof repair brandon fl', 'mobile home roof repair', 'how to patch a roof leak']) assert.ok(r.items.some((i) => i.keyword === k), k);
+    assert.equal(r.cleaned.other_place, 2);
+    assert.equal(r.relevance.kept, sentToAi.length);
+  });
+
+  test('variants with the same figures become one row; the others are listed under it', async () => {
+    const finder = createKeywordFinderService({ labs: labsFor(ROOF, ROWS), log: () => {} });
+    const r = await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US });
+    const rows = r.items.filter((i) => /tampa/.test(i.keyword));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].keyword, 'roof repair tampa');
+    assert.deepEqual(rows[0].variants, ['tampa roof repair', 'roof repairs tampa']);
+    assert.equal(r.cleaned.variants_merged, 2);
+  });
+
+  test('variants are merged before the paid first-page check, so a check is never spent twice on one search', async () => {
+    const checked: string[] = [];
+    const serp = { check: async (p: { keyword: string }) => { checked.push(p.keyword); return { signal: { keyword: p.keyword, organic_count: 10, shopping_units: 0, has_ai_overview: false, ugc_results: 0, article_viable: true, top: [] }, cost_usd: 0.0035 }; } };
+    const finder = createKeywordFinderService({ labs: labsFor(ROOF, ROWS), serp, log: () => {} });
+    await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US, serp_check: 'top' });
+    assert.equal(checked.filter((k) => /tampa/.test(k)).length, 1);
+  });
+
+  test('without a service area nothing is dropped for its place', async () => {
+    const finder = createKeywordFinderService({ labs: labsFor(ROOF, ROWS), log: () => {} });
+    const r = await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US });
+    assert.ok(r.items.some((i) => i.keyword === 'roof repair orlando'));
+    assert.equal(r.cleaned.other_place, 0);
+  });
+
+  test('a known competitor is dropped by name', async () => {
+    const rows: Row[] = [...ROWS, { keyword: 'bayside roofing reviews', volume: 210, kd: 2, intent: 'commercial' }];
+    const finder = createKeywordFinderService({ labs: labsFor(ROOF, rows), log: () => {} });
+    const r = await finder.discover({ seed: 'roof repair', country_iso: 'us', country_location_code: US, competitor_names: ['Bayside Roofing LLC'] });
+    assert.equal(r.excluded.find((e) => e.keyword === 'bayside roofing reviews')?.dropped_by, 'firm_name');
+  });
+});
+
+describe("step 4: Google's own ideas as a second source", () => {
+  const SEED: Row = { keyword: 'water heater repair', volume: 12100, kd: 20, intent: 'commercial' };
+  const LABS_ROWS: Row[] = [
+    { keyword: 'water heater repair cost', volume: 2900, kd: 10, intent: 'commercial' },
+    { keyword: 'water heater leaking', volume: 8100, kd: 15, intent: 'informational' },
+  ];
+  /** Labs that answers keyword_overview for whatever it is asked. */
+  function labsWithOverview(known: Record<string, Row>, calls: string[][] = []): DataForSeoClient {
+    const base = labsFor(SEED, LABS_ROWS);
+    return {
+      ...base,
+      async keywordOverview(p: { keywords: string[] }) {
+        calls.push(p.keywords);
+        const items = p.keywords.map((k) => known[k] ?? (k === SEED.keyword ? SEED : null)).filter(Boolean).map((r) => ({
+          keyword: r!.keyword, keyword_info: { search_volume: r!.volume }, keyword_properties: { keyword_difficulty: r!.kd }, search_intent_info: { main_intent: r!.intent },
+        }));
+        return { result: [{ items }], cost: 0.01 + 0.0001 * p.keywords.length, latencyMs: 1, taskId: 't', attempts: 1 } as never;
+      },
+    } as DataForSeoClient;
+  }
+  const ideasFor = (rows: Array<{ keyword: string; search_volume: number | null }>, seen: Array<{ location_code: number }> = []) => ({
+    async adsKeywordsForKeywords(p: { keywords: string[]; location_code: number }) {
+      seen.push({ location_code: p.location_code });
+      return { result: rows, cost: 0.09, latencyMs: 1, taskId: 't', attempts: 1 } as never;
+    },
+  });
+
+  test('new ideas join with Labs figures; ideas Labs already had are marked "both"', async () => {
+    const overviewCalls: string[][] = [];
+    const seen: Array<{ location_code: number }> = [];
+    const known = { 'hot water heater replacement': { keyword: 'hot water heater replacement', volume: 6600, kd: 22, intent: 'commercial' } };
+    const finder = createKeywordFinderService({
+      labs: labsWithOverview(known, overviewCalls),
+      ideas: ideasFor([
+        { keyword: 'Water Heater Leaking', search_volume: 880 },
+        { keyword: 'hot water heater replacement', search_volume: 390 },
+        { keyword: 'tankless water heater flush', search_volume: null },
+      ], seen),
+      log: () => {},
+    });
+    const r = await finder.discover({ seed: 'water heater repair', country_iso: 'us', country_location_code: US, google_ideas: { location_code: AUSTIN.location_code } });
+    assert.deepEqual(seen, [{ location_code: AUSTIN.location_code }]);
+    const by = Object.fromEntries(r.items.map((i) => [i.keyword, i.found_by]));
+    assert.equal(by['water heater leaking'], 'both');
+    assert.equal(by['water heater repair cost'], 'labs');
+    assert.equal(by['hot water heater replacement'], 'google_ideas');
+    assert.equal(by['tankless water heater flush'], 'google_ideas');
+    const hw = r.items.find((i) => i.keyword === 'hot water heater replacement')!;
+    assert.equal(hw.keyword_difficulty, 22, 'scored with Labs difficulty like any other keyword');
+    assert.equal(hw.national_volume, 6600);
+    assert.deepEqual(overviewCalls[1], ['hot water heater replacement', 'tankless water heater flush'], 'one Labs call for the new ideas only');
+    assert.equal(r.cost_breakdown.ads_ideas, 0.09);
+  });
+
+  test('at most 100 ideas join: the highest where the business is first, then Google\'s order', async () => {
+    const rows = Array.from({ length: 150 }, (_, i) => ({ keyword: `water heater idea ${i}`, search_volume: i === 149 ? 5000 : i < 5 ? 0 : null }));
+    const overviewCalls: string[][] = [];
+    const finder = createKeywordFinderService({ labs: labsWithOverview({}, overviewCalls), ideas: ideasFor(rows), log: () => {} });
+    await finder.discover({ seed: 'water heater repair', country_iso: 'us', country_location_code: US, google_ideas: { location_code: US } });
+    const added = overviewCalls[1];
+    assert.equal(added.length, 100);
+    assert.equal(added[0], 'water heater idea 149');
+    assert.deepEqual(added.slice(1, 6), ['water heater idea 0', 'water heater idea 1', 'water heater idea 2', 'water heater idea 3', 'water heater idea 4']);
+    assert.equal(added[6], 'water heater idea 5');
+  });
+
+  test('ideas go through the same cleaning and relevance check as Labs keywords', async () => {
+    const sent: string[] = [];
+    const relevance = async (keywords: string[]) => {
+      sent.push(...keywords);
+      return { ran: true, verdicts: new Map(keywords.map((k) => [k, { keyword: k, customer_search: !/salary/.test(k), reason: 'r', source: 'model' }])) as any, prompt_version: 'p', cost_usd: 0.001, model_calls: 1, cached: 0, unchecked: 0 };
+    };
+    const finder = createKeywordFinderService({
+      labs: labsWithOverview({}),
+      ideas: ideasFor([{ keyword: 'water heater repair orlando', search_volume: 50 }, { keyword: 'plumber salary', search_volume: 40 }]),
+      relevance,
+      log: () => {},
+    });
+    const r = await finder.discover({
+      seed: 'water heater repair', country_iso: 'us', country_location_code: US, google_ideas: { location_code: US },
+      business: { niche: 'Plumbing', business_type: 'Plumber' }, place_filter: { kind: 'towns', towns: ['Tampa, FL'], states: ['FL'] },
+    });
+    assert.equal(r.excluded.find((e) => e.keyword === 'water heater repair orlando')?.dropped_by, 'other_place');
+    assert.equal(r.excluded.find((e) => e.keyword === 'plumber salary')?.dropped_by, 'relevance');
+    assert.ok(!sent.includes('water heater repair orlando'));
+  });
+
+  test('a failed ideas request leaves the Labs list as it was', async () => {
+    const logs: string[] = [];
+    const finder = createKeywordFinderService({
+      labs: labsWithOverview({}),
+      ideas: { async adsKeywordsForKeywords() { throw new Error('rate limit'); } },
+      log: (l) => logs.push(l),
+    });
+    const r = await finder.discover({ seed: 'water heater repair', country_iso: 'us', country_location_code: US, google_ideas: { location_code: US } });
+    assert.equal(r.items.length, 3);
+    assert.ok(logs.some((l) => /Google's ideas failed/.test(l)));
+    assert.equal(r.cost_breakdown.ads_ideas, 0);
+  });
+
+  test('a failed Labs list still fails the search, and the ideas request left running does not crash anything', async () => {
+    let rejectIdeas!: (e: Error) => void;
+    const finder = createKeywordFinderService({
+      labs: { ...labsWithOverview({}), async relatedKeywords() { throw new Error('labs down'); } } as DataForSeoClient,
+      ideas: { adsKeywordsForKeywords: () => new Promise((_, rej) => { rejectIdeas = rej; }) as never },
+      log: () => {},
+    });
+    await assert.rejects(finder.discover({ seed: 'water heater repair', country_iso: 'us', country_location_code: US, google_ideas: { location_code: US } }), /labs down/);
+    rejectIdeas(new Error('late'));
+    await new Promise((r) => setImmediate(r));
+  });
+
+  test('not asked for: no request, no found_by', async () => {
+    const seen: Array<{ location_code: number }> = [];
+    const finder = createKeywordFinderService({ labs: labsWithOverview({}), ideas: ideasFor([], seen), log: () => {} });
+    const r = await finder.discover({ seed: 'water heater repair', country_iso: 'us', country_location_code: US });
+    assert.equal(seen.length, 0);
+    assert.ok(r.items.every((i) => i.found_by === undefined));
   });
 });

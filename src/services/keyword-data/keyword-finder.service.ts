@@ -18,9 +18,11 @@
  *   list       — a bulk list to pick many from and hand to a bulk content project.
  *   recommend  — a short shortlist for one post, each row carrying the sentence that explains it.
  */
-import type { DataForSeoCallResult, DataForSeoClient, DfsKeywordOverviewResult } from './dataforseo.client.js';
+import type { DataForSeoCallResult, DataForSeoClient, DfsAdsSearchVolumeItem, DfsKeywordOverviewResult } from './dataforseo.client.js';
+import { isAdsKeywordAcceptable } from './dataforseo.client.js';
 import { normalizeKeyword, normalizeLanguageCode, type KeywordIntent } from './keyword-data.types.js';
 import { normalizeDifficulty, normalizeIntent, normalizeVolume } from './normalize.js';
+import { createFirmNameFilter, createPlaceFilter, ignoreWordsFor, mergeVariants, type PlaceFilterArea } from './keyword-clean.js';
 import {
   SCORING_DEFAULTS,
   TRAFFIC_LIGHT_LABELS,
@@ -29,7 +31,7 @@ import {
   type TrafficLight,
   type VolumeScope,
 } from './keyword-scoring.js';
-import type { GeoService, GeoStep } from './keyword-geo.service.js';
+import { GEO_SUFFICIENCY, type GeoService, type GeoStep } from './keyword-geo.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
 import { hasBusinessContext, type BusinessContext, type RelevanceRun } from './keyword-relevance.js';
 import { nearMeMatcher, NEAR_ME_TERMS_DEFAULT } from './keyword-near-me.js';
@@ -86,6 +88,11 @@ export const FINDER_DEFAULTS = Object.freeze({
    */
   serpTopN: 10,
   /**
+   * Step 4: at most this many of Google's own ideas join the Labs list. Google returns 600 to 1,500;
+   * the ones Google measures highest where the business is come first, then Google's own order.
+   */
+  maxIdeas: 100,
+  /**
    * Hard ceiling for both modes. 100 is a product decision, not a provider one: Labs would serve
    * far more, but a list nobody will read through is not worth paying for, and the Google Ads
    * ladder prices per request either way. The caller chooses anything from 1 to this.
@@ -123,6 +130,64 @@ export interface FinderItem {
   long_tail: boolean;
   /** Change 1: the relevance check's judgement for this kept row (null when the check did not run). */
   relevance: { customer_search: boolean | null; reason: string; source: string } | null;
+  /**
+   * Searches a month across the whole service area, estimated (Nathan's rule, decided 21 Dec 2026).
+   * Orders the list only: never shown to users as a number. Undefined when no estimate was asked for.
+   */
+  estimated_demand?: number | null;
+  /** Where estimated_demand came from. */
+  demand_source?: DemandSource | null;
+  /** National cost per click (Labs), USD: what a customer from this search is worth to advertisers. */
+  cpc?: number | null;
+  /** Step 4: which list found it. "both" = Labs and Google's ideas. Undefined when the ideas were not asked for. */
+  found_by?: 'labs' | 'google_ideas' | 'both';
+  /** Step 3: the same search worded another way, merged into this row (same figures, same words). */
+  variants?: string[];
+}
+
+/**
+ * town              the business city's own figure (above Google's small buckets), plus the other
+ *                   towns' share of the state figure
+ * state_estimate    the town showed 0/10/20: state figure × (service-area population ÷ state population)
+ * national_estimate the state showed nothing either: national figure × (area population ÷ US population)
+ */
+export type DemandSource = 'town' | 'state_estimate' | 'national_estimate';
+
+/**
+ * The people a towns service area covers (US Census, geo-data/us-places.ts), for the estimate.
+ * other_towns_population = area_population − the business city's own.
+ */
+export interface AreaEstimateInput {
+  area_population: number;
+  other_towns_population: number;
+  state_population: number;
+  country_population: number;
+}
+
+/** Google's smallest monthly buckets: at or below this a town figure is too coarse to rank on (Nathan). */
+export const SMALL_TOWN_FIGURE = 20;
+
+/** Nathan's rule, with the national fallback (decided 21 Dec 2026). Pure: the figures in, the estimate out. */
+export function estimateDemand(
+  figures: { town: number | null; state: number | null; national: number | null },
+  area: AreaEstimateInput,
+): { demand: number | null; source: DemandSource | null } {
+  const round = (n: number) => Math.round(n * 10) / 10;
+  const share = (pop: number, of: number) => (of > 0 ? Math.max(0, pop) / of : 0);
+  const town = figures.town ?? null;
+  const state = figures.state !== null && figures.state > 0 ? figures.state : null;
+  const national = figures.national !== null && figures.national > 0 ? figures.national : null;
+  if (town !== null && town > SMALL_TOWN_FIGURE) {
+    const others = state !== null ? state * share(area.other_towns_population, area.state_population) : 0;
+    return { demand: round(town + others), source: 'town' };
+  }
+  if (state !== null) {
+    return { demand: round(Math.max(town ?? 0, state * share(area.area_population, area.state_population))), source: 'state_estimate' };
+  }
+  if (national !== null) {
+    return { demand: round(Math.max(town ?? 0, national * share(area.area_population, area.country_population))), source: 'national_estimate' };
+  }
+  return { demand: null, source: null };
 }
 
 /** Change 1: a keyword the relevance check dropped (or could not judge): admin only, never shown to users. */
@@ -133,6 +198,12 @@ export interface ExcludedItem {
   difficulty_reported: number | null;
   intent: KeywordIntent | null;
   relevance: { customer_search: boolean | null; reason: string; source: string };
+  /**
+   * Which step dropped it. relevance = the AI check (or could not be checked); other_place = it names
+   * a town or state outside the service area; firm_name = a search for one named firm. Free steps
+   * run first, so a keyword they drop is never sent to the AI check.
+   */
+  dropped_by: 'relevance' | 'other_place' | 'firm_name';
 }
 
 export interface FinderCostBreakdown {
@@ -140,6 +211,8 @@ export interface FinderCostBreakdown {
   labs_overview: number;
   ads_volume: number;
   serp_check: number;
+  /** Step 4: Google's keyword ideas. */
+  ads_ideas?: number;
 }
 
 export interface FinderResult {
@@ -164,6 +237,8 @@ export interface FinderResult {
   relevance: { ran: boolean; prompt_version: string | null; kept: number; dropped: number; unchecked: number; cached: number; cost_usd: number | null };
   /** Change 1: dropped and unchecked keywords, for the admin view only. */
   excluded: ExcludedItem[];
+  /** Step 3: what the free cleaning did (the drops are in `excluded`). */
+  cleaned: { other_place: number; firm_name: number; variants_merged: number };
   /**
    * Change 4: relevant keywords that are "near me" searches (keyword-near-me.ts). Not post ideas:
    * users see them in one Google Business Profile tip; the admin sees them with their figures.
@@ -185,6 +260,10 @@ export interface FinderDeps {
   relevance?: (keywords: string[], ctx: BusinessContext) => Promise<RelevanceRun>;
   /** Change 4: the near-me word list when a call does not pass one (live: KEYWORD_FINDER_NEAR_ME_TERMS). */
   nearMeTerms?: readonly string[];
+  /** Step 4: Google's keyword ideas (Google Ads keywords_for_keywords). Absent → Labs only. */
+  ideas?: {
+    adsKeywordsForKeywords: (p: { keywords: string[]; location_code: number; language_code: string }) => Promise<DataForSeoCallResult<DfsAdsSearchVolumeItem>>;
+  };
 }
 
 export interface DiscoverParams {
@@ -195,6 +274,31 @@ export interface DiscoverParams {
   country_location_code: number;
   /** A town or state code to localise volume to. Omit, or pass the country code, for national. */
   location_code?: number;
+  /**
+   * A service area of several states (keyword-service-area.ts): one Google Ads request each, figures
+   * added up, no ladder. Takes the place of location_code when it has two or more codes.
+   */
+  location_codes?: number[];
+  /** Where the first-page check runs from. Default: location_code, else the country. */
+  serp_location_code?: number;
+  /**
+   * A towns service area's population (US). When given with a single town location_code, every kept
+   * keyword gets estimated_demand, and the long-tail keywords are ordered by it. Costs one Google Ads
+   * request at the state level unless the ladder already landed there.
+   */
+  area_estimate?: AreaEstimateInput;
+  /**
+   * Step 3: drop searches naming a town or state outside the service area (keyword-clean.ts).
+   * US only; absent → nothing is dropped for its place.
+   */
+  place_filter?: PlaceFilterArea;
+  /** Step 3: other firms' names (the map competitors, when known). Labs' navigational intent is used either way. */
+  competitor_names?: string[];
+  /**
+   * Step 4: also ask Google for its own keyword ideas, at this location (the business city; the
+   * first state for statewide; the country for nationwide). One Google Ads request, ~$0.09.
+   */
+  google_ideas?: { location_code: number };
   language_code?: string;
   mode?: FinderMode;
   limit?: number;
@@ -244,7 +348,7 @@ export function reasonFor(item: Omit<FinderItem, 'reason' | 'light_label' | 'lon
 }
 
 export function createKeywordFinderService(deps: FinderDeps) {
-  const { labs, geo, serp, relevance, nearMeTerms, log = (l: string) => console.log(l) } = deps;
+  const { labs, geo, serp, relevance, nearMeTerms, ideas, log = (l: string) => console.log(l) } = deps;
 
   async function discover(params: DiscoverParams): Promise<FinderResult> {
     const mode: FinderMode = params.mode ?? 'list';
@@ -261,12 +365,20 @@ export function createKeywordFinderService(deps: FinderDeps) {
 
     // ---- 1. Discovery and the seed itself, nationally. Labs cannot do better than a country. ----
     let cost = 0;
-    const breakdown: FinderCostBreakdown = { labs_related: 0, labs_overview: 0, ads_volume: 0, serp_check: 0 };
+    const breakdown: FinderCostBreakdown = { labs_related: 0, labs_overview: 0, ads_volume: 0, serp_check: 0, ads_ideas: 0 };
     let aiCost: number | null = 0;
     // Two independent calls, and they are not equally important. related_keywords IS the product:
     // without it there is no list and nothing to show. keyword_overview only fills in the seed's
     // own row. So a failure of the second must not throw away the first — along with the money
     // already spent on it. Settled rather than all.
+    // Step 4: Google's ideas, alongside (the slowest call, ~7 s, so it adds no waiting). A failure,
+    // a rate limit included, leaves the Labs list as it was.
+    const wantIdeas = !!(params.google_ideas && ideas && isAdsKeywordAcceptable(seed));
+    const ideasPromise = wantIdeas
+      ? ideas!.adsKeywordsForKeywords({ keywords: [seed], location_code: params.google_ideas!.location_code, language_code: language })
+      : null;
+    // If the search fails before the ideas are read, their own failure must not go unhandled.
+    ideasPromise?.catch(() => {});
     const [relatedSettled, overviewSettled] = await Promise.allSettled([
       labs.relatedKeywords({
         keyword: seed,
@@ -296,13 +408,13 @@ export function createKeywordFinderService(deps: FinderDeps) {
       );
     }
 
-    const national = new Map<string, { volume: number | null; difficulty: number | null; intent: KeywordIntent | null }>();
+    const national = new Map<string, { volume: number | null; difficulty: number | null; intent: KeywordIntent | null; cpc?: number | null }>();
     const order: string[] = [];
 
     const absorb = (keyword: unknown, kwData: { keyword_info?: unknown; keyword_properties?: unknown; search_intent_info?: unknown } | null) => {
       const k = normalizeKeyword(keyword);
       if (!k) return;
-      const info = (kwData?.keyword_info ?? null) as { search_volume?: unknown } | null;
+      const info = (kwData?.keyword_info ?? null) as { search_volume?: unknown; cpc?: unknown } | null;
       const props = (kwData?.keyword_properties ?? null) as { keyword_difficulty?: unknown } | null;
       const intentInfo = (kwData?.search_intent_info ?? null) as { main_intent?: unknown } | null;
       if (!national.has(k)) order.push(k);
@@ -310,6 +422,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
         volume: normalizeVolume(info?.search_volume),
         difficulty: normalizeDifficulty(props?.keyword_difficulty),
         intent: normalizeIntent(intentInfo?.main_intent),
+        cpc: typeof info?.cpc === 'number' && Number.isFinite(info.cpc) && info.cpc >= 0 ? info.cpc : null,
       });
     };
 
@@ -327,45 +440,142 @@ export function createKeywordFinderService(deps: FinderDeps) {
       national.set(seed, { volume: null, difficulty: null, intent: null });
     }
 
-    const candidates = order.slice(0, limit);
+    const fromLabs = order.slice(0, limit);
+    const candidates = [...fromLabs];
+    const foundBy = new Map<string, 'labs' | 'google_ideas' | 'both'>();
+
+    // ---- 1c. Step 4: Google's own ideas join the list, with Labs' figures fetched for them. ----
+    if (ideasPromise) {
+      const labsSet = new Set(fromLabs);
+      for (const k of fromLabs) foundBy.set(k, 'labs');
+      try {
+        const got = await ideasPromise;
+        cost += got.cost;
+        breakdown.ads_ideas! += got.cost;
+        const seen = new Set<string>();
+        const fresh: Array<{ k: string; vol: number | null; at: number }> = [];
+        let at = 0;
+        for (const r of got.result ?? []) {
+          const k = normalizeKeyword(r?.keyword);
+          at += 1;
+          if (!k || seen.has(k)) continue;
+          seen.add(k);
+          if (labsSet.has(k)) {
+            foundBy.set(k, 'both');
+            continue;
+          }
+          if (!isAdsKeywordAcceptable(k)) continue;
+          fresh.push({ k, vol: normalizeVolume(r?.search_volume), at });
+        }
+        fresh.sort((a, b) => (b.vol ?? -1) - (a.vol ?? -1) || a.at - b.at);
+        const added = fresh.slice(0, FINDER_DEFAULTS.maxIdeas).map((x) => x.k);
+        if (added.length) {
+          try {
+            const ov = await labs.keywordOverview({ keywords: added, location_code: country, language_code: language });
+            cost += ov.cost;
+            breakdown.labs_overview += ov.cost;
+            for (const r of ov.result ?? []) for (const item of r?.items ?? []) absorb(item?.keyword, item);
+          } catch (err) {
+            // Without Labs' figures the ideas still count: unmeasured nationally, priced locally below.
+            log(`[keyword-finder] Labs figures for Google's ideas failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+          for (const k of added) {
+            if (!national.has(k)) national.set(k, { volume: null, difficulty: null, intent: null });
+            if (!candidates.includes(k)) candidates.push(k);
+            foundBy.set(k, 'google_ideas');
+          }
+        }
+      } catch (err) {
+        log(`[keyword-finder] Google's ideas failed, continuing with the Labs list: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
 
     // ---- 1b. Change 1: the relevance check, BEFORE any paid per-keyword lookup (D11). ----
     // Dropped and unchecked keywords leave the list (admin sees them in `excluded`) and are never
     // priced by Google Ads or checked on the first page.
     let relevanceRun: RelevanceRun | null = null;
     const excluded: ExcludedItem[] = [];
-    let keywords = candidates;
-    if (relevance && hasBusinessContext(params.business)) {
-      relevanceRun = await relevance(candidates, params.business!);
+    const excludedRow = (k: string, by: ExcludedItem['dropped_by'], relevanceInfo: ExcludedItem['relevance']): ExcludedItem => {
+      const nat = national.get(k) ?? { volume: null, difficulty: null, intent: null };
+      return {
+        keyword: k,
+        national_volume: nat.volume,
+        keyword_difficulty: usableDifficulty(nat.difficulty),
+        difficulty_reported: nat.difficulty,
+        intent: nat.intent,
+        relevance: relevanceInfo,
+        dropped_by: by,
+      };
+    };
+
+    // ---- 1a. Step 3, the free part: another place, another firm. The seed always stays. ----
+    const ignoreWords = ignoreWordsFor(seed, params.business?.niche, params.business?.business_type);
+    const placeCheck = params.place_filter ? createPlaceFilter(params.place_filter, ignoreWords) : null;
+    const firmCheck = createFirmNameFilter(params.competitor_names ?? [], ignoreWords);
+    const cleaned = { other_place: 0, firm_name: 0, variants_merged: 0 };
+    const clean: string[] = [];
+    for (const k of candidates) {
+      const intent = national.get(k)?.intent ?? null;
+      if (k !== seed && placeCheck) {
+        const p = placeCheck(k, intent);
+        if (p.drop) {
+          cleaned.other_place += 1;
+          excluded.push(excludedRow(k, 'other_place', { customer_search: false, reason: `Names a place outside the service area (${p.place})`, source: 'rule' }));
+          continue;
+        }
+      }
+      if (k !== seed) {
+        const f = firmCheck(k, intent);
+        if (f.drop) {
+          cleaned.firm_name += 1;
+          excluded.push(excludedRow(k, 'firm_name', { customer_search: false, reason: f.firm ? `Searches for one firm (${f.firm})` : 'Searches for one firm', source: 'rule' }));
+          continue;
+        }
+      }
+      clean.push(k);
+    }
+
+    let keywords = clean;
+    if (relevance && hasBusinessContext(params.business) && clean.length > 0) {
+      relevanceRun = await relevance(clean, params.business!);
       if (relevanceRun.cost_usd === null) aiCost = null;
       else if (aiCost !== null) aiCost += relevanceRun.cost_usd;
       keywords = [];
-      for (const k of candidates) {
+      for (const k of clean) {
         const v = relevanceRun.verdicts.get(k);
         if (v && v.customer_search === true) {
           keywords.push(k);
           continue;
         }
-        const nat = national.get(k) ?? { volume: null, difficulty: null, intent: null };
-        excluded.push({
-          keyword: k,
-          national_volume: nat.volume,
-          keyword_difficulty: usableDifficulty(nat.difficulty),
-          difficulty_reported: nat.difficulty,
-          intent: nat.intent,
-          relevance: v ? { customer_search: v.customer_search, reason: v.reason, source: v.source } : { customer_search: null, reason: 'Could not be checked', source: 'unchecked' },
-        });
+        excluded.push(
+          excludedRow(k, 'relevance', v ? { customer_search: v.customer_search, reason: v.reason, source: v.source } : { customer_search: null, reason: 'Could not be checked', source: 'unchecked' }),
+        );
       }
     }
+
+    const keptAfterRelevance = keywords.length;
 
     // ---- 2. Local volume, when a town or state was asked for. ----
     let levelUsed: GeoStep | null = null;
     let notice: string | null = null;
     let ladder: unknown[] = [];
     const localVolumes = new Map<string, number | null>();
+    const stateVolumes = new Map<string, number | null>();
+    let townLevel: GeoStep | null = null;
+    let estimating = false;
 
-    const wantsLocal = params.location_code !== undefined && params.location_code !== country;
-    if (wantsLocal) {
+    const summed = [...new Set(params.location_codes ?? [])].filter((c) => c !== country);
+    const wantsLocal = summed.length < 2 && params.location_code !== undefined && params.location_code !== country;
+    if (summed.length >= 2) {
+      if (!geo) throw new Error('a location_code below country level needs the geo service');
+      const local = await geo.summedVolumes({ keywords, country_iso: params.country_iso, location_codes: summed, language_code: language });
+      cost += local.cost_usd;
+      breakdown.ads_volume += local.cost_usd;
+      levelUsed = local.level_used;
+      notice = local.notice;
+      ladder = local.ladder as unknown[];
+      for (const item of local.items) localVolumes.set(item.keyword, item.search_volume);
+    } else if (wantsLocal) {
       if (!geo) throw new Error('a location_code below country level needs the geo service');
       const local = await geo.localVolumes({
         keywords,
@@ -379,6 +589,32 @@ export function createKeywordFinderService(deps: FinderDeps) {
       notice = local.notice;
       ladder = local.ladder as unknown[];
       for (const item of local.items) localVolumes.set(item.keyword, item.search_volume);
+      // Nathan's estimate needs the state figure next to the town one.
+      if (params.area_estimate && keywords.length > 0) {
+        const stateStep = (local.ladder as Array<{ step: GeoStep }>).map((a) => a.step).find((st) => st.location_type === 'State') ?? null;
+        townLevel = local.level_used && local.level_used.depth === 0 ? local.level_used : null;
+        if (stateStep && local.level_used?.location_code === stateStep.location_code) {
+          for (const [k, v] of localVolumes) stateVolumes.set(k, v);
+        } else if (stateStep) {
+          try {
+            const st = await geo.summedVolumes({
+              keywords,
+              country_iso: params.country_iso,
+              location_codes: [stateStep.location_code],
+              language_code: language,
+              // Every figure is wanted here, however thin: it is an input to an estimate, not a list.
+              rules: { ...GEO_SUFFICIENCY, minCovered: 0, minCoverageRatio: 0 },
+            });
+            cost += st.cost_usd;
+            breakdown.ads_volume += st.cost_usd;
+            for (const item of st.items) stateVolumes.set(item.keyword, item.search_volume);
+          } catch (err) {
+            // The estimate falls back to national figures; the search itself goes on.
+            log(`[keyword-finder] state figures for the estimate failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+        estimating = true;
+      }
       if (local.skipped_keywords.length) {
         log(`[keyword-finder] ${local.skipped_keywords.length} keyword(s) could not be priced locally by Google Ads`);
       }
@@ -387,6 +623,15 @@ export function createKeywordFinderService(deps: FinderDeps) {
     // A local level was asked for and produced usable figures: the list is judged locally.
     const scope: VolumeScope = levelUsed && !isCountry(levelUsed, country) ? 'local' : 'national';
     const levelName = levelUsed ? levelUsed.location_name.split(',')[0] : null;
+
+    // ---- 2b. Step 3: merge variants. Free, and before the paid first-page check. ----
+    const merged = mergeVariants(
+      keywords,
+      (k) => ({ national: national.get(k)?.volume ?? null, local: scope === 'local' ? (localVolumes.get(k) ?? null) : null }),
+      seed,
+    );
+    keywords = merged.kept;
+    for (const v of merged.variants.values()) cleaned.variants_merged += v.length;
 
     // ---- 3. Score, light, sort. ----
     const items: FinderItem[] = keywords.map((keyword) => {
@@ -423,7 +668,21 @@ export function createKeywordFinderService(deps: FinderDeps) {
         relevance: relevanceRun ? (() => { const v = relevanceRun!.verdicts.get(keyword)!; return { customer_search: v.customer_search, reason: v.reason, source: v.source }; })() : null,
       };
 
-      return { ...partial, light_label: TRAFFIC_LIGHT_LABELS[scored.light], reason: reasonFor(partial, levelName) };
+      const row: FinderItem = { ...partial, light_label: TRAFFIC_LIGHT_LABELS[scored.light], reason: reasonFor(partial, levelName) };
+      if (estimating && params.area_estimate) {
+        const est = estimateDemand(
+          { town: townLevel ? local : null, state: stateVolumes.get(keyword) ?? null, national: nat.volume },
+          params.area_estimate,
+        );
+        row.estimated_demand = est.demand;
+        row.demand_source = est.source;
+      }
+      const variants = merged.variants.get(keyword);
+      if (variants) row.variants = variants;
+      const fb = foundBy.get(keyword);
+      if (fb) row.found_by = fb;
+      if (nat.cpc !== undefined) row.cpc = nat.cpc;
+      return row;
     });
 
     // Best opportunity first; anything we could not score goes last, never in the middle where it
@@ -431,8 +690,34 @@ export function createKeywordFinderService(deps: FinderDeps) {
     // Change 3: keywords with real volume first (best opportunity first, unscored last), then the
     // long-tail ones (green, then yellow, then red; easier first).
     const lightRank: Record<string, number> = { green: 0, yellow: 1, unknown: 2, red: 3 };
+    // Nathan's rule: in a small town Google shows 0/10/20 for nearly everything, so the order comes
+    // from the same score computed on the estimated demand. The verdict (light) stays on the measured
+    // figures: the estimate orders, it never upgrades a keyword.
+    const orderScore = new Map<FinderItem, number | null>();
+    if (estimating) {
+      for (const row of items) {
+        orderScore.set(
+          row,
+          row.estimated_demand
+            ? evaluateScoreAndLight({ search_volume: row.estimated_demand, keyword_difficulty: row.keyword_difficulty, intent: row.intent, volume_scope: row.volume_scope }, rules).score
+            : null,
+        );
+      }
+    }
+    const byOrderScore = (a: FinderItem, b: FinderItem): number => {
+      const as = orderScore.get(a) ?? null;
+      const bs = orderScore.get(b) ?? null;
+      if (as === bs) return 0;
+      if (as === null) return 1;
+      if (bs === null) return -1;
+      return bs - as;
+    };
     items.sort((a, b) => {
       if (a.long_tail !== b.long_tail) return a.long_tail ? 1 : -1;
+      if (estimating) {
+        const d = byOrderScore(a, b);
+        if (d !== 0) return d;
+      }
       if (a.long_tail) {
         if (lightRank[a.light] !== lightRank[b.light]) return lightRank[a.light] - lightRank[b.light];
         return (a.keyword_difficulty ?? 101) - (b.keyword_difficulty ?? 101);
@@ -468,7 +753,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
           try {
             const r = await serp.check({
               keyword: row.keyword,
-              location_code: params.location_code ?? country,
+              location_code: params.serp_location_code ?? params.location_code ?? country,
               language_code: language,
             });
             row.serp = r.signal;
@@ -522,13 +807,14 @@ export function createKeywordFinderService(deps: FinderDeps) {
       relevance: {
         ran: !!relevanceRun?.ran,
         prompt_version: relevanceRun?.prompt_version ?? null,
-        kept: relevanceRun?.ran ? keywords.length : candidates.length,
-        dropped: excluded.filter((e) => e.relevance.customer_search === false).length,
-        unchecked: excluded.filter((e) => e.relevance.customer_search === null).length,
+        kept: keptAfterRelevance,
+        dropped: excluded.filter((e) => e.dropped_by === 'relevance' && e.relevance.customer_search === false).length,
+        unchecked: excluded.filter((e) => e.dropped_by === 'relevance' && e.relevance.customer_search === null).length,
         cached: relevanceRun?.cached ?? 0,
         cost_usd: relevanceRun ? aiCost : 0,
       },
       excluded,
+      cleaned,
       near_me: nearMe,
       cost_usd: Number(cost.toFixed(6)),
       cost_breakdown: {
@@ -536,6 +822,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
         labs_overview: Number(breakdown.labs_overview.toFixed(6)),
         ads_volume: Number(breakdown.ads_volume.toFixed(6)),
         serp_check: Number(breakdown.serp_check.toFixed(6)),
+        ads_ideas: Number(breakdown.ads_ideas!.toFixed(6)),
       },
       rules,
     };

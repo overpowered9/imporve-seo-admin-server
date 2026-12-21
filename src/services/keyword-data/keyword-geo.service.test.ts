@@ -24,6 +24,7 @@ const US_LOCATIONS: DfsLocation[] = [
   { location_code: 1026201, location_name: 'Austin,Texas,United States', location_code_parent: 21176, country_iso_code: 'US', location_type: 'City' },
   { location_code: 1026339, location_name: 'Port Austin,Michigan,United States', location_code_parent: 2840, country_iso_code: 'US', location_type: 'City' },
   { location_code: 9999, location_name: 'Española,New Mexico,United States', location_code_parent: 21176, country_iso_code: 'US', location_type: 'City' },
+  { location_code: 21142, location_name: 'Florida,United States', location_code_parent: 2840, country_iso_code: 'US', location_type: 'State' },
 ];
 
 interface FakeCall {
@@ -265,5 +266,42 @@ describe('countryLocationCode', () => {
     const { client } = makeClient({});
     const geo = createGeoService({ client, log: () => {} });
     await assert.rejects(() => geo.countryLocationCode('gb'), /no country row/);
+  });
+});
+
+describe('summedVolumes (a statewide service area over several states)', () => {
+  test('one request per state, figures added up per keyword, the area named after its parts', async () => {
+    const { client, calls } = makeClient({
+      21176: { 'plumber austin': 900, 'water heater repair': 400, 'drain cleaning': 300, 'emergency plumber': 200, 'sump pump replacement': null, 'leak detection': 0 },
+      21142: { 'plumber austin': 10, 'water heater repair': 600, 'drain cleaning': 100, 'emergency plumber': 50, 'sump pump replacement': 20 },
+    });
+    const geo = createGeoService({ client, log: () => {} });
+    const r = await geo.summedVolumes({ keywords: KWS, country_iso: 'us', location_codes: [21176, 21142, 21176] });
+    assert.deepEqual(calls.map((c) => c.location_code), [21176, 21142], 'one request per state, a repeated code asked once');
+    assert.equal(r.requests, 2);
+    assert.equal(r.cost_usd, 0.18);
+    assert.equal(r.level_used?.location_name, 'Texas + Florida');
+    assert.equal(r.notice, null);
+    const v = Object.fromEntries(r.items.map((i) => [i.keyword, i.search_volume]));
+    assert.equal(v['plumber austin'], 910);
+    assert.equal(v['water heater repair'], 1000);
+    assert.equal(v['sump pump replacement'], 20, 'unknown in one state + a figure in the other = that figure');
+    assert.equal(v['leak detection'], 0, 'a reported 0 stays 0, never unknown');
+  });
+
+  test('too thin across all the states: no local figures, and the notice says national', async () => {
+    const { client } = makeClient({ 21176: { 'drain cleaning': 30 }, 21142: {} });
+    const geo = createGeoService({ client, log: () => {} });
+    const r = await geo.summedVolumes({ keywords: KWS, country_iso: 'us', location_codes: [21176, 21142] });
+    assert.equal(r.level_used, null);
+    assert.ok(r.items.every((i) => i.search_volume === null));
+    assert.match(r.notice ?? '', /Texas \+ Florida.*national/);
+  });
+
+  test('a code outside the country list is refused before anything is spent', async () => {
+    const { client, calls } = makeClient({});
+    const geo = createGeoService({ client, log: () => {} });
+    await assert.rejects(() => geo.summedVolumes({ keywords: KWS, country_iso: 'us', location_codes: [21176, 123] }), /not a Google Ads location/);
+    assert.equal(calls.length, 0);
   });
 });

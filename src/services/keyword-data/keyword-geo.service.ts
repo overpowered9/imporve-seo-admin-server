@@ -97,7 +97,7 @@ export const GEO_SUFFICIENCY = Object.freeze({
   maxLevels: 3,
 });
 
-export function requiredCoverage(eligible: number, rules = GEO_SUFFICIENCY): number {
+export function requiredCoverage(eligible: number, rules: { minCovered: number; minCoverageRatio: number } = GEO_SUFFICIENCY): number {
   if (eligible <= 0) return 0;
   return Math.max(Math.min(rules.minCovered, eligible), Math.ceil(rules.minCoverageRatio * eligible));
 }
@@ -128,6 +128,21 @@ export interface GeoService {
   /** The chain from a chosen location up to its country, nearest first. */
   resolveLadder(countryIso: string, locationCode: number): Promise<GeoStep[]>;
   localVolumes(params: LocalVolumeParams): Promise<LocalVolumeResult>;
+  /**
+   * Several locations of one level (a statewide service area over two or more states): one request
+   * per location, figures added up per keyword. No ladder: when the sum is too thin the caller falls
+   * back to the national figures it already has, which costs nothing more.
+   */
+  summedVolumes(params: SummedVolumeParams): Promise<LocalVolumeResult>;
+}
+
+export interface SummedVolumeParams {
+  keywords: string[];
+  country_iso: string;
+  location_codes: number[];
+  language_code?: string;
+  /** Coverage bar. { minCovered: 0, minCoverageRatio: 0 } returns every figure, however thin. */
+  rules?: { minCovered: number; minCoverageRatio: number; maxLevels: number };
 }
 
 function toStep(loc: DfsLocation, depth: number): GeoStep {
@@ -348,6 +363,79 @@ export function createGeoService(deps: GeoServiceDeps): GeoService {
     };
   }
 
-  return { searchLocations, resolveLadder, localVolumes, countryLocationCode };
+  async function summedVolumes(params: SummedVolumeParams): Promise<LocalVolumeResult> {
+    const rules = params.rules ?? GEO_SUFFICIENCY;
+    const language = normalizeLanguageCode(params.language_code) || 'en';
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of params.keywords ?? []) {
+      const k = normalizeKeyword(raw);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        ordered.push(k);
+      }
+    }
+    const eligible = ordered.filter((k) => isAdsKeywordAcceptable(k));
+    const skipped = ordered.filter((k) => !isAdsKeywordAcceptable(k));
+
+    const { byCode } = await loadLocations(params.country_iso);
+    const steps: GeoStep[] = [];
+    for (const code of [...new Set(params.location_codes ?? [])]) {
+      const loc = byCode.get(code);
+      if (!loc) throw new Error(`location_code ${code} is not a Google Ads location in "${params.country_iso}"`);
+      steps.push(toStep(loc, 0));
+    }
+    if (steps.length === 0) throw new Error('summedVolumes needs at least one location_code');
+
+    // The area as one rung, named after its parts: "Florida + Georgia".
+    const area: GeoStep = {
+      location_code: steps[0].location_code,
+      location_name: steps.map((st) => friendlyLocationName(st)).join(' + '),
+      location_type: steps[0].location_type,
+      parent_code: steps[0].parent_code,
+      depth: 0,
+    };
+
+    const need = requiredCoverage(eligible.length, rules);
+    const sums = new Map<string, number | null>();
+    const attempts: GeoLadderAttempt[] = [];
+    let requests = 0;
+    let cost = 0;
+    for (const step of steps) {
+      if (eligible.length === 0) {
+        attempts.push({ step, attempted: false, covered: 0, eligible: 0, sufficient: null });
+        continue;
+      }
+      const r = await volumesAt(eligible, step.location_code, language);
+      requests += r.requests;
+      cost += r.cost;
+      let covered = 0;
+      for (const [k, v] of r.volumes) {
+        if (v !== null && v > 0) covered += 1;
+        const prev = sums.get(k) ?? null;
+        sums.set(k, v === null ? prev : (prev ?? 0) + v);
+      }
+      attempts.push({ step, attempted: true, covered, eligible: eligible.length, sufficient: covered >= need });
+      log(`[keyword-geo] summed level=${step.location_name} code=${step.location_code} covered=${covered}/${eligible.length} cost=${r.cost}`);
+    }
+
+    let covered = 0;
+    for (const v of sums.values()) if (v !== null && v > 0) covered += 1;
+    const sufficient = eligible.length > 0 && covered >= need;
+
+    return {
+      level_used: sufficient ? area : null,
+      ladder: attempts,
+      items: ordered.map((keyword) => ({ keyword, search_volume: sufficient ? (sums.get(keyword) ?? null) : null })),
+      notice: sufficient
+        ? null
+        : `Not enough search data for ${area.location_name} (${covered} of ${eligible.length} keywords had figures). The figures shown are national.`,
+      requests,
+      cost_usd: Number(cost.toFixed(6)),
+      skipped_keywords: skipped,
+    };
+  }
+
+  return { searchLocations, resolveLadder, localVolumes, summedVolumes, countryLocationCode };
 }
 

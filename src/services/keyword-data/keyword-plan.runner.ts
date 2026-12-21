@@ -1,0 +1,206 @@
+/**
+ * The keyword plan's background run (docs/KEYWORD_ALGORITHM.md step 7): the request that starts a
+ * plan answers at once with its id; the plan fills in while the user watches.
+ *
+ *   finding   the Finder's search (Labs, Google's ideas, cleaning, relevance, local figures)
+ *   checking  page-one checks for the hire keywords → the service pages are saved and shown
+ *   articles  the other checks and the grouping → every page saved
+ *   done      ready
+ *
+ * A run that fails, or finds no page worth writing, gives the credits back. A run a restart
+ * killed is found by the housekeeping sweep and treated the same way.
+ *
+ * What a plugin user sees (planView): page type, main and supporting keywords, the Local demand
+ * label, outline, local details, map firms, status. No search volume, score, chance or cost
+ * (change 5: no numbers to users).
+ */
+import type { FinderResult } from './keyword-finder.service.js';
+import { buildPlan, type BuildPlanDeps, type PlanArea, type PlanPage } from './keyword-plan.js';
+import type { PlanItemRow, PlanRow, PlanStore } from '../../models/keyword-plans.js';
+
+export const PLAN_STALE_AFTER_MS = 20 * 60_000;
+export const NO_PAGES_MESSAGE = 'No pages worth writing were found for this search. Your credits were returned.';
+export const FAILED_MESSAGE = 'The plan could not be finished. Your credits were returned. Please try again.';
+
+export interface PlanCharge {
+  user_id: number;
+  website_id: number;
+  amount: number;
+  refund: (reason: string) => Promise<void>;
+}
+
+export interface RunPlanDeps {
+  store: PlanStore;
+  discover: () => Promise<FinderResult>;
+  area: PlanArea;
+  check: BuildPlanDeps['check'];
+  checkSpent?: () => number;
+  place?: BuildPlanDeps['place'];
+  /** The Finder result, for the search log (030). */
+  onResult?: (r: FinderResult) => void;
+  ignoreWords?: ReadonlySet<string>;
+  charge?: PlanCharge | null;
+  log?: (l: string) => void;
+  env?: NodeJS.ProcessEnv;
+}
+
+async function giveBack(store: PlanStore, planId: number, charge: PlanCharge | null | undefined, why: string, log: (l: string) => void) {
+  if (!charge || charge.amount <= 0) return;
+  try {
+    await charge.refund(why);
+    await store.markRefunded(planId);
+  } catch (err) {
+    log(`[keyword-plan] refund failed for plan ${planId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** Runs one plan to the end. Never throws: the plan row says what happened. */
+export async function runPlan(planId: number, deps: RunPlanDeps): Promise<void> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const { store } = deps;
+  try {
+    await store.setStage(planId, 'finding');
+    const result = await deps.discover();
+    deps.onResult?.(result);
+    await store.setStage(planId, 'checking');
+    const plan = await buildPlan(result, deps.area, {
+      check: deps.check,
+      place: deps.place,
+      log,
+      env: deps.env,
+      onProgress: async (pages: PlanPage[], stage) => {
+        await store.saveItems(planId, pages);
+        if (stage === 'hire') await store.setStage(planId, 'articles');
+      },
+    }, deps.ignoreWords);
+
+    const dataforseo = Number((result.cost_usd + (deps.checkSpent?.() ?? 0)).toFixed(6));
+    const ai = result.relevance.cost_usd === null || plan.ai_cost_usd === null ? null : Number((result.relevance.cost_usd + plan.ai_cost_usd).toFixed(6));
+    const stats = { pages: plan.pages.length, checks: plan.checks, check_failures: plan.check_failures, grouping: plan.grouping, keywords: result.items.length + result.near_me.length };
+
+    if (plan.pages.length === 0) {
+      await store.finish(planId, { status: 'failed', error: NO_PAGES_MESSAGE, dataforseo_cost_usd: dataforseo, ai_cost_usd: ai, stats });
+      await giveBack(store, planId, deps.charge, `Keyword plan ${planId}: no pages found`, log);
+      return;
+    }
+    await store.finish(planId, { status: 'ready', dataforseo_cost_usd: dataforseo, ai_cost_usd: ai, stats });
+    log(`[keyword-plan] plan ${planId} ready: ${plan.pages.length} pages, ${plan.checks} checks, dataforseo=$${dataforseo} ai=$${ai ?? 'n/a'}`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log(`[keyword-plan] plan ${planId} failed: ${msg}`);
+    try {
+      await store.finish(planId, { status: 'failed', error: FAILED_MESSAGE });
+    } catch (e) {
+      log(`[keyword-plan] could not mark plan ${planId} failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    await giveBack(store, planId, deps.charge, `Keyword plan ${planId} failed`, log);
+  }
+}
+
+/**
+ * Plans still "running" long after any run could last (a restart killed them): failed, credits
+ * back. `refund` is asked per plan, with the amount the plan was charged.
+ */
+export async function sweepStalePlans(
+  store: PlanStore,
+  refund: (plan: PlanRow) => Promise<void>,
+  log: (l: string) => void = (l) => console.log(l),
+  olderThanMs = PLAN_STALE_AFTER_MS,
+): Promise<number> {
+  const stale = await store.stale(olderThanMs);
+  for (const p of stale) {
+    await store.finish(p.id, { status: 'failed', error: FAILED_MESSAGE });
+    if (p.credits_charged > 0 && !p.credits_refunded) {
+      try {
+        await refund(p);
+        await store.markRefunded(p.id);
+      } catch (err) {
+        log(`[keyword-plan] refund failed for stale plan ${p.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+  if (stale.length) log(`[keyword-plan] ${stale.length} stale plan(s) marked failed`);
+  return stale.length;
+}
+
+// ---------- what users see ----------
+
+export const PAGE_TYPE_LABELS = Object.freeze({
+  service: 'Service page',
+  local_article: 'Local article',
+  wider_article: 'Article',
+});
+
+export const STAGE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  finding: 'Finding the searches your customers make…',
+  checking: 'Checking page one of Google for your service pages…',
+  articles: 'Service pages ready. Checking page one for the articles…',
+  done: 'Ready',
+});
+
+export interface PlanItemView {
+  id: number;
+  position: number;
+  page_type: PlanItemRow['page_type'];
+  page_label: string;
+  main_keyword: string;
+  supporting: string[];
+  demand_label: string;
+  outline: string[];
+  local_details: string[];
+  /** Service pages: the firms in Google's map for this search (the Google Business to-do). */
+  map_firms: Array<{ name: string; rating: number | null; reviews: number | null }>;
+  status: PlanItemRow['status'];
+  written: boolean;
+  published_url: string | null;
+  can_write: boolean;
+}
+
+export interface PlanView {
+  id: number;
+  created_at: string;
+  status: PlanRow['status'];
+  stage: string | null;
+  stage_label: string | null;
+  seed: string;
+  area_label: string | null;
+  credits_charged: number;
+  credits_refunded: boolean;
+  error: string | null;
+  items: PlanItemView[];
+}
+
+export function planItemView(i: PlanItemRow): PlanItemView {
+  return {
+    id: i.id,
+    position: i.position,
+    page_type: i.page_type,
+    page_label: PAGE_TYPE_LABELS[i.page_type as keyof typeof PAGE_TYPE_LABELS] ?? 'Article',
+    main_keyword: i.main_keyword,
+    supporting: i.supporting,
+    demand_label: i.demand_label,
+    outline: i.outline,
+    local_details: i.local_details,
+    map_firms: i.map_firms,
+    status: i.status,
+    written: i.generation_id !== null,
+    published_url: i.published_url,
+    can_write: i.status !== 'dismissed',
+  };
+}
+
+export function planView(plan: PlanRow, items: PlanItemRow[]): PlanView {
+  return {
+    id: plan.id,
+    created_at: plan.created_at,
+    status: plan.status,
+    stage: plan.stage,
+    stage_label: plan.status === 'running' ? (STAGE_LABELS[plan.stage ?? 'finding'] ?? null) : null,
+    seed: plan.seed,
+    area_label: plan.area_label,
+    credits_charged: plan.credits_charged,
+    credits_refunded: plan.credits_refunded,
+    error: plan.error,
+    items: items.map(planItemView),
+  };
+}

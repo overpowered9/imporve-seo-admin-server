@@ -9,9 +9,12 @@
  *     (ANTHROPIC_MODEL) at temperature 0. The answer is strict JSON, validated in code (zod).
  *   - The business context is the niche and the business type, plus the services and the
  *     description when known (D2). Empty tags are left out, as everywhere in v3.
- *   - Every keyword sent must come back exactly once, matched by EXACT text. Keywords missing from
- *     the answer are asked again once; anything still missing is "unchecked" (D3): hidden from
- *     users, shown in admin as unchecked.
+ *   - Every keyword sent must come back exactly once, matched by its NUMBER (11 Dec 2026; it was the
+ *     exact text before). Keywords missing from the answer are asked again once; anything still
+ *     missing is "unchecked" (D3): hidden from users, shown in admin as unchecked.
+ *   - Why numbers: about 90% of the check's cost was the model writing every keyword back out with
+ *     a reason for each, kept ones included, where nobody reads it. Now it answers with the numbers
+ *     it keeps, and the numbers it drops with a short reason. The judging text is unchanged.
  *   - Results are cached by (niche, business type, normalised keyword, prompt version), so the same
  *     search is never paid for twice and a prompt edit starts a fresh cache.
  *   - The prompt is an editable, versioned registry template (keyword_finder_relevance); this file
@@ -43,6 +46,26 @@ Example, for a plumber: "why is my water heater leaking" is true; "plumber appre
 Return only this JSON, with every keyword from <keywords> exactly once:
 {"results": [{"keyword": "exactly as given", "customer_search": true or false, "reason": "at most 8 words"}]}`;
 
+/**
+ * The same judging rules as V1, word for word; only the answer format differs (numbers instead of
+ * every keyword written back out). Used unless the registry holds an edited prompt.
+ */
+export const RELEVANCE_SYSTEM_V2 = `${RELEVANCE_SYSTEM_V1.slice(0, RELEVANCE_SYSTEM_V1.indexOf('Return only this JSON'))}Return only this JSON. Every number from <keywords> appears exactly once: in "keep" when the answer is true, in "drop" when it is false.
+{"keep": [1, 2, 5], "drop": [{"n": 3, "why": "at most 5 words"}, {"n": 4, "why": "at most 5 words"}]}`;
+
+/**
+ * V2 plus one rule (decided 20 Dec 2026, docs/KEYWORD_ALGORITHM.md step 3): DIY how-to searches
+ * count. Whether a niche gets them depends on the niche, so the check keeps them and the article
+ * ends with when to call a professional. V1 and V2 stay as they were: a registry copy of either is
+ * an unedited default, not a choice (keyword-relevance.default.ts).
+ */
+export const RELEVANCE_DIY_RULE = `Also answer true for a how-to on doing the job yourself: fixing, cleaning, maintaining or choosing what this business works on. People who try it themselves are the ones who call when it goes wrong. This does not cover learning the trade to work in it.`;
+
+export const RELEVANCE_SYSTEM_V3 = RELEVANCE_SYSTEM_V2.replace('\nAnswer false when', `\n${RELEVANCE_DIY_RULE}\n\nAnswer false when`);
+
+/** The in-code texts nobody chose: a registry copy of one of these is replaced by the current fallback. */
+export const RELEVANCE_UNEDITED_DEFAULTS: readonly string[] = [RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2];
+
 /** The data template (structure; code fills it; empty tags are left out). Reference for tests. */
 export const RELEVANCE_DATA_TEMPLATE_V1 = `<niche>...</niche>
 <business_type>...</business_type>
@@ -57,8 +80,22 @@ Check each keyword.`;
 export const RELEVANCE_PROMPT_DEF = {
   templateType: 'keyword_finder_relevance' as const,
   displayName: 'Keyword Finder — relevance check (would a customer search this?)',
-  fallback: RELEVANCE_SYSTEM_V1,
+  fallback: RELEVANCE_SYSTEM_V3,
 };
+
+/**
+ * How the model was told to answer. The prompt is editable in the panel, so the prompt itself
+ * decides: one that asks for "customer_search" (V1, or an edit of it) still works as it always did.
+ */
+export type RelevanceFormat = 'numbered' | 'per_keyword';
+export function relevanceFormat(promptText: string): RelevanceFormat {
+  return promptText.includes('"customer_search"') ? 'per_keyword' : 'numbered';
+}
+
+/** A prompt the code can read the answer to: it asks for one of the two formats. */
+export function isReadableRelevancePrompt(promptText: string): boolean {
+  return promptText.includes('"customer_search"') || (promptText.includes('"keep"') && promptText.includes('"drop"'));
+}
 
 export const RELEVANCE_BATCH_SIZE = 40;
 const REASON_MAX_CHARS = 120;
@@ -111,8 +148,9 @@ export function hasBusinessContext(ctx: BusinessContext | null | undefined): boo
   return !!(ctx && (String(ctx.niche ?? '').trim() || String(ctx.business_type ?? '').trim()));
 }
 
-export function buildRelevanceUserMessage(ctx: BusinessContext, keywords: string[]): string {
-  const lines = keywords.map((k) => inline(k)).filter(Boolean);
+export function buildRelevanceUserMessage(ctx: BusinessContext, keywords: string[], format: RelevanceFormat = 'per_keyword'): string {
+  // Numbered by position in the batch, before empty lines go, so a number always means the same keyword.
+  const lines = keywords.map((k, i) => (inline(k) ? (format === 'numbered' ? `${i + 1}. ${inline(k)}` : inline(k)) : '')).filter(Boolean);
   const data = joinBlocks([
     tag('niche', ctx.niche),
     tag('business_type', ctx.business_type),
@@ -158,6 +196,42 @@ export function matchAnswer(sent: string[], answer: RelevanceAnswer): { judged: 
   return { judged, missing: sent.filter((k) => !judged.has(k)), ignored };
 }
 
+const numberedSchema = z.object({
+  keep: z.array(z.number().int()),
+  drop: z.array(z.object({ n: z.number().int(), why: z.string().optional().default('') })),
+});
+export type NumberedAnswer = z.infer<typeof numberedSchema>;
+
+export function parseNumberedAnswer(text: string): NumberedAnswer {
+  // A model can answer, write "Wait, I need to reconsider #27", and answer again (Sonnet 4.6,
+  // 11 Dec 2026): the last answer is the one it stands by. A last answer that was cut short is
+  // unreadable; the one before it was already taken back.
+  const starts = [...text.matchAll(/\{\s*"keep"/g)];
+  return numberedSchema.parse(parseJsonLoose(starts.length > 1 ? text.slice(starts[starts.length - 1].index) : text));
+}
+
+/**
+ * Match a numbered answer to the keywords sent. A number outside the list is ignored. A number in
+ * BOTH lists is a contradiction, not a judgement: it counts as missing, and is asked again.
+ */
+export function matchNumbered(sent: string[], answer: NumberedAnswer): { judged: Map<string, { customer_search: boolean; reason: string }>; missing: string[]; ignored: string[] } {
+  const judged = new Map<string, { customer_search: boolean; reason: string }>();
+  const ignored: string[] = [];
+  const at = (n: number): string | undefined => sent[n - 1];
+  const kept = new Set(answer.keep);
+  const dropped = new Map(answer.drop.map((d) => [d.n, d.why]));
+  for (const n of new Set([...kept, ...dropped.keys()])) {
+    const k = at(n);
+    if (k === undefined) {
+      ignored.push(`#${n}`);
+      continue;
+    }
+    if (kept.has(n) && dropped.has(n)) continue;
+    judged.set(k, { customer_search: kept.has(n), reason: (dropped.get(n) ?? '').replace(/\s+/g, ' ').trim().slice(0, REASON_MAX_CHARS) });
+  }
+  return { judged, missing: sent.filter((k) => !judged.has(k)), ignored };
+}
+
 export function relevanceCacheKey(ctx: BusinessContext, keyword: string, promptVersion: string): string {
   const n = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   return createHash('sha256').update(JSON.stringify([n(ctx.niche), n(ctx.business_type), normalizeKeyword(keyword), promptVersion]), 'utf8').digest('hex');
@@ -193,8 +267,9 @@ export function withTemperatureFallback(call: ProviderCall, log: (l: string) => 
       const msg = err instanceof Error ? err.message : String(err);
       const status = (err as { status?: number }).status;
       if ((status === 400 || /\b400\b/.test(msg)) && /temperature/i.test(msg)) {
+        // Batches run together, so several can be refused at once: say it once.
+        if (!temperatureRejected.has(opts.model)) log(`[keyword-relevance] ${opts.model} does not accept temperature; sending without it from now on`);
         temperatureRejected.add(opts.model);
-        log(`[keyword-relevance] ${opts.model} does not accept temperature; sending without it from now on`);
         return call({ ...opts, temperature: undefined });
       }
       throw err;
@@ -221,6 +296,7 @@ export async function checkRelevance(keywords: string[], ctx: BusinessContext, d
     return { ran: false, verdicts, prompt_version: null, cost_usd: 0, model_calls: 0, cached: 0, unchecked: 0 };
   }
   const prompt = deps.resolvePrompt ? await deps.resolvePrompt() : { text: RELEVANCE_PROMPT_DEF.fallback, source: 'fallback' as const };
+  const format = relevanceFormat(prompt.text);
   const promptVersion = promptVersionLabel({ templateType: RELEVANCE_PROMPT_DEF.templateType, source: prompt.source, dbVersion: prompt.dbVersion, text: prompt.text });
 
   // 1. The cache.
@@ -246,26 +322,35 @@ export async function checkRelevance(keywords: string[], ctx: BusinessContext, d
   const addCost = (c: number | null) => {
     cost = cost === null || c === null ? null : Math.round((cost + c) * 1e6) / 1e6;
   };
+  const provider = withTemperatureFallback(deps.call ?? anthropicProviderCall, log);
+  // At temperature 0 the same question gets the same answer, so asking again after an answer that
+  // could not be read is asked without it. A call that failed outright is repeated as it was.
+  const answered = new Set<string>();
   const judgeBatch = async (batch: string[], label: string): Promise<string[]> => {
     calls++;
+    const id = JSON.stringify(batch);
     try {
-      const r = await runModelCall({
+      const r = await runModelCall<{ judged: Map<string, { customer_search: boolean; reason: string }>; missing: string[]; ignored: string[] }>({
         step: 'keyword_relevance',
         model: deps.model,
         promptVersion,
         system: prompt.text,
-        user: buildRelevanceUserMessage(ctx, batch),
+        user: buildRelevanceUserMessage(ctx, batch, format),
         maxTokens: 8000,
         timeoutMs: deps.timeoutMs ?? 90_000,
-        parse: parseRelevanceAnswer,
-        call: withTemperatureFallback(deps.call ?? anthropicProviderCall, log),
+        parse: (text) => (format === 'numbered' ? matchNumbered(batch, parseNumberedAnswer(text)) : matchAnswer(batch, parseRelevanceAnswer(text))),
+        call: async (x) => {
+          const r = await provider(answered.has(id) ? { ...x, temperature: undefined } : x);
+          answered.add(id);
+          return r;
+        },
         runId: deps.runId,
         log,
         env: deps.env,
         temperature: 0,
       });
       addCost(r.cost_usd);
-      const { judged, missing, ignored } = matchAnswer(batch, r.value);
+      const { judged, missing, ignored } = r.value;
       for (const [k, v] of judged) verdicts.set(k, { keyword: k, customer_search: v.customer_search, reason: v.reason, source: 'model' });
       if (ignored.length || missing.length) log(`[keyword-relevance] ${label}: ${judged.size}/${batch.length} matched, ${missing.length} missing, ${ignored.length} not sent (ignored)`);
       return missing;
@@ -275,13 +360,12 @@ export async function checkRelevance(keywords: string[], ctx: BusinessContext, d
       return batch;
     }
   };
-  let missing: string[] = [];
-  for (const [i, batch] of chunks(toJudge, RELEVANCE_BATCH_SIZE).entries()) missing.push(...(await judgeBatch(batch, `batch ${i + 1}`)));
-  if (missing.length) {
-    const again: string[] = [];
-    for (const [i, batch] of chunks(missing, RELEVANCE_BATCH_SIZE).entries()) again.push(...(await judgeBatch(batch, `re-ask ${i + 1}`)));
-    missing = again;
-  }
+  // The batches run together (a search has at most three): the user waits for the slowest one, not
+  // for their sum. Batches never share a keyword, so the order they finish in does not matter.
+  const judgeAll = async (keywords: string[], label: string): Promise<string[]> =>
+    (await Promise.all(chunks(keywords, RELEVANCE_BATCH_SIZE).map((batch, i) => judgeBatch(batch, `${label} ${i + 1}`)))).flat();
+  let missing = await judgeAll(toJudge, 'batch');
+  if (missing.length) missing = await judgeAll(missing, 're-ask');
   // D3: still not judged → unchecked (hidden from users; admin shows "unchecked").
   for (const k of missing) verdicts.set(k, { keyword: k, customer_search: null, reason: 'Could not be checked', source: 'unchecked' });
 

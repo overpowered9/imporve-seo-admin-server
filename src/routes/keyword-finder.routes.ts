@@ -5,6 +5,7 @@
  *   POST /api/v1/keyword-finder/discover         requireAdmin (full table + user_view)
  *   GET  /api/v1/keyword-finder/searches         requireAdmin: recent searches + cost summary
  *   GET  /api/v1/keyword-finder/searches/:id     requireAdmin: one search with its stored results
+ *   /api/v1/keyword-finder/site/plans/*          plugin auth: keyword plans (keyword-plan.handler.ts)
  *   POST /api/v1/keyword-finder/site/discover    plugin auth (x-api-key + x-site-code): the USER
  *                                                view only, capped per site per day (D13)
  *
@@ -27,6 +28,7 @@ import {
 } from '../services/keyword-data/keyword-finder.default.js';
 import { nearMeTermsFromEnv } from '../services/keyword-data/keyword-near-me.js';
 import { createKeywordFinderRouter, createKeywordFinderSiteRouter } from './keyword-finder.handler.js';
+import { sitePlanRouter, startPlanHousekeeping } from './keyword-plan.routes.js';
 
 const adminRouter = createKeywordFinderRouter({
   auth: requireAdmin,
@@ -54,8 +56,10 @@ const siteRouter = createKeywordFinderSiteRouter({
 });
 
 const router = Router();
-// The site router first, so /site/discover is never taken for an admin path.
+// Keyword plans (keyword-plan.routes.ts), then the site router, so /site/discover is never taken for an admin path.
+router.use('/site/plans', sitePlanRouter);
 router.use('/site', siteRouter);
+startPlanHousekeeping();
 router.use('/', adminRouter);
 
 export default router;

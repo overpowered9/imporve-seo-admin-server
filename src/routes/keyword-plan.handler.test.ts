@@ -1,0 +1,234 @@
+import { test, describe, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import type { RequestHandler } from 'express';
+import { startTestApp, type TestApp } from '../test/helpers/http-app.js';
+import { createKeywordPlanSiteRouter, createKeywordPlanUserRouter, businessCoordinate, planAreaFor, PLAN_INSUFFICIENT_CODE } from './keyword-plan.handler.js';
+import { FINDER_DAILY_LIMIT_CODE } from './keyword-finder.handler.js';
+import { createMemoryPlanStore, type PlanStore } from '../models/keyword-plans.js';
+import { createMemoryFinderUsage } from '../models/keyword-finder-usage.js';
+import type { GeoService, GeoStep } from '../services/keyword-data/keyword-geo.service.js';
+import type { FinderItem, FinderResult } from '../services/keyword-data/keyword-finder.service.js';
+import type { SerpSignal } from '../services/keyword-data/serp-signal.service.js';
+
+const pluginAuth: RequestHandler = (req, res, next) => {
+  if (req.header('x-api-key') !== 'site-key') return res.status(401).json({ success: false });
+  (req as any).user = { id: 3 };
+  (req as any).website = { id: 7, domain: 'bayroofing.com' };
+  next();
+};
+const KEY = { 'x-api-key': 'site-key' };
+const TAMPA: GeoStep = { location_code: 1015214, location_name: 'Tampa,Florida,United States', location_type: 'City', parent_code: 21142, depth: 0 };
+
+const item = (keyword: string, over: Partial<FinderItem> = {}): FinderItem => ({
+  keyword, is_seed: false, national_volume: 1000, local_volume: 90, volume_used: 90, volume_scope: 'local', keyword_difficulty: 10,
+  difficulty_reported: 10, intent: 'commercial', opportunity_score: 60, light: 'green', light_label: 'Easy win', serp: null, reason: '',
+  long_tail: false, relevance: null, ...over,
+});
+const result = (items: FinderItem[]): FinderResult => ({
+  seed: 'roof repair', mode: 'list', items, level_used: TAMPA, country_location_code: 2840, notice: null, geo_ladder: [], keywords_without_data: 0,
+  serp_checked: 0, cost_usd: 0.3, cost_breakdown: { labs_related: 0, labs_overview: 0, ads_volume: 0, serp_check: 0 }, rules: {} as FinderResult['rules'],
+  relevance: { ran: false, prompt_version: null, kept: 0, dropped: 0, unchecked: 0, cached: 0, cost_usd: 0 }, excluded: [],
+  cleaned: { other_place: 0, firm_name: 0, variants_merged: 0 }, near_me: [],
+});
+const signal = (keyword: string): SerpSignal => ({
+  keyword, organic_count: 10, shopping_units: 0, has_ai_overview: false, ugc_results: 0, article_viable: true, has_local_pack: true,
+  local_pack: [{ name: 'Rival Roofing', rating: 4.9, reviews: 300 }], questions: ['How much is a roof repair?'], ai_sources: [],
+  top: Array.from({ length: 10 }, (_, i) => ({ rank: i + 1, site: `f${i}.com`, title: null, is_ugc: false, page: `f${i}.com/${keyword}` })),
+});
+
+let app: TestApp | null = null;
+afterEach(async () => {
+  const a = app;
+  app = null;
+  await a?.close();
+});
+
+function build(opts: { price?: number; afford?: boolean; limit?: number; discover?: () => Promise<FinderResult> } = {}) {
+  const store = createMemoryPlanStore();
+  const usage = createMemoryFinderUsage();
+  const jobs: Array<Promise<void>> = [];
+  const charged: Array<{ amount: number }> = [];
+  const refunded: Array<{ amount: number; reason: string }> = [];
+  const discovered: unknown[] = [];
+  const checkedWhere: unknown[] = [];
+  const tracked: unknown[] = [];
+  const geo = {
+    async countryLocationCode() { return 2840; },
+    async searchLocations() { return [TAMPA]; },
+    async resolveLadder() { return [TAMPA]; },
+  } as unknown as GeoService;
+  const router = createKeywordPlanSiteRouter({
+    auth: pluginAuth,
+    finder: () => ({ discover: async (p: unknown) => { discovered.push(p); return opts.discover ? opts.discover() : result([item('roof repair tampa')]); } }) as never,
+    geo: () => geo,
+    configured: () => true,
+    usage: () => usage,
+    dailyLimit: () => opts.limit ?? 5,
+    store: () => store,
+    checker: (where) => { checkedWhere.push(where); return { check: async (k: string) => signal(k), spent: () => 0.0035 }; },
+    billing: {
+      price: () => opts.price ?? 0,
+      reserve: async (_u, amount) => { if (opts.afford === false) return false; charged.push({ amount }); return true; },
+      refund: async (_u, amount, reason) => { refunded.push({ amount, reason }); },
+    },
+    track: async (t) => { tracked.push(t); return 41; },
+    background: (job) => { jobs.push(job()); },
+    log: () => {},
+  });
+  return { router, store, usage, jobs, charged, refunded, discovered, checkedWhere, tracked };
+}
+
+const BODY = { seed: 'roof repair', service_area: { kind: 'towns', towns: ['Tampa, FL', 'Brandon, FL'] }, state_hint: 'FL', business: { niche: 'Roofing', business_type: 'Roofer' } };
+const PATH = '/api/v1/keyword-finder/site/plans';
+
+describe('POST /site/plans', () => {
+  test('answers at once with the plan id; the plan fills in behind; the user sees pages, no numbers', async () => {
+    const b = build({ price: 14 });
+    app = await startTestApp([[PATH, b.router]]);
+    const r = await app.post(PATH, BODY, KEY);
+    assert.equal(r.status, 202);
+    assert.deepEqual(r.body.data, { plan_id: 1, status: 'running', credits_charged: 14 });
+    await Promise.all(b.jobs);
+    const got = await app.get(`${PATH}/1`, KEY);
+    assert.equal(got.status, 200);
+    assert.equal(got.body.data.status, 'ready');
+    assert.equal(got.body.data.items[0].page_label, 'Service page');
+    assert.deepEqual(got.body.data.items[0].map_firms, [{ name: 'Rival Roofing', rating: 4.9, reviews: 300 }]);
+    assert.doesNotMatch(JSON.stringify(got.body), /"(score|score_parts|chance|demand|volume|cost_usd)"/);
+    assert.deepEqual(b.charged, [{ amount: 14 }]);
+    assert.equal(b.refunded.length, 0);
+  });
+
+  test('the search runs as a plan: Google ideas, the place filter, no per-row first-page check; page one from the business city', async () => {
+    const b = build();
+    app = await startTestApp([[PATH, b.router]]);
+    await app.post(PATH, BODY, KEY);
+    await Promise.all(b.jobs);
+    const p = b.discovered[0] as Record<string, any>;
+    assert.equal(p.serp_check, 'off');
+    assert.equal(p.google_ideas.location_code, TAMPA.location_code);
+    assert.equal(p.place_filter.kind, 'towns');
+    const where = b.checkedWhere[0] as Record<string, any>;
+    assert.equal(where.location_code, TAMPA.location_code);
+    assert.match(where.location_coordinate, /^27\.\d+,-82\.\d+,10000$/);
+  });
+
+  test('not enough credits: 402 before any paid call, and the day\'s search is given back', async () => {
+    const b = build({ price: 14, afford: false, limit: 1 });
+    app = await startTestApp([[PATH, b.router]]);
+    const r = await app.post(PATH, BODY, KEY);
+    assert.equal(r.status, 402);
+    assert.equal(r.body.code, PLAN_INSUFFICIENT_CODE);
+    assert.equal(b.discovered.length, 0);
+    assert.ok(await b.usage.reserve(7, 1), 'the daily slot was released');
+  });
+
+  test('the daily cap applies to plans too', async () => {
+    const b = build({ limit: 1 });
+    app = await startTestApp([[PATH, b.router]]);
+    assert.equal((await app.post(PATH, BODY, KEY)).status, 202);
+    const r = await app.post(PATH, BODY, KEY);
+    assert.equal(r.status, 429);
+    assert.equal(r.body.code, FINDER_DAILY_LIMIT_CODE);
+  });
+
+  test('a failed search: the plan says so and the credits come back', async () => {
+    const b = build({ price: 14, discover: async () => { throw new Error('labs down'); } });
+    app = await startTestApp([[PATH, b.router]]);
+    await app.post(PATH, BODY, KEY);
+    await Promise.all(b.jobs);
+    const got = await app.get(`${PATH}/1`, KEY);
+    assert.equal(got.body.data.status, 'failed');
+    assert.equal(got.body.data.credits_refunded, true);
+    assert.deepEqual(b.refunded.map((x) => x.amount), [14]);
+  });
+
+  test('needs the plugin credentials', async () => {
+    const b = build();
+    app = await startTestApp([[PATH, b.router]]);
+    assert.equal((await app.post(PATH, BODY)).status, 401);
+    assert.equal((await app.get(PATH)).status, 401);
+  });
+});
+
+describe('plan pages', () => {
+  async function ready() {
+    const b = build();
+    app = await startTestApp([[PATH, b.router]]);
+    await app!.post(PATH, BODY, KEY);
+    await Promise.all(b.jobs);
+    const plan = (await app!.get(`${PATH}/1`, KEY)).body.data;
+    return { b, itemId: plan.items[0].id as number };
+  }
+
+  test('dismissed and restored; the list counts pages, written and published', async () => {
+    const { itemId } = await ready();
+    assert.equal((await app!.post(`${PATH}/items/${itemId}/status`, { status: 'dismissed' }, KEY)).status, 200);
+    assert.equal((await app!.get(`${PATH}/1`, KEY)).body.data.items[0].can_write, false);
+    assert.equal((await app!.post(`${PATH}/items/${itemId}/status`, { status: 'gone' }, KEY)).status, 400);
+    const list = (await app!.get(PATH, KEY)).body.data;
+    assert.deepEqual([list[0].pages, list[0].written, list[0].published], [1, 0, 0]);
+  });
+
+  test('published: tracked at the business\'s location, not nationally', async () => {
+    const { b, itemId } = await ready();
+    const r = await app!.post(`${PATH}/items/${itemId}/published`, { url: 'https://bayroofing.com/roof-repair-tampa' }, KEY);
+    assert.equal(r.status, 200);
+    assert.deepEqual(b.tracked, [{ domain: 'bayroofing.com', keyword: 'roof repair tampa', location_code: TAMPA.location_code, label: 'plan 1' }]);
+    const got = (await b.store.get(1, {}))!.items[0];
+    assert.equal(got.status, 'published');
+    assert.equal(got.rank_target_id, 41);
+  });
+
+  test('published, found by the article the page was written for; an article from no plan is not an error', async () => {
+    const { b, itemId } = await ready();
+    await b.store.linkGeneration(itemId, 3, 555);
+    const r = await app!.post(`${PATH}/published`, { generation_id: 555, url: 'https://bayroofing.com/roof-repair-tampa' }, KEY);
+    assert.equal(r.status, 200);
+    assert.equal((await b.store.get(1, {}))!.items[0].status, 'published');
+    assert.equal(b.tracked.length, 1);
+    const none = await app!.post(`${PATH}/published`, { generation_id: 999, url: 'https://bayroofing.com/x' }, KEY);
+    assert.deepEqual(none.body, { success: true, data: { plan_item: null } });
+  });
+
+  test("another site's plan is not found", async () => {
+    const { b } = await ready();
+    const other = createKeywordPlanSiteRouter({
+      auth: (req, _res, next) => { (req as any).user = { id: 9 }; (req as any).website = { id: 99 }; next(); },
+      finder: () => ({ discover: async () => result([]) }) as never, geo: () => ({}) as GeoService, configured: () => true,
+      usage: () => createMemoryFinderUsage(), dailyLimit: () => 5, store: () => b.store, checker: () => ({ check: async (k) => signal(k), spent: () => 0 }), log: () => {},
+    });
+    const app2 = await startTestApp([[PATH, other]]);
+    try {
+      assert.equal((await app2.get(`${PATH}/1`)).status, 404);
+    } finally {
+      await app2.close();
+    }
+  });
+});
+
+describe('the CMS: a user\'s plans', () => {
+  test('only the signed-in user\'s plans', async () => {
+    const store: PlanStore = createMemoryPlanStore();
+    await store.create({ user_id: 3, website_id: 7, seed: 'a', country_iso: 'us', service_area: {}, area_label: 'Tampa', business: null, credits_charged: 14, rank_location_code: null });
+    await store.create({ user_id: 4, website_id: 8, seed: 'b', country_iso: 'us', service_area: {}, area_label: null, business: null, credits_charged: 0, rank_location_code: null });
+    const router = createKeywordPlanUserRouter({ auth: (req, _res, next) => { (req as any).appUser = { id: 3 }; next(); }, store: () => store, log: () => {} });
+    app = await startTestApp([['/api/v1/keyword-plans', router]]);
+    const list = (await app.get('/api/v1/keyword-plans')).body.data;
+    assert.deepEqual(list.map((p: { seed: string }) => p.seed), ['a']);
+    assert.equal((await app.get('/api/v1/keyword-plans/2')).status, 404);
+    assert.equal((await app.get('/api/v1/keyword-plans/1')).body.data.website_id, 7);
+  });
+});
+
+describe('helpers', () => {
+  test('the plan area: towns, states and the label; the business city\'s Census point', () => {
+    const a = planAreaFor('us', { kind: 'towns', towns: ['Tampa, FL', 'Brandon'], states: [] }, 'Tampa, Florida and 1 more town', 'FL');
+    assert.deepEqual(a.town_names, ['Tampa', 'Brandon']);
+    assert.deepEqual(a.state_names, ['Florida']);
+    assert.equal(a.filter?.kind, 'towns');
+    assert.deepEqual(planAreaFor('us', { kind: 'statewide', towns: [], states: ['FL', 'GA'] }, 'Florida and Georgia').state_names, ['Florida', 'Georgia']);
+    assert.equal(businessCoordinate('ca', { kind: 'towns', towns: ['Toronto'], states: [] }), null);
+    assert.equal(businessCoordinate('us', { kind: 'nationwide', towns: [], states: [] }), null);
+  });
+});

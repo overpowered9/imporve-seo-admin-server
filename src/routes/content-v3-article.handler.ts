@@ -70,6 +70,8 @@ export const articleRequestSchema = z.object({
   anything_else: txt(1000),
   /** RO7: the single wizard asks for meta on Approve Content (POST /meta) instead. Bulk leaves this out. */
   meta_on_approve: z.boolean().optional(),
+  /** The keyword plan page this article is written for (migration 031); recorded after success. */
+  plan_item_id: z.number().int().positive().optional(),
 });
 
 export type ArticleRequest = z.infer<typeof articleRequestSchema>;
@@ -116,6 +118,8 @@ export interface ContentV3ArticleDeps {
   /** 13.8: the detector scan, run after the answer when the article says it is pending. */
   detect?: (text: string, title: string) => Promise<{ provider: string; status: string; score: number | null; ms: number }>;
   insertGeneration: (row: GenerationRow) => Promise<number | null>;
+  /** Keyword plans: the article written for a plan page. Best-effort: a failure never touches the article. */
+  linkPlanItem?: (userId: number, planItemId: number, generationId: number | null) => Promise<void>;
   /** B-3: the run ledger (migration 024). Absent or unavailable → the in-process lock only. */
   runs?: RunsStore;
   /** B-3: the whole request's budget; below the plugin's 600 s timeout. Default 480 s. */
@@ -444,7 +448,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         const generationId = await deps.insertGeneration({
           user_id: userId,
           website_id: websiteId,
-          parameters: { seed_keyword: a.seed_keyword, title: a.title, niche: a.niche_key || a.niche, post_size: variant, nos_of_words: SIZE_WORDS[variant], article_type: r.article_type, proof_level: r.proof_level, language: b.language || a.language },
+          parameters: { seed_keyword: a.seed_keyword, title: a.title, niche: a.niche_key || a.niche, post_size: variant, nos_of_words: SIZE_WORDS[variant], article_type: r.article_type, proof_level: r.proof_level, language: b.language || a.language, ...(b.plan_item_id ? { plan_item_id: b.plan_item_id } : {}) },
           result: { content: r.content, meta_title: r.meta_title, meta_description: r.meta_description, faq: r.faq, faq_schema: r.faq_schema },
           metadata: {
             method: 'claude-v3',
@@ -467,6 +471,9 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
           target_key: b.session_key,
           custom_instruction: b.anything_else || null,
         });
+        if (b.plan_item_id && deps.linkPlanItem) {
+          await deps.linkPlanItem(userId, b.plan_item_id, generationId).catch(() => {});
+        }
 
         await store.recordPost({
           user_id: userId,

@@ -121,6 +121,8 @@ add_stripe_price_id.sql
 !/src/scripts/verify-prompts.ts
 !/src/scripts/keyword-relevance-accuracy.ts
 !/src/scripts/town-discovery-replay.ts
+# Rebuilds the committed Census town list (src/services/geo-data/us-places.data.ts) once a year.
+!/src/scripts/build-us-places.ts
 /claude reference
 email-previews/
 

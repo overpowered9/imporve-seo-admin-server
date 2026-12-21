@@ -74,7 +74,8 @@ function result(): FinderResult {
     cost_breakdown: { labs_related: 0.0238, labs_overview: 0.0101, ads_volume: 0.09, serp_check: 0.0387 },
     rules: SCORING_DEFAULTS as FinderResult['rules'],
     relevance: { ran: true, prompt_version: 'relevance-v2', kept: 4, dropped: 76, unchecked: 0, cached: 0, cost_usd: 0.0686 },
-    excluded: [{ keyword: 'dentist salary', national_volume: 27100, keyword_difficulty: null, difficulty_reported: 0, intent: 'informational', relevance: { customer_search: false, reason: 'career', source: 'model' } }],
+    excluded: [{ keyword: 'dentist salary', national_volume: 27100, keyword_difficulty: null, difficulty_reported: 0, intent: 'informational', relevance: { customer_search: false, reason: 'career', source: 'model' }, dropped_by: 'relevance' }],
+    cleaned: { other_place: 0, firm_name: 0, variants_merged: 0 },
     near_me: [item({ keyword: 'dentist near me', volume_used: 720 })],
   };
 }
@@ -101,7 +102,7 @@ describe('building a record', () => {
     assert.equal(r.results?.items[2].vol, null);
     assert.equal(r.results?.items[2].long_tail, true);
     assert.deepEqual(r.results?.near_me, ['dentist near me']);
-    assert.deepEqual(r.results?.excluded, [{ k: 'dentist salary', customer_search: false, reason: 'career' }]);
+    assert.deepEqual(r.results?.excluded, [{ k: 'dentist salary', customer_search: false, reason: 'career', by: 'relevance' }]);
   });
 
   test('a national search says so', () => {

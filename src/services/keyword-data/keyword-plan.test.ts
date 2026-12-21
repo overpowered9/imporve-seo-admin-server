@@ -1,0 +1,310 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildPlan,
+  clusterBySharedResults,
+  labelThresholds,
+  placeByWords,
+  readPageOne,
+  scorePage,
+  type PlanArea,
+} from './keyword-plan.js';
+import { readGroupingAnswer, buildGroupingMessage } from './keyword-plan-grouping.js';
+import { runPlan, sweepStalePlans, planView, NO_PAGES_MESSAGE, FAILED_MESSAGE } from './keyword-plan.runner.js';
+import { createMemoryPlanStore } from '../../models/keyword-plans.js';
+import { createCachedCheck, createMemorySerpCache } from './keyword-serp-cache.js';
+import type { FinderItem, FinderResult } from './keyword-finder.service.js';
+import type { SerpSignal, SerpSite } from './serp-signal.service.js';
+
+const AREA: PlanArea = {
+  label: 'Tampa, Florida and 1 more town',
+  filter: { kind: 'towns', towns: ['Tampa, FL', 'Brandon, FL'], states: ['FL'], state_hint: 'FL' },
+  town_names: ['Tampa', 'Brandon'],
+  state_names: ['Florida'],
+};
+
+function item(keyword: string, over: Partial<FinderItem> = {}): FinderItem {
+  return {
+    keyword, is_seed: false, national_volume: 1000, local_volume: 50, volume_used: 50, volume_scope: 'local',
+    keyword_difficulty: 20, difficulty_reported: 20, intent: 'informational', opportunity_score: 50, light: 'green',
+    light_label: 'Easy win', serp: null, reason: '', long_tail: false, relevance: null, cpc: 5, ...over,
+  };
+}
+
+const site = (s: string, over: Partial<SerpSite> = {}): SerpSite => ({ rank: 1, site: s, title: null, is_ugc: false, page: `${s}/x`, ...over });
+
+function signal(keyword: string, over: Partial<SerpSignal> = {}): SerpSignal {
+  return {
+    keyword, organic_count: 10, shopping_units: 0, has_ai_overview: false, ugc_results: 0, article_viable: true,
+    top: Array.from({ length: 10 }, (_, i) => site(`firm${i}.com`, { page: `firm${i}.com/${keyword.replace(/\s+/g, '-')}` })),
+    has_local_pack: false, local_pack: [], questions: [], ai_sources: [], ...over,
+  };
+}
+
+function result(items: FinderItem[], near_me: FinderItem[] = []): FinderResult {
+  return {
+    seed: items[0]?.keyword ?? 'x', mode: 'list', items, level_used: null, country_location_code: 2840, notice: null, geo_ladder: [],
+    keywords_without_data: 0, serp_checked: 0, cost_usd: 0.2, cost_breakdown: { labs_related: 0, labs_overview: 0, ads_volume: 0, serp_check: 0 },
+    rules: {} as FinderResult['rules'], relevance: { ran: true, prompt_version: 'p', kept: 0, dropped: 0, unchecked: 0, cached: 0, cost_usd: 0.003 },
+    excluded: [], cleaned: { other_place: 0, firm_name: 0, variants_merged: 0 }, near_me,
+  };
+}
+
+describe('page one → page type and chance', () => {
+  const inArea = (t: string) => /tampa|florida/i.test(t);
+  const other = (t: string) => /orlando/i.test(t);
+
+  test('map → service page; 3+ results about the area → local article; else wider; product carousels → skip', () => {
+    assert.equal(readPageOne(signal('a', { has_local_pack: true }), inArea, other).page_type, 'service');
+    const local = signal('b', { top: [site('a.com', { title: 'Roof repair in Tampa' }), site('b.com', { title: 'Tampa roofers' }), site('c.com', { page: 'c.com/florida-roof-law' }), ...Array.from({ length: 7 }, (_, i) => site(`z${i}.com`))] });
+    assert.equal(readPageOne(local, inArea, other).page_type, 'local_article');
+    assert.equal(readPageOne(signal('c'), inArea, other).page_type, 'wider_article');
+    assert.equal(readPageOne(signal('d', { shopping_units: 2, has_local_pack: true }), inArea, other).page_type, 'skip');
+  });
+
+  test('chance: forums, thin directories and other towns are beatable; big national sites are not; local firms count half', () => {
+    const top = [
+      site('reddit', { is_ugc: true, page: null }), site('expertise.com'), site('x.com', { title: 'Orlando roof repair' }),
+      site('angi.com'), site('homeadvisor.com'), site('yelp.com'), ...Array.from({ length: 4 }, (_, i) => site(`localfirm${i}.com`)),
+    ];
+    const p = readPageOne(signal('e', { top }), inArea, other);
+    assert.equal(p.beatable, 3 + 4 * 0.5);
+    assert.equal(p.hard, 3);
+    assert.equal(p.chance, 0.5);
+  });
+
+  test('fewer than ten results: the empty places are open', () => {
+    assert.equal(readPageOne(signal('f', { top: [site('angi.com')] }), inArea, other).chance, 0.9);
+  });
+});
+
+describe('grouping', () => {
+  test('keywords sharing 3+ page-one results are one page', () => {
+    const pages: Record<string, string[]> = {
+      'roof repair cost': ['a/1', 'b/1', 'c/1', 'd/1'],
+      'how much is roof repair': ['a/1', 'b/1', 'c/1', 'x/9'],
+      'roof leak': ['q/1', 'r/1', 'a/1'],
+    };
+    assert.deepEqual(clusterBySharedResults(Object.keys(pages), (k) => pages[k]), [['roof repair cost', 'how much is roof repair'], ['roof leak']]);
+  });
+
+  test('without the model: a keyword joins the most specific page whose words it has; the rest by shared words', () => {
+    const r = placeByWords(['roof repair', 'metal roof repair'], ['metal roof repair tampa', 'roof repair near me', 'gutter cleaning cost', 'cost of gutter cleaning'], new Set());
+    assert.equal(r.assigned.get('metal roof repair tampa'), 1);
+    assert.equal(r.assigned.get('roof repair near me'), 0);
+    assert.deepEqual(r.fresh, [['gutter cleaning cost', 'cost of gutter cleaning']]);
+  });
+
+  test("the model's answer: numbers to pages and new topics; unknown numbers ignored, a search placed once", () => {
+    const mains = ['roof repair', 'roof replacement'];
+    const searches = ['roof leak repair', 'new roof cost', 'gutter cleaning', 'gutter guards'];
+    const p = readGroupingAnswer('{"on_page": [[1, 1], [2, 2], [9, 1], [1, 2]], "new_pages": [{"topic": "Gutters", "searches": [3, 4]}]}', mains, searches);
+    assert.deepEqual(p.get('roof leak repair'), { page: 0 });
+    assert.deepEqual(p.get('new roof cost'), { page: 1 });
+    assert.deepEqual(p.get('gutter cleaning'), { topic: 'Gutters' });
+    assert.equal(p.size, 4);
+    assert.match(buildGroupingMessage({ niche: 'Roofing', business_type: 'Roofer' }, mains, searches), /<pages>\n1\. roof repair\n2\. roof replacement\n<\/pages>/);
+  });
+});
+
+describe('score and label', () => {
+  test('demand × intent × chance × customer value × adjustments', () => {
+    const main = item('roof repair tampa', { intent: 'commercial', estimated_demand: 300, cpc: 20 });
+    const p = scorePage(main, [item('roof repair brandon', { estimated_demand: 100, cpc: 10 })], signal('roof repair tampa', { has_local_pack: true }), AREA, 20, {});
+    assert.equal(p.page_type, 'service');
+    assert.deepEqual(p.score_parts, { demand: 400, intent: 1, chance: 0.5, customer_value: 1, adjustments: 1.2 });
+    assert.equal(p.score, 240);
+    assert.equal(p.demand_label, 'Proven');
+    assert.ok(p.local_details.some((d) => /Tampa/.test(d)));
+    assert.ok(p.local_details.some((d) => /Florida/.test(d)));
+  });
+
+  test('an AI summary halves a simple question; a low bid floors customer value at 0.2', () => {
+    const p = scorePage(item('how long does a roof last', { cpc: 0, volume_used: 40, estimated_demand: undefined }), [], signal('x', { has_ai_overview: true }), AREA, 20, {});
+    assert.equal(p.score_parts.adjustments, 0.5);
+    assert.equal(p.score_parts.customer_value, 0.2);
+    assert.equal(p.page_type, 'wider_article');
+  });
+
+  test('labels: Proven / Steady / Niche, easy win / Niche (provisional thresholds, env can move them)', () => {
+    assert.deepEqual(labelThresholds({}), { proven: 200, steady: 30, easyChance: 0.5 });
+    const t = (demand: number, top?: SerpSite[]) => scorePage(item('k', { volume_used: demand, estimated_demand: undefined }), [], signal('k', top ? { top } : {}), AREA, 5, {}).demand_label;
+    assert.equal(t(30), 'Steady');
+    assert.equal(t(10), 'Niche, easy win', 'ten local firms: chance 0.5');
+    assert.equal(t(10, Array.from({ length: 10 }, () => site('angi.com'))), 'Niche');
+    assert.equal(scorePage(item('k', { volume_used: 30 }), [], null, AREA, 5, { KEYWORD_PLAN_LABEL_STEADY: '50' }).demand_label, 'Niche');
+  });
+
+  test('outline: Google\'s questions first, then the page\'s question keywords', () => {
+    const p = scorePage(item('roof repair cost'), [item('how much does roof repair cost')], signal('x', { questions: ['Is roof repair covered by insurance?'] }), AREA, 5, {});
+    assert.deepEqual(p.outline, ['Is roof repair covered by insurance?', 'How much does roof repair cost?']);
+  });
+});
+
+describe('buildPlan', () => {
+  const items = [
+    item('roof repair tampa', { intent: 'commercial', estimated_demand: 300 }),
+    item('roof repair cost', { estimated_demand: 200 }),
+    item('how much does roof repair cost', { estimated_demand: 100 }),
+    item('metal roof vs shingles', { estimated_demand: 80 }),
+    item('roof inspection checklist', { estimated_demand: 20 }),
+  ];
+  const sameAs = (k: string) => signal(k, { top: Array.from({ length: 10 }, (_, i) => site(`s${i}.com`, { page: `s${i}.com/cost` })) });
+
+  test('hire pages are saved first; checked keywords sharing results merge; the rest are placed', async () => {
+    const checked: string[] = [];
+    const progress: Array<{ stage: string; mains: string[] }> = [];
+    const plan = await buildPlan(result(items.slice(0, 4), [item('roofer near me', { intent: 'transactional' })]), AREA, {
+      check: async (k) => {
+        checked.push(k);
+        if (k === 'roof repair tampa') return signal(k, { has_local_pack: true, local_pack: [{ name: 'Bay Roofing', rating: 4.8, reviews: 210 }] });
+        if (/cost/.test(k)) return sameAs(k);
+        return signal(k);
+      },
+      place: async (_mains, leftovers) => ({ placement: new Map(leftovers.map((k) => [k, { page: 0 }])), cost_usd: 0.002 }),
+      onProgress: (pages, stage) => void progress.push({ stage, mains: pages.map((p) => p.main_keyword) }),
+      log: () => {},
+    });
+    assert.equal(checked[0], 'roof repair tampa', 'hire keywords are checked first');
+    assert.deepEqual(progress[0], { stage: 'hire', mains: ['roof repair tampa'] });
+    assert.equal(progress[1].stage, 'done');
+    const cost = plan.pages.find((p) => p.main_keyword === 'roof repair cost')!;
+    assert.deepEqual(cost.supporting, ['how much does roof repair cost']);
+    const service = plan.pages.find((p) => p.main_keyword === 'roof repair tampa')!;
+    assert.equal(service.page_type, 'service');
+    assert.deepEqual(service.supporting, ['roofer near me'], 'near-me searches go to the service page');
+    assert.deepEqual(service.map_firms, [{ name: 'Bay Roofing', rating: 4.8, reviews: 210 }]);
+    assert.equal(plan.grouping, 'model');
+    assert.equal(plan.ai_cost_usd, 0.002);
+  });
+
+  test('the model failing falls back to words; a failed check judges the page from its keywords', async () => {
+    const logs: string[] = [];
+    const plan = await buildPlan(result(items), AREA, {
+      check: async (k) => {
+        if (k === 'metal roof vs shingles') throw new Error('serp down');
+        return signal(k);
+      },
+      place: async () => { throw new Error('model down'); },
+      log: (l) => logs.push(l),
+    });
+    assert.equal(plan.grouping, 'words');
+    assert.equal(plan.check_failures, 1);
+    const metal = plan.pages.find((p) => p.main_keyword === 'metal roof vs shingles');
+    assert.equal(metal?.checked, false);
+    assert.ok(logs.some((l) => /grouping by words/.test(l)));
+  });
+
+  test('product-carousel pages are left out', async () => {
+    const plan = await buildPlan(result([item('roof shingles for sale', { intent: 'transactional' })]), AREA, { check: async (k) => signal(k, { shopping_units: 3 }), log: () => {} });
+    assert.equal(plan.pages.length, 0);
+  });
+});
+
+describe('the background run', () => {
+  const base = { area: AREA, log: () => {} };
+  const store = () => createMemoryPlanStore();
+  const NEW = { user_id: 7, website_id: 3, seed: 'roof repair', country_iso: 'us', service_area: {}, area_label: 'Tampa', business: null, credits_charged: 14, rank_location_code: 1015214 };
+
+  test('ready: pages saved, costs added up (DataForSEO + checks; Labs relevance + grouping)', async () => {
+    const s = store();
+    const id = await s.create(NEW);
+    let refunds = 0;
+    await runPlan(id, {
+      ...base, store: s,
+      discover: async () => result([item('roof repair tampa', { intent: 'commercial' })]),
+      check: async (k) => signal(k, { has_local_pack: true }),
+      checkSpent: () => 0.0035,
+      charge: { user_id: 7, website_id: 3, amount: 14, refund: async () => { refunds++; } },
+    });
+    const got = (await s.get(id, { website_id: 3 }))!;
+    assert.equal(got.plan.status, 'ready');
+    assert.equal(got.plan.dataforseo_cost_usd, 0.2035);
+    assert.equal(got.items.length, 1);
+    assert.equal(refunds, 0);
+  });
+
+  test('no page worth writing, or a failure: failed with a plain message, credits back', async () => {
+    for (const [discover, msg] of [
+      [async () => result([]), NO_PAGES_MESSAGE],
+      [async () => { throw new Error('labs down'); }, FAILED_MESSAGE],
+    ] as const) {
+      const s = store();
+      const id = await s.create(NEW);
+      let refunds = 0;
+      await runPlan(id, { ...base, store: s, discover, check: async (k) => signal(k), charge: { user_id: 7, website_id: 3, amount: 14, refund: async () => { refunds++; } } });
+      const got = (await s.get(id, { website_id: 3 }))!;
+      assert.equal(got.plan.status, 'failed');
+      assert.equal(got.plan.error, msg);
+      assert.equal(refunds, 1);
+      assert.equal(got.plan.credits_refunded, true);
+    }
+  });
+
+  test('a plan a restart interrupted: failed and refunded once', async () => {
+    let t = 0;
+    const s = createMemoryPlanStore(() => new Date(t));
+    const id = await s.create(NEW);
+    t = 30 * 60_000;
+    let refunds = 0;
+    assert.equal(await sweepStalePlans(s, async () => { refunds++; }, () => {}), 1);
+    assert.equal(await sweepStalePlans(s, async () => { refunds++; }, () => {}), 0);
+    assert.equal(refunds, 1);
+    assert.equal((await s.get(id, {}))!.plan.status, 'failed');
+  });
+
+  test('what a user sees has no numbers: no volume, score, chance or cost', async () => {
+    const s = store();
+    const id = await s.create(NEW);
+    await s.saveItems(id, [scorePage(item('roof repair tampa', { intent: 'commercial', estimated_demand: 300 }), [], signal('x', { has_local_pack: true }), AREA, 5, {})]);
+    const got = (await s.get(id, {}))!;
+    const json = JSON.stringify(planView(got.plan, got.items));
+    assert.doesNotMatch(json, /"(demand|score|score_parts|chance|volume|cost_usd|dataforseo_cost_usd)"/);
+    assert.match(json, /"page_label":"Service page"/);
+    assert.match(json, /"demand_label":"Proven"/);
+  });
+});
+
+describe('the plan store (memory)', () => {
+  test('a later stage keeps a page\'s id and status; items link to their article and their rank target', async () => {
+    const s = createMemoryPlanStore();
+    const id = await s.create({ user_id: 7, website_id: 3, seed: 's', country_iso: 'us', service_area: {}, area_label: null, business: null, credits_charged: 0, rank_location_code: null });
+    const pg = scorePage(item('a'), [], null, AREA, 5, {});
+    await s.saveItems(id, [pg]);
+    const first = (await s.get(id, {}))!.items[0];
+    await s.saveItems(id, [scorePage(item('b'), [], null, AREA, 5, {}), pg]);
+    const again = (await s.get(id, {}))!.items;
+    assert.equal(again.find((i) => i.main_keyword === 'a')!.id, first.id);
+    assert.equal(await s.linkGeneration(first.id, 99, 5), false, 'another user cannot link it');
+    assert.equal(await s.linkGeneration(first.id, 7, 5), true);
+    assert.equal((await s.get(id, {}))!.items.find((i) => i.id === first.id)!.status, 'generated');
+    assert.equal(await s.setItemStatus(first.id, { website_id: 4 }, 'dismissed'), false, 'another site cannot change it');
+    const pub = await s.markPublished(first.id, { website_id: 3 }, 'https://x.com/a', 12);
+    assert.equal(pub?.rank_target_id, 12);
+    const list = await s.list({ user_id: 7 });
+    assert.deepEqual([list[0].items, list[0].generated, list[0].published], [2, 1, 1]);
+  });
+});
+
+describe('the cached page-one check', () => {
+  test('mobile, from the coordinates; a second ask is free; a coordinate failure asks by location', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const serp = {
+      check: async (p: Record<string, unknown>) => {
+        calls.push(p);
+        if (p.location_coordinate && p.keyword === 'b') throw new Error('bad coordinate');
+        return { signal: signal(String(p.keyword)), cost_usd: 0.0035 };
+      },
+    };
+    const c = createCachedCheck({ serp: serp as never, cache: createMemorySerpCache(), log: () => {} }, { location_code: 1015214, location_coordinate: '27.9,-82.4,10000' });
+    await c.check('a');
+    await c.check('a');
+    await c.check('b');
+    assert.equal(c.hits(), 1);
+    assert.equal(calls[0].device, 'mobile');
+    assert.equal(calls[0].location_coordinate, '27.9,-82.4,10000');
+    assert.equal(calls[2].location_coordinate, undefined);
+    assert.equal(calls[2].location_code, 1015214);
+    assert.equal(c.spent(), 0.007);
+  });
+});

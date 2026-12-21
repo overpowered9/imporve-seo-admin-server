@@ -68,6 +68,8 @@ export function getKeywordFinderService() {
     relevance: liveRelevanceCheck(),
     // Change 4: near-me keywords go to the Business Profile tip (KEYWORD_FINDER_NEAR_ME_TERMS).
     nearMeTerms: nearMeTermsFromEnv(),
+    // Step 4: Google's own keyword ideas, asked where the business is.
+    ideas: getClient(),
   });
   return finderSingleton;
 }

@@ -25,11 +25,21 @@ import { Router, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { languageCodeSchema, keywordDataErrorResponse, validationErrorBody } from './keyword-metrics.handler.js';
 import type { FinderMode, FinderResult } from '../services/keyword-data/keyword-finder.service.js';
-import { FINDER_DEFAULTS } from '../services/keyword-data/keyword-finder.service.js';
+import { FINDER_DEFAULTS, type AreaEstimateInput } from '../services/keyword-data/keyword-finder.service.js';
+import type { PlaceFilterArea } from '../services/keyword-data/keyword-clean.js';
 import type { GeoService, GeoStep } from '../services/keyword-data/keyword-geo.service.js';
 import { toUserView } from '../services/keyword-data/keyword-finder-user.js';
 import { NEAR_ME_TERMS_DEFAULT } from '../services/keyword-data/keyword-near-me.js';
-import { normalizePlace, parseTown } from '../services/search-data/towns.js';
+import {
+  SERVICE_AREA_LIMITS,
+  areaEstimateFor,
+  placeFilterFor,
+  describeServiceArea,
+  resolveServiceArea,
+  resolveSiteLocation,
+  type ResolvedServiceArea,
+  type ServiceAreaInput,
+} from '../services/keyword-data/keyword-service-area.js';
 import type { FinderUsageStore } from '../models/keyword-finder-usage.js';
 import {
   searchRecordFromError,
@@ -96,6 +106,21 @@ const businessSchema = z
   .optional();
 
 /**
+ * The service area saved in Business details (decided 20 Dec 2026). Towns: one or more, business
+ * city first. Statewide: one or more states (the towns list then only says where the business is).
+ * Nationwide: national figures, the business city (if any) still where page one is checked from.
+ */
+export const serviceAreaSchema = z
+  .object({
+    kind: z.enum(['towns', 'statewide', 'nationwide'], { invalid_type_error: 'service_area.kind must be "towns", "statewide" or "nationwide"' }),
+    towns: z.array(z.string().trim().max(120)).max(SERVICE_AREA_LIMITS.maxTowns, `at most ${SERVICE_AREA_LIMITS.maxTowns} towns`).default([]),
+    states: z.array(z.string().trim().max(40)).max(SERVICE_AREA_LIMITS.maxStates, `at most ${SERVICE_AREA_LIMITS.maxStates} states`).default([]),
+  })
+  .transform((a) => ({ ...a, towns: a.towns.filter(Boolean), states: a.states.filter(Boolean) }))
+  .refine((a) => a.kind !== 'towns' || a.towns.length > 0, { message: 'a towns service area needs at least one town', path: ['towns'] })
+  .refine((a) => a.kind !== 'statewide' || a.states.length > 0, { message: 'a statewide service area needs at least one state', path: ['states'] });
+
+/**
  * The plugin's search: the seed, plus where the business is and what it is (Business details and
  * onboarding). Mode, list size and the first-page check are fixed server-side (D13): a plugin
  * cannot ask for a bigger or more expensive search than the product decided.
@@ -106,7 +131,12 @@ export const siteDiscoverRequestSchema = z.object({
     .trim()
     .min(1, 'seed must not be empty')
     .max(200, 'seed must be at most 200 characters'),
-  /** "Palo Alto, CA" from Business details. Empty or absent → nationwide. */
+  /**
+   * The service area. When present it decides where the search runs; `town` is then ignored.
+   * Absent (a plugin from before 20 Dec 2026): `town` alone, as before.
+   */
+  service_area: serviceAreaSchema.optional(),
+  /** Older plugins: "Palo Alto, CA" from Business details. Empty or absent → nationwide. */
   town: z.string().trim().max(120).optional(),
   state_hint: z.string().trim().max(40).optional(),
   country_iso: countryIsoSchema.default('us'),
@@ -189,6 +219,14 @@ export interface DiscoverCall {
   country_iso: string;
   country_location_code: number;
   location_code?: number;
+  /** Several states, figures added up (service area). */
+  location_codes?: number[];
+  /** Where the first-page check runs from. */
+  serp_location_code?: number;
+  /** A towns service area's population, for Nathan's estimate (keyword-service-area.ts). */
+  area_estimate?: AreaEstimateInput;
+  place_filter?: PlaceFilterArea;
+  google_ideas?: { location_code: number };
   language_code: string;
   mode: FinderMode;
   limit?: number;
@@ -205,31 +243,13 @@ const NOT_CONFIGURED = {
   code: 'KEYWORD_DATA_NOT_CONFIGURED' as const,
 };
 
-/**
- * "Palo Alto, CA" → the Google Ads City row "Palo Alto,California,United States". The state, when
- * given (or hinted), must match; several towns of that name with no state to choose between, or
- * none at all, resolve to null (the search then runs nationwide and says so).
- */
-export async function resolveSiteLocation(
-  geo: GeoService,
-  countryIso: string,
-  town: string | undefined,
-  stateHint?: string,
-): Promise<GeoStep | null> {
-  const parsed = parseTown(String(town ?? ''), stateHint ?? null);
-  if (!parsed.town) return null;
-  const want = normalizePlace(parsed.town);
-  const state = parsed.state ? normalizePlace(parsed.state) : null;
-  const found = await geo.searchLocations(countryIso, parsed.town, 50);
-  const candidates = found.filter((l) => {
-    const parts = String(l.location_name ?? '').split(',').map((p) => p.trim());
-    if (parts.length < 2 || normalizePlace(parts[0]) !== want) return false;
-    return !state || (parts.length >= 3 && normalizePlace(parts[parts.length - 2]) === state);
-  });
-  const cities = candidates.filter((l) => l.location_type === 'City');
-  if (cities.length === 1) return cities[0];
-  if (candidates.length === 1) return candidates[0];
-  return null;
+/** Moved to keyword-service-area.ts; re-exported for existing callers. */
+export { resolveSiteLocation };
+
+/** The request's service area; a request without one (an older plugin) is a single town or nationwide. */
+export function serviceAreaFromRequest(body: { service_area?: ServiceAreaInput; town?: string }): ServiceAreaInput {
+  if (body.service_area) return body.service_area;
+  return body.town ? { kind: 'towns', towns: [body.town], states: [] } : { kind: 'nationwide', towns: [], states: [] };
 }
 
 function fail(res: Response, err: unknown, log: (l: string) => void): void {
@@ -429,15 +449,16 @@ export function createKeywordFinderSiteRouter(deps: KeywordFinderSiteDeps): Rout
 
     let delivered = false;
     const started = Date.now();
-    let step: GeoStep | null = null;
+    const area = serviceAreaFromRequest(body);
+    let resolved: ResolvedServiceArea | null = null;
     const meta = (): SearchMeta => ({
       source: 'site',
       website_id: websiteId,
       user_id: Number(r.user?.id ?? 0) > 0 ? Number(r.user?.id) : null,
       seed: body.seed,
       country_iso: body.country_iso,
-      requested_town: body.town ? body.town : null,
-      requested_location_code: step?.location_code ?? null,
+      requested_town: area.kind === 'towns' && !body.service_area ? (body.town ?? null) : describeServiceArea(area),
+      requested_location_code: resolved?.volume_location_codes[0] ?? null,
       mode: SITE_SEARCH.mode,
       list_limit: SITE_SEARCH.limit,
       serp_check: SITE_SEARCH.serp_check,
@@ -446,13 +467,20 @@ export function createKeywordFinderSiteRouter(deps: KeywordFinderSiteDeps): Rout
     });
     try {
       const country = await geo().countryLocationCode(body.country_iso);
-      step = body.town ? await resolveSiteLocation(geo(), body.country_iso, body.town, body.state_hint) : null;
+      resolved = await resolveServiceArea(geo(), body.country_iso, area, body.state_hint);
+      const codes = resolved.volume_location_codes;
       const terms = nearMeTerms();
       const result = await finder().discover({
         seed: body.seed,
         country_iso: body.country_iso,
         country_location_code: country,
-        location_code: step?.location_code,
+        location_code: codes.length === 1 ? codes[0] : undefined,
+        location_codes: codes.length > 1 ? codes : undefined,
+        serp_location_code: resolved.serp_location_code ?? undefined,
+        area_estimate: areaEstimateFor(body.country_iso, resolved, body.state_hint) ?? undefined,
+        place_filter: placeFilterFor(body.country_iso, area, body.state_hint) ?? undefined,
+        // Step 4: Google's ideas, asked where page one is checked from (the business city), else the country.
+        google_ideas: { location_code: resolved.serp_location_code ?? codes[0] ?? country },
         language_code: body.language_code,
         mode: SITE_SEARCH.mode,
         limit: SITE_SEARCH.limit,
@@ -463,14 +491,17 @@ export function createKeywordFinderSiteRouter(deps: KeywordFinderSiteDeps): Rout
       const view = toUserView(result, terms);
       delivered = view.items.length > 0 || view.tip !== null;
       log(
-        `[keyword-finder-site] website=${websiteId} seed="${body.seed}" town=${body.town ? `"${body.town}"` : 'none'} ` +
-          `resolved=${step ? step.location_name : 'national'} ideas=${view.items.length} near_me=${view.tip?.keywords.length ?? 0} ` +
+        `[keyword-finder-site] website=${websiteId} seed="${body.seed}" area="${describeServiceArea(area)}" ` +
+          `resolved=${result.level_used ? result.level_used.location_name : 'national'} not_found=${resolved.not_found.length} ideas=${view.items.length} near_me=${view.tip?.keywords.length ?? 0} ` +
           `dropped=${result.excluded.length} cost_usd=${result.cost_usd.toFixed(4)} ai_cost_usd=${result.relevance.cost_usd ?? 'n/a'} used=${reservation.used}/${limit}`,
       );
       res.json({
         success: true,
         ...view,
-        town_found: body.town ? step !== null : null,
+        // What the ideas are for: the service area as saved, not the rung the figures came from.
+        place: resolved.label ?? view.place,
+        town_found: resolved.main_town_found,
+        not_found: resolved.not_found,
         searches_left_today: Math.max(0, limit - (delivered ? reservation.used : reservation.used - 1)),
       });
       recordSearch(searches, () => searchRecordFromResult(meta(), result), log);

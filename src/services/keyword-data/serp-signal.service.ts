@@ -58,6 +58,18 @@ export interface SerpSite {
   site: string;
   title: string | null;
   is_ugc: boolean;
+  /**
+   * The page itself, from the display URL: "michaelandson.com/blog/how-much". Null when Google shows
+   * no path (social results). Two keywords that share three of these are one page (keyword plan, step 4).
+   */
+  page?: string | null;
+}
+
+/** A firm in the map pack. */
+export interface MapFirm {
+  name: string;
+  rating: number | null;
+  reviews: number | null;
 }
 
 export interface SerpSignal {
@@ -76,6 +88,27 @@ export interface SerpSignal {
   article_viable: boolean;
   /** The top ten, for display. Who actually holds the page. */
   top: SerpSite[];
+  /** The map pack: shown at all, and who is in it (for the Google Business to-do). */
+  has_local_pack?: boolean;
+  local_pack?: MapFirm[];
+  /** "People also ask" questions: ready-made headings for the outline. */
+  questions?: string[];
+  /** Sites the AI summary quotes. */
+  ai_sources?: string[];
+}
+
+/** "https://michaelandson.com › blog › how-much-..." → "michaelandson.com/blog/how-much-...". */
+export function pageFromBreadcrumb(breadcrumb: string | null | undefined): string | null {
+  const crumb = String(breadcrumb ?? '').trim();
+  const m = /^https?:\/\/([^\s/›]+)(.*)$/i.exec(crumb);
+  if (!m) return null;
+  const host = m[1].replace(/^www\./i, '').toLowerCase();
+  const path = m[2].split('›').map((p) => p.trim()).filter(Boolean).join('/').toLowerCase();
+  return path ? `${host}/${path}` : host;
+}
+
+function numberOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
 /**
@@ -119,6 +152,9 @@ export interface SerpCheckParams {
   language_code?: string;
   /** How many organic results to judge on. Page one. */
   top?: number;
+  /** "lat,lng,radius_m": checks from a point (the business city) instead of location_code. */
+  location_coordinate?: string;
+  device?: 'desktop' | 'mobile';
 }
 
 export function createSerpSignalService(deps: SerpCheckDeps) {
@@ -130,10 +166,11 @@ export function createSerpSignalService(deps: SerpCheckDeps) {
 
     const res = await client.serpOrganicAdvanced({
       keyword,
-      location_code: params.location_code,
+      ...(params.location_coordinate ? { location_coordinate: params.location_coordinate } : { location_code: params.location_code }),
       language_code: params.language_code ?? 'en',
       // 20 so a page padded with features still yields a full ten organic results to judge.
       depth: 20,
+      ...(params.device ? { device: params.device } : {}),
     });
 
     const result = res.result?.[0];
@@ -142,11 +179,34 @@ export function createSerpSignalService(deps: SerpCheckDeps) {
     let shopping = 0;
     let aiOverview = false;
     const organic: SerpSite[] = [];
+    const localPack: MapFirm[] = [];
+    const questions: string[] = [];
+    const aiSources = new Set<string>();
 
     for (const item of items) {
       const type = String(item?.type ?? '');
+      const any = item as unknown as Record<string, unknown>;
       if (SHOPPING_TYPES.includes(type)) shopping += 1;
-      if (type === 'ai_overview') aiOverview = true;
+      if (type === 'ai_overview') {
+        aiOverview = true;
+        const refs = [...((any.references as unknown[]) ?? []), ...((any.items as Array<Record<string, unknown>> | null) ?? []).flatMap((e) => (e && typeof e === 'object' ? ((e.references as unknown[]) ?? []) : []))];
+        for (const r of refs as Array<Record<string, unknown>>) {
+          const d = String(r?.domain ?? '').replace(/^www\./i, '').toLowerCase();
+          if (d) aiSources.add(d);
+        }
+      }
+      if (type === 'local_pack' || type === 'map') {
+        const name = String(any.title ?? '').trim();
+        const rating = (any.rating ?? null) as { value?: unknown; votes_count?: unknown } | null;
+        if (name) localPack.push({ name, rating: numberOrNull(rating?.value), reviews: numberOrNull(rating?.votes_count) });
+        else if (type === 'local_pack' || type === 'map') localPack.push({ name: '', rating: null, reviews: null });
+      }
+      if (type === 'people_also_ask') {
+        for (const q of (item.items ?? []) as Array<Record<string, unknown> | string>) {
+          const t = typeof q === 'string' ? q : String(q?.title ?? '');
+          if (t.trim() && questions.length < 8) questions.push(t.trim());
+        }
+      }
       if (type !== 'organic') continue;
       if (organic.length >= top) continue;
 
@@ -156,6 +216,7 @@ export function createSerpSignalService(deps: SerpCheckDeps) {
         site,
         title: item.title ?? null,
         is_ugc: site ? isUgcSite(site) : false,
+        page: pageFromBreadcrumb((any.breadcrumb as string | null | undefined) ?? null),
       });
     }
 
@@ -167,6 +228,10 @@ export function createSerpSignalService(deps: SerpCheckDeps) {
       ugc_results: organic.filter((o) => o.is_ugc).length,
       article_viable: shopping === 0,
       top: organic,
+      has_local_pack: localPack.length > 0,
+      local_pack: localPack.filter((f) => f.name),
+      questions,
+      ai_sources: [...aiSources],
     };
 
     log(

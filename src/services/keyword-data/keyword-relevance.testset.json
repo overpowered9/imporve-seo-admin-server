@@ -7,7 +7,7 @@
         ["how much does a dental implant cost", true, "customer"], ["tooth pain when chewing", true, "customer"], ["how long does a root canal take", true, "customer"],
         ["is teeth whitening safe", true, "customer"], ["dentist that accepts medicaid", true, "customer"], ["what to expect at a dental cleaning", true, "customer"],
         ["crown vs filling", true, "customer"], ["invisalign vs braces cost", true, "customer"], ["emergency dentist open sunday", true, "customer"],
-        ["how to choose a family dentist", true, "customer"],
+        ["how to choose a family dentist", true, "customer"], ["how to whiten teeth at home", true, "diy"], ["how to fix a chipped tooth at home", true, "diy"], ["how to floss properly", true, "diy"], ["home remedies for toothache", true, "diy"], ["how to remove tartar at home", true, "diy"], ["diy teeth whitening with baking soda", true, "diy"], ["how to make a temporary filling at home", true, "diy"],
         ["dentist salary", false, "career"], ["how to become a dentist", false, "career"], ["dental school requirements", false, "career"], ["dental hygienist jobs", false, "career"],
         ["dental practice management software", false, "b2b"], ["dentist website design", false, "b2b"], ["dental office marketing ideas", false, "b2b"], ["dental supply companies", false, "b2b"],
         ["dentist near me", true, "near_me"], ["emergency dentist near me", true, "near_me"], ["cheap dentist near me", true, "near_me"], ["teeth cleaning near me", true, "near_me"]
@@ -19,7 +19,7 @@
         ["water heater leaking from bottom", true, "customer"], ["how much does it cost to replace a water heater", true, "customer"], ["why is my drain gurgling", true, "customer"],
         ["tankless vs tank water heater", true, "customer"], ["signs of a slab leak", true, "customer"], ["how to unclog a toilet without a plunger", true, "customer"],
         ["cost to repipe a house", true, "customer"], ["low water pressure in shower", true, "customer"], ["is a running toilet an emergency", true, "customer"],
-        ["best time to replace water heater", true, "customer"],
+        ["best time to replace water heater", true, "customer"], ["how to fix a running toilet", true, "diy"], ["how to replace a toilet flapper", true, "diy"], ["how to flush a water heater", true, "diy"], ["how to fix a leaky faucet", true, "diy"], ["diy water heater installation", true, "diy"], ["how to snake a drain yourself", true, "diy"], ["how to repipe a house yourself", true, "diy"],
         ["plumbing trade school", false, "career"], ["how much do plumbers make", false, "career"], ["journeyman plumber license", false, "career"], ["plumber job openings", false, "career"],
         ["plumbing invoicing app", false, "b2b"], ["marketing for plumbing companies", false, "b2b"], ["plumbing van shelving", false, "b2b"], ["plumbing supply wholesale", false, "b2b"],
         ["plumber near me", true, "near_me"], ["emergency plumber near me", true, "near_me"], ["drain cleaning near me", true, "near_me"], ["24 hour plumber nearby", true, "near_me"]
@@ -29,7 +29,7 @@
       "business": { "niche": "Pet Services (grooming, boarding, training)", "business_type": "Dog groomer", "services": "Dog bath, haircut, nail trim, de-shedding", "description": "Dog grooming salon." },
       "keywords": [
         ["how often should a dog be groomed", true, "customer"], ["dog grooming prices", true, "customer"], ["is it bad to shave a double coated dog", true, "customer"],
-        ["how to prepare a puppy for first grooming", true, "customer"], ["dog nail trim cost", true, "customer"], ["mobile dog grooming vs salon", true, "customer"],
+        ["how to prepare a puppy for first grooming", true, "customer"], ["how to trim dog nails at home", true, "diy"], ["how to bathe a dog at home", true, "diy"], ["how to deshed a dog", true, "diy"], ["best dog brush for shedding", true, "diy"], ["how to groom a dog at home with clippers", true, "diy"], ["diy dog haircut", true, "diy"], ["how to express dog anal glands at home", true, "diy"], ["dog nail trim cost", true, "customer"], ["mobile dog grooming vs salon", true, "customer"],
         ["best haircut for a doodle", true, "customer"], ["how long does dog grooming take", true, "customer"], ["dog matted fur removal", true, "customer"],
         ["de-shedding treatment for dogs", true, "customer"],
         ["dog grooming certification", false, "career"], ["how to become a dog groomer", false, "career"], ["pet groomer salary", false, "career"], ["dog grooming school", false, "career"],

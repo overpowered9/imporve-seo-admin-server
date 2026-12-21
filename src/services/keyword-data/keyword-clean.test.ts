@@ -1,0 +1,137 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createFirmNameFilter,
+  createPlaceFilter,
+  firmKey,
+  ignoreWordsFor,
+  mergeVariants,
+  placesInKeyword,
+  variantKey,
+} from './keyword-clean.js';
+
+describe('variants', () => {
+  test('same words in another order or number are one key; small words do not count', () => {
+    assert.equal(variantKey('Roof Repairs in Tampa'), variantKey('tampa roof repair'));
+    assert.equal(variantKey('roofers tampa'), variantKey('tampa roofer'));
+    assert.equal(variantKey('batteries for cars'), variantKey('car battery'));
+    assert.notEqual(variantKey('roof repair'), variantKey('roof replacement'));
+    assert.notEqual(variantKey('roofer near me'), variantKey('roofer'));
+  });
+
+  test('merged only when the figures match too; the first stays, unless the seed is in the group', () => {
+    const fig: Record<string, { national: number | null; local: number | null }> = {
+      'tampa roof repair': { national: 1300, local: 210 },
+      'roof repair tampa': { national: 1300, local: 210 },
+      'roof repairs tampa': { national: 1300, local: 210 },
+      'tampa roofer': { national: 880, local: 170 },
+      'roofers tampa': { national: 90, local: 30 }, // same words, other figures: Google counts it apart
+    };
+    const kws = Object.keys(fig);
+    const r = mergeVariants(kws, (k) => fig[k]);
+    assert.deepEqual(r.kept, ['tampa roof repair', 'tampa roofer', 'roofers tampa']);
+    assert.deepEqual(r.variants.get('tampa roof repair'), ['roof repair tampa', 'roof repairs tampa']);
+
+    const withSeed = mergeVariants(kws, (k) => fig[k], 'roof repair tampa');
+    assert.deepEqual(withSeed.kept, ['roof repair tampa', 'tampa roofer', 'roofers tampa']);
+    assert.deepEqual(withSeed.variants.get('roof repair tampa'), ['tampa roof repair', 'roof repairs tampa']);
+  });
+});
+
+describe('places named in a keyword', () => {
+  test('towns and states; the longest name wins', () => {
+    assert.deepEqual(placesInKeyword('roof repair orlando').map((m) => m.text), ['orlando']);
+    assert.deepEqual(placesInKeyword('fort myers roofers').map((m) => m.text), ['fort myers']);
+    assert.deepEqual(placesInKeyword('florida roofing license'), [{ text: 'florida', kind: 'state', states: ['FL'] }]);
+    assert.equal(placesInKeyword('new york roofers')[0].kind, 'state');
+    assert.deepEqual(placesInKeyword('how to fix a leaking roof'), []);
+  });
+
+  test('everyday words and brands are a place only after in/near/around or before a state', () => {
+    for (const k of ['mobile home roof repair', 'orange mold on wood', 'bryant furnace error codes', 'lennox ac not cooling', 'spring cleaning gutters', 'summit roofing reviews']) {
+      assert.deepEqual(placesInKeyword(k), [], k);
+    }
+    assert.equal(placesInKeyword('roofer in mobile')[0]?.text, 'mobile');
+    assert.deepEqual(placesInKeyword('roofer mobile al')[0], { text: 'mobile', kind: 'town', states: ['AL'] });
+  });
+
+  test("Google's short names for Census long ones", () => {
+    assert.deepEqual(placesInKeyword('roofer boise')[0], { text: 'boise', kind: 'town', states: ['ID'] });
+    assert.deepEqual(placesInKeyword('electrician nashville')[0], { text: 'nashville', kind: 'town', states: ['TN'] });
+    assert.deepEqual(placesInKeyword('roofer plant city')[0].text, 'plant city');
+    assert.deepEqual(placesInKeyword('plant watering service'), [], '"plant" alone is not Plant City');
+  });
+
+  test('a state written next to a town says which one', () => {
+    assert.deepEqual(placesInKeyword('plumber springfield il')[0].states, ['IL']);
+    assert.ok(placesInKeyword('plumber springfield')[0].states.length > 3);
+  });
+
+  test("the seed's and the business type's words are never a place", () => {
+    assert.deepEqual(placesInKeyword('orlando roofing near me', ignoreWordsFor('orlando roofing')), []);
+  });
+});
+
+describe('the "another place" filter', () => {
+  const tampa = createPlaceFilter({ kind: 'towns', towns: ['Tampa, FL', 'Brandon', 'Riverview'], states: ['FL'], state_hint: 'FL' });
+
+  test('towns: a saved town is never dropped; every other town is, and other states', () => {
+    assert.equal(tampa('roof repair tampa', 'commercial').drop, false);
+    assert.equal(tampa('roofer brandon fl', 'commercial').drop, false);
+    assert.equal(tampa('riverview roof leak', 'informational').drop, false);
+    assert.deepEqual(tampa('roof repair orlando', 'commercial'), { drop: true, place: 'orlando' });
+    assert.deepEqual(tampa('texas roofing license', 'informational'), { drop: true, place: 'texas' });
+    assert.equal(tampa('florida roofing license', 'informational').drop, false, 'the area\'s own state');
+    assert.equal(tampa('how much is a new roof', 'commercial').drop, false);
+  });
+
+  test('towns: a saved town Google does not know is still the user\'s town', () => {
+    const f = createPlaceFilter({ kind: 'towns', towns: ['Seffner, FL'], states: ['FL'] });
+    assert.equal(f('roofer in seffner', 'commercial').drop, false);
+  });
+
+  test('statewide: towns in the saved states stay, towns elsewhere go', () => {
+    const f = createPlaceFilter({ kind: 'statewide', towns: [], states: ['FL', 'GA'] });
+    assert.equal(f('roof repair orlando', 'commercial').drop, false);
+    assert.equal(f('roof repair savannah', 'commercial').drop, false);
+    assert.deepEqual(f('roof repair dallas', 'commercial'), { drop: true, place: 'dallas' });
+    assert.equal(f('springfield roofers', 'commercial').drop, true, 'no Springfield in FL or GA');
+    const ga = createPlaceFilter({ kind: 'statewide', towns: [], states: ['GA'] });
+    assert.equal(ga('roof repair dallas', 'commercial').drop, true, 'a bare "dallas" is Dallas, Texas');
+    assert.equal(ga('roof repair dallas ga', 'commercial').drop, false, 'Dallas, Georgia when the state says so');
+    assert.equal(f('georgia roofing license', 'informational').drop, false);
+    assert.equal(f('alabama roofing license', 'informational').drop, true);
+  });
+
+  test('nationwide: only hire searches naming a place go; the business city stays', () => {
+    const f = createPlaceFilter({ kind: 'nationwide', towns: ['Tampa, FL'], states: [] });
+    assert.equal(f('roof repair dallas', 'commercial').drop, true);
+    assert.equal(f('roof repair dallas', 'transactional').drop, true);
+    assert.equal(f('why are dallas roofs flat', 'informational').drop, false);
+    assert.equal(f('roof repair tampa', 'commercial').drop, false);
+    assert.equal(f('roof repair dallas', null).drop, false, 'intent unknown: not dropped');
+  });
+});
+
+describe('firm names', () => {
+  test('a navigational search with a naming word is a firm; one made of generic words is not', () => {
+    const ignore = ignoreWordsFor('dentist', 'Dental clinic');
+    const f = createFirmNameFilter([], ignore);
+    assert.deepEqual(f('aspen dental tampa', 'navigational'), { drop: true, firm: 'aspen' });
+    assert.equal(f('dentist tampa', 'navigational').drop, false);
+    assert.equal(f('best dentists near me open now', 'navigational').drop, false);
+    assert.equal(f('aspen dental tampa', 'commercial').drop, false, 'not navigational, no known competitor');
+  });
+
+  test('a known competitor drops the keyword whatever the intent', () => {
+    const f = createFirmNameFilter(['Smith Roofing, LLC', 'ABC']);
+    assert.deepEqual(f('smith roofing reviews', 'commercial'), { drop: true, firm: 'smith roofing' });
+    assert.equal(f('abc of roof repair', 'informational').drop, false, 'a name of one short word is not matched');
+  });
+
+  test('firmKey drops legal suffixes', () => {
+    assert.equal(firmKey('Smith Roofing, LLC'), 'smith roofing');
+    assert.equal(firmKey('Bright Smiles Dental Group, P.A.'), 'bright smiles dental');
+    assert.equal(firmKey('Joe'), '');
+  });
+});

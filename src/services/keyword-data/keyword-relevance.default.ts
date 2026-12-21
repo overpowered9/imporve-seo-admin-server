@@ -11,7 +11,7 @@ import sql from '../../data/db.js';
 import { config } from '../../config/config.js';
 import { anthropicProviderCall } from '../model-call.js';
 import { PromptManagementService } from '../prompt-management.service.js';
-import { checkRelevance, createMemoryRelevanceCache, RELEVANCE_PROMPT_DEF, type BusinessContext, type RelevanceCache, type RelevanceRun } from './keyword-relevance.js';
+import { checkRelevance, createMemoryRelevanceCache, isReadableRelevancePrompt, RELEVANCE_PROMPT_DEF, RELEVANCE_UNEDITED_DEFAULTS, type BusinessContext, type RelevanceCache, type RelevanceRun } from './keyword-relevance.js';
 
 const TTL_DAYS = 90;
 
@@ -62,17 +62,30 @@ export function liveRelevanceCache(env: NodeJS.ProcessEnv = process.env): Releva
 export async function liveRelevancePrompt(svc: PromptManagementService = new PromptManagementService()): Promise<{ text: string; source: 'db' | 'fallback'; dbVersion?: number | null }> {
   try {
     const v = await svc.getPromptWithVersion(RELEVANCE_PROMPT_DEF.templateType);
-    if (v.text && v.text.includes('"customer_search"')) return { text: v.text, source: 'db', dbVersion: v.version };
+    // An unedited copy of an earlier in-code text (V1, V2) is not a choice anyone made: the current
+    // in-code text (V3: V2 plus the DIY rule) is used instead. Any real edit is used as written,
+    // whichever answer format it asks for.
+    const unedited = RELEVANCE_UNEDITED_DEFAULTS.some((d) => v.text?.trim() === d.trim());
+    if (v.text && !unedited && isReadableRelevancePrompt(v.text)) return { text: v.text, source: 'db', dbVersion: v.version };
   } catch {
     // Not seeded yet, or Mongo unavailable: the in-code text.
   }
   return { text: RELEVANCE_PROMPT_DEF.fallback, source: 'fallback' };
 }
 
+/**
+ * The model that judges. KEYWORD_RELEVANCE_MODEL, else ANTHROPIC_MODEL as before. It has its own
+ * setting because a yes/no judgement does not need the model Content v3 writes structured steps
+ * with, and the two should be priced apart (npm run keyword-relevance:accuracy -- --model <id>).
+ */
+export function relevanceModel(env: NodeJS.ProcessEnv = process.env): string {
+  return (env.KEYWORD_RELEVANCE_MODEL || '').trim() || config.anthropicModel;
+}
+
 export function liveRelevanceCheck(): (keywords: string[], ctx: BusinessContext) => Promise<RelevanceRun> {
   return (keywords, ctx) =>
     checkRelevance(keywords, ctx, {
-      model: config.anthropicModel,
+      model: relevanceModel(),
       call: anthropicProviderCall,
       resolvePrompt: () => liveRelevancePrompt(),
       cache: liveRelevanceCache(),

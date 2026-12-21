@@ -53,6 +53,7 @@ function emptyResult(over: Partial<FinderResult> = {}): FinderResult {
     rules: {} as FinderResult['rules'],
     relevance: { ran: false, prompt_version: null, kept: 0, dropped: 0, unchecked: 0, cached: 0, cost_usd: 0 },
     excluded: [],
+    cleaned: { other_place: 0, firm_name: 0, variants_merged: 0 },
     near_me: [],
     ...over,
   };
