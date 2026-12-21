@@ -62,8 +62,8 @@ export function liveRelevanceCache(env: NodeJS.ProcessEnv = process.env): Releva
 export async function liveRelevancePrompt(svc: PromptManagementService = new PromptManagementService()): Promise<{ text: string; source: 'db' | 'fallback'; dbVersion?: number | null }> {
   try {
     const v = await svc.getPromptWithVersion(RELEVANCE_PROMPT_DEF.templateType);
-    // An unedited copy of an earlier in-code text (V1, V2) is not a choice anyone made: the current
-    // in-code text (V3: V2 plus the DIY rule) is used instead. Any real edit is used as written,
+    // An unedited copy of an earlier in-code text (V1, V2, V3) is not a choice anyone made: the current
+    // in-code text (V4: V3 plus the named-firm case) is used instead. Any real edit is used as written,
     // whichever answer format it asks for.
     const unedited = RELEVANCE_UNEDITED_DEFAULTS.some((d) => v.text?.trim() === d.trim());
     if (v.text && !unedited && isReadableRelevancePrompt(v.text)) return { text: v.text, source: 'db', dbVersion: v.version };

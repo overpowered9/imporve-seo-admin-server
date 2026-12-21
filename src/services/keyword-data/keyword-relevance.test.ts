@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_DIY_RULE, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, buildRelevanceUserMessage, checkRelevance,
+  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_DIY_RULE, RELEVANCE_NAMED_FIRM_RULE, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, buildRelevanceUserMessage, checkRelevance,
   createMemoryRelevanceCache, matchAnswer, matchNumbered, parseNumberedAnswer, parseRelevanceAnswer, relevanceCacheKey, relevanceFormat,
   isReadableRelevancePrompt, __resetTemperatureMemory,
 } from './keyword-relevance.js';
@@ -57,6 +57,15 @@ describe('prompt and data template', () => {
     assert.ok(RELEVANCE_SYSTEM_V3.indexOf('Answer true when') < RELEVANCE_SYSTEM_V3.indexOf(RELEVANCE_DIY_RULE));
     assert.match(RELEVANCE_DIY_RULE, /learning the trade/);
     assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V3), 'numbered');
+  });
+
+  test('V4 is V3 plus the named-firm case, inside the "false" list; product brands are still judged as usual', () => {
+    assert.equal(RELEVANCE_SYSTEM_V4.replace(`${RELEVANCE_NAMED_FIRM_RULE}\n`, ''), RELEVANCE_SYSTEM_V3);
+    const falseAt = RELEVANCE_SYSTEM_V4.indexOf('Answer false when');
+    const ruleAt = RELEVANCE_SYSTEM_V4.indexOf(RELEVANCE_NAMED_FIRM_RULE);
+    assert.ok(falseAt > 0 && ruleAt > falseAt && ruleAt < RELEVANCE_SYSTEM_V4.indexOf('Judge who is searching'));
+    assert.match(RELEVANCE_NAMED_FIRM_RULE, /product or treatment brand/);
+    assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V4), 'numbered');
   });
 
   test('numbered message: one number per keyword, its place in the batch; an empty keyword never shifts the rest', () => {
@@ -127,7 +136,7 @@ describe('checkRelevance', () => {
     const r = await checkRelevance(keywords, CTX, { model: 'm', call: s.call, log: () => {} });
     assert.equal(s.calls.length, 3);
     assert.deepEqual(s.calls.map((c) => c.sent.length), [RELEVANCE_BATCH_SIZE, RELEVANCE_BATCH_SIZE, 5]);
-    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V3));
+    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V4));
     assert.equal(r.verdicts.get('dentist career path 0')!.customer_search, false);
     assert.equal(r.verdicts.get('dentist cost 1')!.customer_search, true);
     assert.equal(r.unchecked, 0);

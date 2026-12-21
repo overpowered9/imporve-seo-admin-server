@@ -63,8 +63,22 @@ export const RELEVANCE_DIY_RULE = `Also answer true for a how-to on doing the jo
 
 export const RELEVANCE_SYSTEM_V3 = RELEVANCE_SYSTEM_V2.replace('\nAnswer false when', `\n${RELEVANCE_DIY_RULE}\n\nAnswer false when`);
 
+/**
+ * V3 plus one "false" case (22 Dec 2026): a search for one particular business or person by name.
+ * Admin test, personal injury lawyer in Tampa: "morgan and morgan", "dan newlin injury attorneys",
+ * "morgan and morgan complaints" came back as customer searches. Their searchers have already
+ * chosen a firm, and no page of this business ranks for another firm's name. Labs called most of
+ * them informational or commercial, so the navigational firm-name filter could not catch them.
+ */
+export const RELEVANCE_NAMED_FIRM_RULE = `- looking for one particular firm or professional by name (another business, a chain, a named lawyer, doctor or company), with or without words like reviews, complaints, phone, near me, cost or settlements. They have already picked someone, and this business cannot rank for another firm's name. A product or treatment brand the business works with (a water heater make, a braces brand) is not this: judge it as usual;`;
+
+export const RELEVANCE_SYSTEM_V4 = RELEVANCE_SYSTEM_V3.replace(
+  '\n- looking for a different meaning of the words',
+  `\n${RELEVANCE_NAMED_FIRM_RULE}\n- looking for a different meaning of the words`,
+);
+
 /** The in-code texts nobody chose: a registry copy of one of these is replaced by the current fallback. */
-export const RELEVANCE_UNEDITED_DEFAULTS: readonly string[] = [RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2];
+export const RELEVANCE_UNEDITED_DEFAULTS: readonly string[] = [RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3];
 
 /** The data template (structure; code fills it; empty tags are left out). Reference for tests. */
 export const RELEVANCE_DATA_TEMPLATE_V1 = `<niche>...</niche>
@@ -80,7 +94,7 @@ Check each keyword.`;
 export const RELEVANCE_PROMPT_DEF = {
   templateType: 'keyword_finder_relevance' as const,
   displayName: 'Keyword Finder — relevance check (would a customer search this?)',
-  fallback: RELEVANCE_SYSTEM_V3,
+  fallback: RELEVANCE_SYSTEM_V4,
 };
 
 /**
