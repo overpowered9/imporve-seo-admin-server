@@ -19,7 +19,7 @@
  */
 import type { FinderItem, FinderResult } from './keyword-finder.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
-import { createPlaceFilter, placesInKeyword, variantKey, type PlaceFilterArea } from './keyword-clean.js';
+import { createCompetitorMatcher, createPlaceFilter, placesInKeyword, variantKey, type PlaceFilterArea } from './keyword-clean.js';
 import { normalizePlace } from '../search-data/towns.js';
 
 // ---------- start values ----------
@@ -276,6 +276,8 @@ export interface BuiltPlan {
   check_failures: number;
   grouping: 'model' | 'words' | 'none';
   ai_cost_usd: number | null;
+  /** Searches naming a firm Google shows in this area's map, left out of every page (admin view). */
+  competitor_drops: Array<{ keyword: string; firm: string }>;
 }
 
 const QUESTION_RE = /^(how|what|why|when|where|which|who|can|does|do|is|are|should|will)\b/i;
@@ -433,14 +435,29 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     }
   };
 
-  const pagesFrom = (groups: string[][], extra: Map<number, FinderItem[]> = new Map()): PlanPage[] =>
-    groups.map((g, gi) => {
-      const items = g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x);
-      const main = items[0];
-      const members = [...items.slice(1), ...(extra.get(gi) ?? [])];
-      const signal = signals.get(main.keyword) ?? items.map((i) => signals.get(i.keyword)).find(Boolean) ?? null;
-      return scorePage(main, members, signal, area, cpcMax, env);
+  // The firms Google shows in this area's map are the business's real competitors: a search for
+  // one of them by name is not a page to write (keyword-clean.ts, createCompetitorMatcher). The
+  // list grows with every check, so it is rebuilt each time pages are put together.
+  const competitorDrops = new Map<string, string>();
+  const competitor = () => createCompetitorMatcher([...signals.values()].flatMap((sg) => (sg.local_pack ?? []).map((f) => f.name)), ignoreWords);
+  const notCompetitor = (match: (k: string) => string | null) => (i: FinderItem) => {
+    if (i.is_seed) return true;
+    const firm = match(i.keyword);
+    if (firm) competitorDrops.set(i.keyword, firm);
+    return !firm;
+  };
+
+  const pagesFrom = (groups: string[][], extra: Map<number, FinderItem[]> = new Map()): PlanPage[] => {
+    const keep = notCompetitor(competitor());
+    return groups.flatMap((g, gi) => {
+      const groupItems = g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x);
+      const items = [...groupItems, ...(extra.get(gi) ?? [])].filter(keep);
+      if (!items.length) return [];
+      const [main, ...members] = items;
+      const signal = signals.get(main.keyword) ?? groupItems.map((i) => signals.get(i.keyword)).find(Boolean) ?? null;
+      return [scorePage(main, members, signal, area, cpcMax, env)];
     });
+  };
 
   const ordered = (pages: PlanPage[]) =>
     pages.filter((p) => p.page_type !== 'skip').sort((a, b) => b.score - a.score).slice(0, PLAN_DEFAULTS.maxPages);
@@ -515,12 +532,19 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
   freshGroups.sort((a, b) => (orderIndex.get(a[0]) ?? 0) - (orderIndex.get(b[0]) ?? 0));
   await concurrency(freshGroups, 3, (g) => checkOne(g[0]));
 
-  const pages = ordered([...pagesFrom(groups, extra), ...freshGroups.map((g) => {
-    const items = g.map((k) => byKeyword.get(k)!).filter(Boolean);
-    return scorePage(items[0], items.slice(1), signals.get(items[0].keyword) ?? null, area, cpcMax, env);
+  const keepFresh = notCompetitor(competitor());
+  const pages = ordered([...pagesFrom(groups, extra), ...freshGroups.flatMap((g) => {
+    const all = g.map((k) => byKeyword.get(k)!).filter(Boolean);
+    const items = all.filter(keepFresh);
+    if (!items.length) return [];
+    const signal = signals.get(items[0].keyword) ?? signals.get(all[0].keyword) ?? null;
+    return [scorePage(items[0], items.slice(1), signal, area, cpcMax, env)];
   })]);
 
   if (deps.onProgress) await deps.onProgress(pages, 'done');
-  log(`[keyword-plan] pages=${pages.length} checks=${checks} failed=${failures} grouping=${grouping}`);
-  return { pages, checks, check_failures: failures, grouping, ai_cost_usd: aiCost };
+  log(`[keyword-plan] pages=${pages.length} checks=${checks} failed=${failures} grouping=${grouping} competitor_drops=${competitorDrops.size}`);
+  return {
+    pages, checks, check_failures: failures, grouping, ai_cost_usd: aiCost,
+    competitor_drops: [...competitorDrops].map(([keyword, firm]) => ({ keyword, firm })),
+  };
 }

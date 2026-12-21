@@ -14,7 +14,8 @@
         ["dental practice management software", false, "b2b"], ["dentist website design", false, "b2b"], ["dental office marketing ideas", false, "b2b"],
         ["dental supply companies", false, "b2b"], ["dentist near me", true, "near_me"], ["emergency dentist near me", true, "near_me"],
         ["cheap dentist near me", true, "near_me"], ["teeth cleaning near me", true, "near_me"], ["aspen dental reviews", false, "firm"],
-        ["smile direct club complaints", false, "firm"], ["invisalign cost", true, "firm"], ["is sonicare better than a manual toothbrush", true, "firm"]
+        ["smile direct club complaints", false, "firm"], ["invisalign cost", true, "firm"], ["is sonicare better than a manual toothbrush", true, "firm"],
+        ["does delta dental cover implants", true, "company"], ["is aetna dental ppo accepted for crowns", true, "company"]
       ]
     },
     {
@@ -30,7 +31,8 @@
         ["plumbing invoicing app", false, "b2b"], ["marketing for plumbing companies", false, "b2b"], ["plumbing van shelving", false, "b2b"],
         ["plumbing supply wholesale", false, "b2b"], ["plumber near me", true, "near_me"], ["emergency plumber near me", true, "near_me"],
         ["drain cleaning near me", true, "near_me"], ["24 hour plumber nearby", true, "near_me"], ["roto rooter prices", false, "firm"],
-        ["mr rooter plumbing phone number", false, "firm"], ["rheem water heater leaking from bottom", true, "firm"], ["moen faucet dripping", true, "firm"]
+        ["mr rooter plumbing phone number", false, "firm"], ["rheem water heater leaking from bottom", true, "firm"], ["moen faucet dripping", true, "firm"],
+        ["kohler toilet keeps running", true, "company"], ["home warranty denied water heater claim", true, "company"]
       ]
     },
     {
@@ -46,7 +48,7 @@
         ["dog grooming software", false, "b2b"], ["grooming table for sale", false, "b2b"], ["how to start a dog grooming business", false, "b2b"],
         ["dog grooming shears wholesale", false, "b2b"], ["dog groomer near me", true, "near_me"], ["mobile dog grooming near me", true, "near_me"],
         ["dog grooming open now", true, "near_me"], ["cat groomer near me", false, "other"], ["petsmart grooming prices", false, "firm"],
-        ["petco grooming reviews", false, "firm"], ["is furminator safe for dogs", true, "firm"]
+        ["petco grooming reviews", false, "firm"], ["is furminator safe for dogs", true, "firm"], ["is chewy dog shampoo safe for puppies", true, "company"]
       ]
     },
     {
@@ -59,7 +61,10 @@
         ["car accident lawyer tampa", true, "customer"], ["best personal injury lawyer near me", true, "customer"], ["how much does a car accident lawyer cost", true, "customer"],
         ["what to do after a car accident in florida", true, "customer"], ["do i need a lawyer for a minor car accident", true, "customer"], ["average settlement for a car accident with back injury", true, "customer"],
         ["how long does a personal injury case take", true, "customer"], ["slip and fall lawyer free consultation", true, "customer"], ["how to choose a personal injury lawyer", true, "customer"],
-        ["paralegal jobs tampa", false, "career"], ["law firm marketing agency", false, "vendor"]
+        ["paralegal jobs tampa", false, "career"], ["law firm marketing agency", false, "vendor"], ["lyft accident claim lawyer", true, "company"],
+        ["target slip and fall lawsuit", true, "company"], ["geico total loss claim help", true, "company"], ["amazon delivery van hit my car", true, "company"],
+        ["state farm lowball settlement offer what to do", true, "company"], ["can i sue my landlord for a slip and fall", true, "company"], ["pro bono car accident lawyer", true, "company"],
+        ["top rated car accident lawyer in tampa", true, "company"], ["elite car accident lawyers near me", true, "company"]
       ]
     }
   ]

@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_DIY_RULE, RELEVANCE_NAMED_FIRM_RULE, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, buildRelevanceUserMessage, checkRelevance,
+  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_SYSTEM_V5, RELEVANCE_DIY_RULE, RELEVANCE_NAMED_FIRM_RULE, RELEVANCE_COMPETITOR_RULE, RELEVANCE_COMPANY_EXCEPTION, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, buildRelevanceUserMessage, checkRelevance,
   createMemoryRelevanceCache, matchAnswer, matchNumbered, parseNumberedAnswer, parseRelevanceAnswer, relevanceCacheKey, relevanceFormat,
   isReadableRelevancePrompt, __resetTemperatureMemory,
 } from './keyword-relevance.js';
@@ -66,6 +66,17 @@ describe('prompt and data template', () => {
     assert.ok(falseAt > 0 && ruleAt > falseAt && ruleAt < RELEVANCE_SYSTEM_V4.indexOf('Judge who is searching'));
     assert.match(RELEVANCE_NAMED_FIRM_RULE, /product or treatment brand/);
     assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V4), 'numbered');
+  });
+
+  test('V5 is V3 plus the competitor case in the "false" list and the company paragraph after it', () => {
+    assert.equal(RELEVANCE_SYSTEM_V5.replace(`${RELEVANCE_COMPETITOR_RULE}\n`, '').replace(`${RELEVANCE_COMPANY_EXCEPTION}\n\n`, ''), RELEVANCE_SYSTEM_V3);
+    const falseAt = RELEVANCE_SYSTEM_V5.indexOf('Answer false when');
+    const ruleAt = RELEVANCE_SYSTEM_V5.indexOf(RELEVANCE_COMPETITOR_RULE);
+    const exceptionAt = RELEVANCE_SYSTEM_V5.indexOf(RELEVANCE_COMPANY_EXCEPTION);
+    assert.ok(falseAt > 0 && ruleAt > falseAt && exceptionAt > ruleAt && exceptionAt < RELEVANCE_SYSTEM_V5.indexOf('Judge who is searching'));
+    assert.match(RELEVANCE_COMPETITOR_RULE, /same kind of service/);
+    assert.match(RELEVANCE_COMPANY_EXCEPTION, /insurer/);
+    assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V5), 'numbered');
   });
 
   test('numbered message: one number per keyword, its place in the batch; an empty keyword never shifts the rest', () => {
@@ -136,7 +147,7 @@ describe('checkRelevance', () => {
     const r = await checkRelevance(keywords, CTX, { model: 'm', call: s.call, log: () => {} });
     assert.equal(s.calls.length, 3);
     assert.deepEqual(s.calls.map((c) => c.sent.length), [RELEVANCE_BATCH_SIZE, RELEVANCE_BATCH_SIZE, 5]);
-    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V4));
+    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V5));
     assert.equal(r.verdicts.get('dentist career path 0')!.customer_search, false);
     assert.equal(r.verdicts.get('dentist cost 1')!.customer_search, true);
     assert.equal(r.unchecked, 0);

@@ -202,6 +202,31 @@ describe('buildPlan', () => {
     assert.ok(logs.some((l) => /grouping by words/.test(l)));
   });
 
+  test("searches naming a firm in this area's map are left out of every page, and recorded", async () => {
+    const law: PlanArea = { ...AREA, label: 'Tampa, Florida' };
+    const plan = await buildPlan(
+      result([
+        item('car accident lawyer tampa', { intent: 'commercial' }),
+        item('morgan and morgan reviews', { intent: 'commercial' }),
+        item('dog bite lawyer', { intent: 'commercial' }),
+        item('has morgan and morgan ever lost a case'),
+      ]),
+      law,
+      {
+        check: async (k) => signal(k, { has_local_pack: true, local_pack: [{ name: 'Morgan & Morgan', rating: 4.6, reviews: 9000 }, { name: 'Top Dog Law', rating: 4.9, reviews: 800 }] }),
+        place: async (_m, leftovers) => ({ placement: new Map(leftovers.map((k) => [k, { page: 0 }])), cost_usd: 0 }),
+        log: () => {},
+      },
+      new Set(['accident', 'lawyer', 'legal', 'personal', 'injury']),
+    );
+    const keywords = plan.pages.flatMap((p) => [p.main_keyword, ...p.supporting]);
+    assert.ok(!keywords.some((k) => /morgan/.test(k)), 'no page or supporting search names Morgan & Morgan');
+    assert.ok(keywords.includes('dog bite lawyer'), 'a customer search sharing a word with "Top Dog Law" stays');
+    assert.ok(keywords.includes('car accident lawyer tampa'));
+    assert.deepEqual(plan.competitor_drops.map((d) => d.keyword).sort(), ['has morgan and morgan ever lost a case', 'morgan and morgan reviews']);
+    assert.ok(plan.competitor_drops.every((d) => d.firm === 'morgan and morgan'));
+  });
+
   test('product-carousel pages are left out', async () => {
     const plan = await buildPlan(result([item('roof shingles for sale', { intent: 'transactional' })]), AREA, { check: async (k) => signal(k, { shopping_units: 3 }), log: () => {} });
     assert.equal(plan.pages.length, 0);

@@ -334,6 +334,85 @@ export function createFirmNameFilter(competitorNames: string[] = [], ignoreWords
   };
 }
 
+/**
+ * Words in a firm's name that say what it does, not which firm it is ("Hale Law", "Bay Area
+ * Plumbing & Drain"). With GENERIC_SEARCH_WORDS and the seed's own words they are never the part
+ * of a name that is matched.
+ */
+export const TRADE_WORDS: ReadonlySet<string> = new Set([
+  // Only words that name a profession or a kind of firm. Ordinary words (dog, home, care, smile)
+  // can be the distinctive part of a name ("Top Dog Law"); the seed's and the business type's own
+  // words are added per plan (ignoreWords).
+  'law', 'laws', 'legal', 'firm', 'firms', 'attorney', 'attorneys', 'lawyer', 'lawyers', 'counsel', 'injury', 'injuries', 'accident',
+  'accidents', 'associates', 'partners', 'offices', 'trial', 'dental', 'dentist', 'dentists', 'dentistry', 'orthodontics',
+  'orthodontist', 'plumbing', 'plumber', 'plumbers', 'drain', 'drains', 'roofing', 'roofer', 'roofers', 'heating',
+  'cooling', 'hvac', 'conditioning', 'electric', 'electrical', 'electrician', 'electricians', 'grooming', 'groomer', 'groomers',
+  'salon', 'veterinary', 'solutions', 'systems', 'construction', 'builders', 'remodeling', 'cleaning', 'llc', 'inc',
+]);
+
+/** Region words: a name made only of places and these ("Tampa Bay", "Bay Area", "Gulf Coast") names no firm. */
+const REGION_WORDS: ReadonlySet<string> = new Set([
+  'bay', 'area', 'valley', 'coast', 'gulf', 'metro', 'tri', 'county', 'counties', 'central', 'greater', 'upstate', 'downstate',
+  'northern', 'southern', 'eastern', 'western', 'north', 'south', 'east', 'west', 'river', 'lake', 'lakes', 'mountain', 'city',
+  'state', 'states', 'regional', 'national', 'american', 'america', 'usa', 'us',
+]);
+
+const NAME_CONNECTORS: ReadonlySet<string> = new Set(['and', 'of', 'the']);
+
+/**
+ * The part of a firm's name that says which firm it is, as a phrase: "Morgan & Morgan Injury
+ * Attorneys" → "morgan and morgan", "Dan Newlin Injury Attorneys" → "dan newlin", "Top Dog Law"
+ * → "top dog law", "Law Offices of John Smith" → "john smith".
+ *
+ * Null (the relevance check judges those searches instead) when:
+ *   - nothing in the name is distinctive ("Tampa Plumbing", "Best Dental Care", "Tampa Bay Lawyers");
+ *   - one distinctive word only ("Hale Law", "Uber Accident Lawyers", "PetSmart"): keyword-stuffed
+ *     names are common, and "uber accident lawyer" is a client of an injury lawyer, not a rival's name.
+ * A phrase that starts with "top" or "best" keeps the name's next word ("top dog law"), so it never
+ * matches "top dog bite lawyer".
+ */
+export function firmPhrase(name: string, ignoreWords: ReadonlySet<string> = new Set()): string | null {
+  const words = normalizePlace(String(name ?? '').replace(/&/g, ' and ')).replace(FIRM_SUFFIXES, ' ').split(' ').filter(Boolean);
+  const plain = (w: string) => TRADE_WORDS.has(w) || ignoreWords.has(w) || singularIn(w, ignoreWords) || NAME_CONNECTORS.has(w) || (GENERIC_SEARCH_WORDS.has(w) && w !== 'top' && w !== 'best');
+  let i = 0;
+  while (i < words.length && (plain(words[i]) || (words[i] === 'top' || words[i] === 'best') && (i + 1 >= words.length || plain(words[i + 1])))) i += 1;
+  const phrase: string[] = [];
+  for (; i < words.length; i++) {
+    const w = words[i];
+    if (NAME_CONNECTORS.has(w) && phrase.length && i + 1 < words.length && !plain(words[i + 1])) { phrase.push(w); continue; }
+    if (plain(w)) break;
+    phrase.push(w);
+  }
+  if (!phrase.length) return null;
+  const text = phrase.join(' ');
+  // A name that is only a place ("Tampa Bay Plumbing") names no firm.
+  const placeWords = new Set([text, `in ${text}`].flatMap((t) => placesInKeyword(t, ignoreWords)).flatMap((m) => m.text.split(' ')));
+  const isPlace = (w: string) => placeWords.has(w) || !!US_STATES[w.toUpperCase()] || !!stateWordOf(w) || REGION_WORDS.has(w) || NAME_CONNECTORS.has(w);
+  if (phrase.every(isPlace)) return null;
+  if (phrase.filter((w) => !NAME_CONNECTORS.has(w)).length < 2) return null;
+  if (phrase[0] === 'top' || phrase[0] === 'best') return words[i] ? `${text} ${words[i]}` : null;
+  return text;
+}
+
+/**
+ * Searches naming a firm Google shows in this area's map (the business's real competitors).
+ * Matched as a whole phrase, so "Top Dog Law" drops "top dog law reviews" but never "dog bite
+ * lawyer" or "top dog bite lawyer". Returns the firm phrase that matched, or null.
+ */
+export function createCompetitorMatcher(firmNames: string[], ignoreWords: ReadonlySet<string> = new Set()) {
+  const phrases = [...new Set(firmNames.map((n) => firmPhrase(n, ignoreWords)).filter((p): p is string => !!p))];
+  return function match(keyword: string): string | null {
+    if (!phrases.length) return null;
+    const padded = ` ${normalizePlace(String(keyword ?? '').replace(/&/g, ' and '))} `;
+    return phrases.find((p) => padded.includes(` ${p} `)) ?? null;
+  };
+}
+
+/** A word of a state's name ("florida", "new", "york" are not; "florida" is). */
+function stateWordOf(w: string): string | null {
+  return Object.values(US_STATES).some((n) => normalizePlace(String(n)) === w) ? w : null;
+}
+
 /** "dentists" when "dentist" is ignored. */
 function singularIn(w: string, words: ReadonlySet<string>): boolean {
   return words.has(singular(w)) || [...words].some((x) => singular(x) === singular(w));

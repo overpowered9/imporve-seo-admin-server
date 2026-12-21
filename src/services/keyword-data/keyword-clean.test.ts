@@ -1,7 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createCompetitorMatcher,
   createFirmNameFilter,
+  firmPhrase,
   createPlaceFilter,
   firmKey,
   ignoreWordsFor,
@@ -133,5 +135,37 @@ describe('firm names', () => {
     assert.equal(firmKey('Smith Roofing, LLC'), 'smith roofing');
     assert.equal(firmKey('Bright Smiles Dental Group, P.A.'), 'bright smiles dental');
     assert.equal(firmKey('Joe'), '');
+  });
+});
+
+describe('competitor names from the map (plans)', () => {
+  const law = ignoreWordsFor('accident lawyer', 'Legal (personal injury)', 'Personal injury lawyer');
+
+  test('the distinctive part of a name, as a phrase', () => {
+    assert.equal(firmPhrase('Morgan & Morgan Injury and Accident Attorneys', law), 'morgan and morgan');
+    assert.equal(firmPhrase('Dan Newlin Injury Attorneys', law), 'dan newlin');
+    assert.equal(firmPhrase('Law Offices of John Smith, P.A.', law), 'john smith');
+    assert.equal(firmPhrase('Sweet James Accident Attorneys', law), 'sweet james');
+    assert.equal(firmPhrase('Top Dog Law', law), 'top dog law', '"top"/"best" keep the next word');
+    assert.equal(firmPhrase('Roto-Rooter Plumbing & Water Cleanup', ignoreWordsFor('plumber', 'Plumbing', 'Plumber')), 'roto rooter');
+  });
+
+  test('names that are not safe to match leave it to the relevance check', () => {
+    for (const n of ['Tampa Bay Accident Lawyers', 'Best Injury Lawyers', 'Florida Injury Lawyers', 'Gulf Coast Injury Law', 'The Law Place'])
+      assert.equal(firmPhrase(n, law), null, `${n}: places, regions and trade words name no firm`);
+    for (const n of ['Hale Law', 'Uber Accident Lawyers of Tampa', 'Brooks Law Group'])
+      assert.equal(firmPhrase(n, law), null, `${n}: one distinctive word (keyword-stuffed names are common)`);
+    assert.equal(firmPhrase('Bay Area Plumbing & Drain', ignoreWordsFor('plumber', 'Plumbing', 'Plumber')), null);
+  });
+
+  test('matched as a whole phrase: a rival by name is dropped, a customer search that shares a word is not', () => {
+    const m = createCompetitorMatcher(['Morgan & Morgan', 'Top Dog Law', 'Dan Newlin Injury Attorneys', 'Uber Accident Lawyers of Tampa', 'Tampa Bay Accident Lawyers'], law);
+    assert.equal(m('morgan and morgan complaints'), 'morgan and morgan');
+    assert.equal(m('has morgan and morgan ever lost a case'), 'morgan and morgan');
+    assert.equal(m('top dog law reviews'), 'top dog law');
+    assert.equal(m('dan newlin'), 'dan newlin');
+    for (const k of ['dog bite lawyer', 'top dog bite lawyer', 'uber accident lawyer', 'car accident lawyer tampa bay', 'walmart slip and fall settlement', 'best car accident lawyer'])
+      assert.equal(m(k), null, k);
+    assert.equal(createCompetitorMatcher([], law)('morgan and morgan'), null);
   });
 });

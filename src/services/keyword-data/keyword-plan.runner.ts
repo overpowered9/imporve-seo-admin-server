@@ -76,7 +76,7 @@ export async function runPlan(planId: number, deps: RunPlanDeps): Promise<void> 
 
     const dataforseo = Number((result.cost_usd + (deps.checkSpent?.() ?? 0)).toFixed(6));
     const ai = result.relevance.cost_usd === null || plan.ai_cost_usd === null ? null : Number((result.relevance.cost_usd + plan.ai_cost_usd).toFixed(6));
-    const stats = { pages: plan.pages.length, checks: plan.checks, check_failures: plan.check_failures, grouping: plan.grouping, keywords: result.items.length + result.near_me.length };
+    const stats = { pages: plan.pages.length, checks: plan.checks, check_failures: plan.check_failures, grouping: plan.grouping, keywords: result.items.length + result.near_me.length, competitor_drops: plan.competitor_drops };
 
     if (plan.pages.length === 0) {
       await store.finish(planId, { status: 'failed', error: NO_PAGES_MESSAGE, dataforseo_cost_usd: dataforseo, ai_cost_usd: ai, stats });

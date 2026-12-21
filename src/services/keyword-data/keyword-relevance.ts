@@ -77,8 +77,24 @@ export const RELEVANCE_SYSTEM_V4 = RELEVANCE_SYSTEM_V3.replace(
   `\n${RELEVANCE_NAMED_FIRM_RULE}\n- looking for a different meaning of the words`,
 );
 
+/**
+ * V5 (22 Dec 2026): V4's case narrowed to competitors. V4 dropped "another business… or company",
+ * but for many niches a company in the search is part of the customer's problem: an injury
+ * lawyer's client searches for the store, insurer or ride-share company involved. V5 = V3 plus the
+ * competitor case in the "false" list, and one paragraph after the list on companies, product
+ * brands and words that only look like names. Plans also drop searches naming the firms Google
+ * shows in the area's map, in code (keyword-clean.ts, createCompetitorMatcher).
+ */
+export const RELEVANCE_COMPETITOR_RULE = `- looking for one particular competitor by name: a business that offers the same kind of service as this one, or a named professional in this field, with or without words like reviews, complaints, phone, near me, cost or settlements. They have already picked someone, and this business cannot rank for another firm's name;`;
+
+export const RELEVANCE_COMPANY_EXCEPTION = `A company named in a search is not always a competitor. When the company is part of the customer's problem (the insurer, the employer, a store, a ride-share or delivery company, the maker of a product, a hospital, a landlord or a government agency), judge the search as usual: for a lawyer, "uber accident lawyer" is a customer. A product or treatment brand this business works with is judged as usual too, and so is a word that only looks like a name (top, elite, pro, a place).`;
+
+export const RELEVANCE_SYSTEM_V5 = RELEVANCE_SYSTEM_V3
+  .replace('\n- looking for a different meaning of the words', `\n${RELEVANCE_COMPETITOR_RULE}\n- looking for a different meaning of the words`)
+  .replace('\n\nJudge who is searching', `\n\n${RELEVANCE_COMPANY_EXCEPTION}\n\nJudge who is searching`);
+
 /** The in-code texts nobody chose: a registry copy of one of these is replaced by the current fallback. */
-export const RELEVANCE_UNEDITED_DEFAULTS: readonly string[] = [RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3];
+export const RELEVANCE_UNEDITED_DEFAULTS: readonly string[] = [RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4];
 
 /** The data template (structure; code fills it; empty tags are left out). Reference for tests. */
 export const RELEVANCE_DATA_TEMPLATE_V1 = `<niche>...</niche>
@@ -94,7 +110,7 @@ Check each keyword.`;
 export const RELEVANCE_PROMPT_DEF = {
   templateType: 'keyword_finder_relevance' as const,
   displayName: 'Keyword Finder — relevance check (would a customer search this?)',
-  fallback: RELEVANCE_SYSTEM_V4,
+  fallback: RELEVANCE_SYSTEM_V5,
 };
 
 /**
