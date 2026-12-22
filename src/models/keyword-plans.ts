@@ -84,6 +84,21 @@ export interface PlanStore {
   itemByGeneration(generationId: number, scope: { website_id: number }): Promise<number | null>;
 }
 
+/**
+ * A JSONB value as stored. postgres.js sends a JSON.stringify'd parameter cast straight to jsonb
+ * as a JSON *string*, so the first plans (22 Dec 2026) hold every JSON field as text: parse those.
+ * Writes now go through ::text::jsonb (as keyword-data-cache does), which stores real JSON.
+ */
+function json<T>(v: unknown, fallback: T): T {
+  if (v === null || v === undefined) return fallback;
+  if (typeof v !== 'string') return v as T;
+  try {
+    return (JSON.parse(v) as T) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
 function itemFromRow(r: Record<string, unknown>): PlanItemRow {
@@ -93,16 +108,16 @@ function itemFromRow(r: Record<string, unknown>): PlanItemRow {
     position: Number(r.position),
     page_type: r.page_type as PlanItemRow['page_type'],
     main_keyword: String(r.main_keyword),
-    supporting: (r.supporting as string[]) ?? [],
+    supporting: json<string[]>(r.supporting, []),
     demand_label: r.demand_label as PlanItemRow['demand_label'],
     demand: Number(r.demand ?? 0),
-    demand_measured: !!(r.score_parts as { measured?: boolean } | null)?.measured,
+    demand_measured: !!json<{ measured?: boolean } | null>(r.score_parts, null)?.measured,
     score: Number(r.score ?? 0),
-    score_parts: (r.score_parts as PlanItemRow['score_parts']) ?? null,
+    score_parts: json<PlanItemRow['score_parts']>(r.score_parts, null),
     chance: num(r.chance),
-    outline: (r.outline as string[]) ?? [],
-    local_details: (r.local_details as string[]) ?? [],
-    map_firms: (r.map_firms as PlanItemRow['map_firms']) ?? [],
+    outline: json<string[]>(r.outline, []),
+    local_details: json<string[]>(r.local_details, []),
+    map_firms: json<PlanItemRow['map_firms']>(r.map_firms, []),
     ai_summary: !!r.ai_summary,
     checked: !!r.checked,
     refresh: !!r.refresh,
@@ -124,9 +139,9 @@ function planFromRow(r: Record<string, unknown>): PlanRow {
     website_id: Number(r.website_id),
     seed: String(r.seed),
     country_iso: String(r.country_iso),
-    service_area: r.service_area,
+    service_area: json<unknown>(r.service_area, null),
     area_label: (r.area_label as string | null) ?? null,
-    business: r.business ?? null,
+    business: json<unknown>(r.business, null),
     status: r.status as PlanStatus,
     stage: (r.stage as string | null) ?? null,
     error: (r.error as string | null) ?? null,
@@ -135,7 +150,7 @@ function planFromRow(r: Record<string, unknown>): PlanRow {
     dataforseo_cost_usd: num(r.dataforseo_cost_usd),
     ai_cost_usd: num(r.ai_cost_usd),
     rank_location_code: num(r.rank_location_code),
-    stats: r.stats ?? null,
+    stats: json<PlanRow['stats']>(r.stats, null),
   };
 }
 
@@ -253,8 +268,8 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
     async create(p) {
       const rows = await db`
         INSERT INTO keyword_plans (user_id, website_id, seed, country_iso, service_area, area_label, business, status, stage, credits_charged, rank_location_code)
-        VALUES (${p.user_id}, ${p.website_id}, ${p.seed}, ${p.country_iso}, ${JSON.stringify(p.service_area)}::jsonb, ${p.area_label},
-                ${p.business === null || p.business === undefined ? null : JSON.stringify(p.business)}::jsonb, 'running', 'finding', ${p.credits_charged}, ${p.rank_location_code})
+        VALUES (${p.user_id}, ${p.website_id}, ${p.seed}, ${p.country_iso}, ${JSON.stringify(p.service_area)}::text::jsonb, ${p.area_label},
+                ${p.business === null || p.business === undefined ? null : JSON.stringify(p.business)}::text::jsonb, 'running', 'finding', ${p.credits_charged}, ${p.rank_location_code})
         RETURNING id`;
       return Number(rows[0].id);
     },
@@ -274,17 +289,17 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
           if (prev) {
             kept.add(prev);
             await tx`
-              UPDATE keyword_plan_items SET position = ${i + 1}, page_type = ${pg.page_type}, supporting = ${JSON.stringify(pg.supporting)}::jsonb,
-                demand_label = ${pg.demand_label}, demand = ${pg.demand}, score = ${pg.score}, score_parts = ${parts}::jsonb, chance = ${pg.chance},
-                outline = ${JSON.stringify(pg.outline)}::jsonb, local_details = ${JSON.stringify(pg.local_details)}::jsonb,
-                map_firms = ${JSON.stringify(pg.map_firms)}::jsonb, ai_summary = ${pg.ai_summary}, checked = ${pg.checked}, updated_at = NOW()
+              UPDATE keyword_plan_items SET position = ${i + 1}, page_type = ${pg.page_type}, supporting = ${JSON.stringify(pg.supporting)}::text::jsonb,
+                demand_label = ${pg.demand_label}, demand = ${pg.demand}, score = ${pg.score}, score_parts = ${parts}::text::jsonb, chance = ${pg.chance},
+                outline = ${JSON.stringify(pg.outline)}::text::jsonb, local_details = ${JSON.stringify(pg.local_details)}::text::jsonb,
+                map_firms = ${JSON.stringify(pg.map_firms)}::text::jsonb, ai_summary = ${pg.ai_summary}, checked = ${pg.checked}, updated_at = NOW()
               WHERE id = ${prev}`;
           } else {
             await tx`
               INSERT INTO keyword_plan_items (plan_id, position, page_type, main_keyword, supporting, demand_label, demand, score, score_parts, chance, outline, local_details, map_firms, ai_summary, checked)
-              VALUES (${id}, ${i + 1}, ${pg.page_type}, ${pg.main_keyword}, ${JSON.stringify(pg.supporting)}::jsonb, ${pg.demand_label}, ${pg.demand}, ${pg.score},
-                      ${parts}::jsonb, ${pg.chance}, ${JSON.stringify(pg.outline)}::jsonb, ${JSON.stringify(pg.local_details)}::jsonb,
-                      ${JSON.stringify(pg.map_firms)}::jsonb, ${pg.ai_summary}, ${pg.checked})`;
+              VALUES (${id}, ${i + 1}, ${pg.page_type}, ${pg.main_keyword}, ${JSON.stringify(pg.supporting)}::text::jsonb, ${pg.demand_label}, ${pg.demand}, ${pg.score},
+                      ${parts}::text::jsonb, ${pg.chance}, ${JSON.stringify(pg.outline)}::text::jsonb, ${JSON.stringify(pg.local_details)}::text::jsonb,
+                      ${JSON.stringify(pg.map_firms)}::text::jsonb, ${pg.ai_summary}, ${pg.checked})`;
           }
         }
         // A page an earlier stage showed but the final plan does not: gone, unless the user already used it.
@@ -301,7 +316,7 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
           stage = CASE WHEN ${f.status} = 'ready' THEN 'done' ELSE stage END,
           dataforseo_cost_usd = COALESCE(${f.dataforseo_cost_usd ?? null}, dataforseo_cost_usd),
           ai_cost_usd = COALESCE(${f.ai_cost_usd ?? null}, ai_cost_usd),
-          stats = COALESCE(${f.stats === undefined ? null : JSON.stringify(f.stats)}::jsonb, stats)
+          stats = COALESCE(${f.stats === undefined ? null : JSON.stringify(f.stats)}::text::jsonb, stats)
         WHERE id = ${id}`;
     },
     async markRefunded(id) {

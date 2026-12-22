@@ -46,7 +46,16 @@ export function createPostgresSerpCache(db: typeof sql = sql, log: (l: string) =
         const rows = await db`
           SELECT signal FROM keyword_serp_cache
           WHERE cache_key = ${key} AND created_at > NOW() - make_interval(days => ${SERP_CACHE_TTL_DAYS})`;
-        return rows.length ? (rows[0].signal as SerpSignal) : null;
+        if (!rows.length) return null;
+        // Rows written before 22 Dec 2026 hold the signal as a JSON string (postgres.js + ::jsonb).
+        const raw = rows[0].signal;
+        if (typeof raw !== 'string') return raw as SerpSignal;
+        try {
+          const parsed = JSON.parse(raw) as unknown;
+          return parsed && typeof parsed === 'object' ? (parsed as SerpSignal) : null;
+        } catch {
+          return null;
+        }
       } catch (err) {
         fallback(err);
         return memory.get(key);
@@ -58,7 +67,7 @@ export function createPostgresSerpCache(db: typeof sql = sql, log: (l: string) =
       try {
         await db`
           INSERT INTO keyword_serp_cache (cache_key, keyword, location, device, signal)
-          VALUES (${key}, ${parts.keyword}, ${parts.location}, ${parts.device}, ${JSON.stringify(signal)}::jsonb)
+          VALUES (${key}, ${parts.keyword}, ${parts.location}, ${parts.device}, ${JSON.stringify(signal)}::text::jsonb)
           ON CONFLICT (cache_key) DO UPDATE SET signal = EXCLUDED.signal, created_at = NOW()`;
       } catch (err) {
         fallback(err);
