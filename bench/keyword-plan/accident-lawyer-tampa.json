@@ -10913,10 +10913,331 @@
    "has_local_pack": true,
    "shopping_units": 0,
    "has_ai_overview": true
+  },
+  "accident lawyer": {
+   "keyword": "accident lawyer",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "farahandfarah.com",
+     "title": "Tampa Personal Injury Lawyers",
+     "is_ugc": false,
+     "page": "farahandfarah.com"
+    },
+    {
+     "rank": 2,
+     "site": "attorneys.superlawyers.com",
+     "title": "Best Tampa, FL Personal Injury Attorneys",
+     "is_ugc": false,
+     "page": "attorneys.superlawyers.com"
+    },
+    {
+     "rank": 3,
+     "site": "tampainjuryaccidentlaw.com",
+     "title": "Rinaldo Law Group - Tampa",
+     "is_ugc": false,
+     "page": "tampainjuryaccidentlaw.com"
+    },
+    {
+     "rank": 4,
+     "site": "justia.com",
+     "title": "Best Personal Injury Lawyers in Tampa, FL",
+     "is_ugc": false,
+     "page": "justia.com"
+    },
+    {
+     "rank": 5,
+     "site": "hunterlawgroup.com",
+     "title": "Car Accident Lawyer near Tampa FL 33625 - Hunter Law",
+     "is_ugc": false,
+     "page": "hunterlawgroup.com"
+    },
+    {
+     "rank": 6,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Auto Accident Attorney in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 7,
+     "site": "mickeykeenan.com",
+     "title": "Mickey Keenan, P.A.: Tampa FL Personal Injury Attorneys",
+     "is_ugc": false,
+     "page": "mickeykeenan.com"
+    },
+    {
+     "rank": 8,
+     "site": "galewski.com",
+     "title": "Personal Injury Attorney Tampa FL",
+     "is_ugc": false,
+     "page": "galewski.com"
+    },
+    {
+     "rank": 9,
+     "site": "thefernandezlawgroup.com",
+     "title": "Tampa Personal Injury Lawyers: Free Consult, 813-489-3222",
+     "is_ugc": false,
+     "page": "thefernandezlawgroup.com"
+    },
+    {
+     "rank": 10,
+     "site": "mylawtampa.com",
+     "title": "Tampa Personal Injury Lawyer | Hillsborough & Pasco Claims",
+     "is_ugc": false,
+     "page": "mylawtampa.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "MattLaw Car Accident and Personal Injury Lawyers",
+     "rating": 5,
+     "reviews": 1300
+    },
+    {
+     "name": "Boohoff Law, P.A. - Auto Accident Lawyers",
+     "rating": 5,
+     "reviews": 617
+    },
+    {
+     "name": "Darrigo & Diaz Attorneys at Law",
+     "rating": 4.9,
+     "reviews": 532
+    }
+   ],
+   "questions": [
+    "What do accident lawyers usually charge?",
+    "What not to tell the attorney?",
+    "How much of a $25,000 settlement will I get?",
+    "How hard is it to win a car accident lawsuit?",
+    "Is $50,000 a good settlement for a car accident?",
+    "How long do most accident settlements take?"
+   ],
+   "ai_sources": []
+  },
+  "free attorney consultation near me": {
+   "keyword": "free attorney consultation near me",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "hillsbar.com",
+     "title": "Free and Low-Cost Legal Aid",
+     "is_ugc": false,
+     "page": "hillsbar.com"
+    },
+    {
+     "rank": 2,
+     "site": "bals.org",
+     "title": "Bay Area Legal Services - Nonprofit Law Firm in Tampa Bay",
+     "is_ugc": false,
+     "page": "bals.org"
+    },
+    {
+     "rank": 3,
+     "site": "flcourts.gov",
+     "title": "Legal Services & Resources",
+     "is_ugc": false,
+     "page": "flcourts.gov"
+    },
+    {
+     "rank": 4,
+     "site": "lawhelp.org",
+     "title": "LawHelp.org | Find free legal help and information about your legal rights ...",
+     "is_ugc": false,
+     "page": "lawhelp.org"
+    },
+    {
+     "rank": 5,
+     "site": "kayfamilylaw.com",
+     "title": "Florida Family Law Resources and Legal Aid",
+     "is_ugc": false,
+     "page": "kayfamilylaw.com"
+    },
+    {
+     "rank": 6,
+     "site": "floridabar.org",
+     "title": "Legal Aid & Pro Bono Service",
+     "is_ugc": false,
+     "page": "floridabar.org"
+    },
+    {
+     "rank": 7,
+     "site": "wilawlibrary.gov",
+     "title": "Legal Assistance - Wisconsin State Law Library",
+     "is_ugc": false,
+     "page": "wilawlibrary.gov"
+    },
+    {
+     "rank": 8,
+     "site": "florida.freelegalanswers.org",
+     "title": "Florida - ABA Free Legal Answers",
+     "is_ugc": false,
+     "page": "florida.freelegalanswers.org"
+    },
+    {
+     "rank": 9,
+     "site": "justia.com",
+     "title": "Tampa Family Legal Aid & Pro Bono Services",
+     "is_ugc": false,
+     "page": "justia.com"
+    },
+    {
+     "rank": 10,
+     "site": "stmichaelslegalcenter.com",
+     "title": "St Michael's Legal Center: Free Legal Services in Florida",
+     "is_ugc": false,
+     "page": "stmichaelslegalcenter.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Fernandez Law Group",
+     "rating": 4.9,
+     "reviews": 160
+    },
+    {
+     "name": "Law Office of David Hurvitz PA",
+     "rating": 4.8,
+     "reviews": 208
+    },
+    {
+     "name": "All Family Law Group, P.A.",
+     "rating": 4.8,
+     "reviews": 118
+    }
+   ],
+   "questions": [
+    "Are attorney consultations usually free?",
+    "Can I call a lawyer to ask questions for free?",
+    "How much is a lawyer consultation fee?",
+    "What is the best way to get free legal advice?",
+    "What not to tell an attorney?",
+    "Where is the best place to get free legal help?"
+   ],
+   "ai_sources": []
+  },
+  "work accident lawyers": {
+   "keyword": "work accident lawyers",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "farahandfarah.com",
+     "title": "Tampa Workers' Compensation Lawyers",
+     "is_ugc": false,
+     "page": "farahandfarah.com"
+    },
+    {
+     "rank": 2,
+     "site": "yelp.com",
+     "title": "TOP 10 BEST Work Injury Lawyer in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "lawinfo.com",
+     "title": "Top Tampa, FL Workers' Compensation Lawyers Near You",
+     "is_ugc": false,
+     "page": "lawinfo.com"
+    },
+    {
+     "rank": 4,
+     "site": "sternberglawoffice.com",
+     "title": "Tampa Florida Workers' Compensation Lawyer",
+     "is_ugc": false,
+     "page": "sternberglawoffice.com"
+    },
+    {
+     "rank": 5,
+     "site": "attorneys.superlawyers.com",
+     "title": "Best Tampa, FL Workers' Compensation Attorneys",
+     "is_ugc": false,
+     "page": "attorneys.superlawyers.com"
+    },
+    {
+     "rank": 6,
+     "site": "floringray.com",
+     "title": "Tampa Workplace Accident Lawyer",
+     "is_ugc": false,
+     "page": "floringray.com"
+    },
+    {
+     "rank": 7,
+     "site": "workinjuryrights.com",
+     "title": "Tampa Work Injury Lawyer | Free Consultation | Call Now 24/7",
+     "is_ugc": false,
+     "page": "workinjuryrights.com"
+    },
+    {
+     "rank": 8,
+     "site": "all-injuries.com",
+     "title": "Tampa Workers' Compensation Lawyer",
+     "is_ugc": false,
+     "page": "all-injuries.com"
+    },
+    {
+     "rank": 9,
+     "site": "wintersandyonker.com",
+     "title": "Workplace Accident Lawyer Tampa FL",
+     "is_ugc": false,
+     "page": "wintersandyonker.com"
+    },
+    {
+     "rank": 10,
+     "site": "farahandfarah.com",
+     "title": "Tampa Personal Injury Lawyers",
+     "is_ugc": false,
+     "page": "farahandfarah.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Carter Injury Law",
+     "rating": 5,
+     "reviews": 273
+    },
+    {
+     "name": "MattLaw Car Accident and Personal Injury Lawyers",
+     "rating": 5,
+     "reviews": 1300
+    },
+    {
+     "name": "Boohoff Law, P.A. - Auto Accident Lawyers",
+     "rating": 5,
+     "reviews": 617
+    }
+   ],
+   "questions": [
+    "How much can you sue for injury at work?",
+    "What not to say to an injury lawyer?",
+    "How to handle injuries at work?",
+    "What do accident lawyers usually charge?",
+    "How much of a $25,000 settlement will I get?",
+    "What not to tell the attorney?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0,
-  "checks": 0
+  "checks": 0.01695
  }
 }

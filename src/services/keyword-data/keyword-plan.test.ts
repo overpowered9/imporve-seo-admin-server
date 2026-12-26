@@ -160,6 +160,7 @@ describe('grouping', () => {
     assert.deepEqual(modesNotOffered('mobile dog grooming', salon), ['mobile']);
     assert.deepEqual(modesNotOffered('groomers that come to your house', salon), ["at the customer's home"]);
     assert.deepEqual(modesNotOffered('self service dog wash', salon), ['self-service']);
+    assert.deepEqual(modesNotOffered('door to door dog grooming', salon), ["at the customer's home"]);
     assert.deepEqual(modesNotOffered('dog nail trimming', salon), []);
     assert.deepEqual(modesNotOffered('mobile dog grooming', { ...salon, description: 'Mobile grooming van, we come to you.' }), []);
     assert.deepEqual(modesNotOffered('mobile dog grooming', null), []);
@@ -364,6 +365,8 @@ describe('buildPlan', () => {
       result([
         item('mobile dog grooming', { intent: 'commercial', estimated_demand: 900 }),
         item('mobile pet grooming', { intent: 'commercial', estimated_demand: 500 }),
+        item('door to door dog grooming', { intent: 'commercial', estimated_demand: 300 }),
+        item('in home dog grooming', { intent: 'commercial', estimated_demand: 200 }),
         item('dog grooming', { intent: 'commercial', estimated_demand: 100 }),
         item('cat grooming', { intent: 'commercial', estimated_demand: 50 }),
       ]),
@@ -376,6 +379,9 @@ describe('buildPlan', () => {
     assert.equal(mains[mains.length - 1], mobile[0].main_keyword, 'after the services the salon offers');
     assert.deepEqual(mobile[0].score_parts.not_offered, ['mobile']);
     assert.ok(mobile[0].supporting.some((k) => /mobile/.test(k)));
+    // Coming to the customer's home is the same need as mobile: on that page, not one of its own.
+    assert.ok(!mains.some((m) => /door to door|in home/.test(m)), `no page of its own: ${mains.join(', ')}`);
+    assert.ok(mobile[0].supporting.includes('door to door dog grooming') && mobile[0].supporting.includes('in home dog grooming'));
   });
 
   test('the seed is the main of the page it is on', async () => {

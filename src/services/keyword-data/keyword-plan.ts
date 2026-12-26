@@ -335,7 +335,7 @@ export type PlaceLeftovers = (mains: string[], leftovers: string[]) => Promise<{
 /** Ways of working a business has to offer for the search to be its customer. */
 export const SERVICE_MODES: ReadonlyArray<{ mode: string; phrases: string[] }> = Object.freeze([
   { mode: 'mobile', phrases: ['mobile', 'portable', 'traveling', 'travelling', 'on wheels'] },
-  { mode: "at the customer's home", phrases: ['in home', 'in-home', 'at home', 'home service', 'house call', 'house calls', 'comes to you', 'come to you', 'come to your', 'comes to your', 'to your house', 'to your home'] },
+  { mode: "at the customer's home", phrases: ['in home', 'in-home', 'at home', 'home service', 'house call', 'house calls', 'comes to you', 'come to you', 'come to your', 'comes to your', 'to your house', 'to your home', 'door to door', 'to your door'] },
   { mode: 'self-service', phrases: ['self service', 'self-service', 'self serve', 'self wash', 'self-wash', 'self grooming', 'self groom', 'diy', 'do it yourself'] },
 ]);
 
@@ -692,12 +692,17 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
   }
   // A way of working the business does not offer is never on the same page as one it does
   // (whoever grouped them), and each such way of working is one page: "mobile grooming" for a salon
-  // is one suggestion, not five.
+  // is one suggestion, not five. Mobile and at the customer's home are one need to the customer
+  // (the business comes to them), so they share that page.
   const byMode = new Map<string, string[]>();
+  const pageOfMode = (k: string) => {
+    const modes = modesNotOffered(k, business);
+    return modes.some((m) => m !== 'self-service') ? 'comes to the customer' : modes[0] ?? '';
+  };
   const split = work.flatMap((g) => {
     const offered: string[] = [];
     for (const k of g) {
-      const kind = modeKind(k);
+      const kind = pageOfMode(k);
       if (!kind) offered.push(k);
       else byMode.set(kind, [...(byMode.get(kind) ?? []), k]);
     }
