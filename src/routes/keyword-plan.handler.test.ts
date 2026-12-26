@@ -106,6 +106,8 @@ describe('POST /site/plans', () => {
     await Promise.all(b.jobs);
     const p = b.discovered[0] as Record<string, any>;
     assert.equal(p.serp_check, 'off');
+    assert.equal(p.limit, 1000, 'a plan looks at up to 1,000 keywords, not 100');
+    assert.equal(p.large, true, 'and keeps every one of Google\'s ideas');
     assert.equal(p.google_ideas.location_code, TAMPA.location_code);
     assert.equal(p.place_filter.kind, 'towns');
     const where = b.checkedWhere[0] as Record<string, any>;
@@ -295,7 +297,7 @@ describe('admin plan tester (/keyword-finder/plans)', () => {
     assert.equal(list.body.data[0].pages, d.items.length);
   });
 
-  test("lists real sites' plans too, and opens one (without the search, which only admin plans keep)", async () => {
+  test("lists real sites' plans too, and opens one (no keyword list for a plan that never ran)", async () => {
     const store = createMemoryPlanStore();
     const id = await store.create({ user_id: 3, website_id: 7, seed: 'gutters', country_iso: 'us', service_area: {}, area_label: 'Tampa, FL', business: null, credits_charged: 14, rank_location_code: 1015214 });
     const b = buildAdmin(store);
@@ -306,6 +308,9 @@ describe('admin plan tester (/keyword-finder/plans)', () => {
     const got = await app.get(`${ADMIN_PATH}/${id}`, ADMIN);
     assert.equal(got.body.data.plan.source, 'site');
     assert.equal(got.body.data.search, null);
+    // A site plan's list, once saved, opens in the admin panel too (it was admin plans only, in memory).
+    await store.saveSearch(id, { items: [{ keyword: 'gutter cleaning tampa' }], near_me: [], excluded: [] });
+    assert.equal((await app.get(`${ADMIN_PATH}/${id}`, ADMIN)).body.data.search.items[0].keyword, 'gutter cleaning tampa');
     assert.equal((await app.get(`${ADMIN_PATH}/999`, ADMIN)).status, 404);
   });
 

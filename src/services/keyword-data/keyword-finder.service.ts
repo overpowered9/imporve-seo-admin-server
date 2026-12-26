@@ -80,8 +80,8 @@ export function usableDifficulty(reported: number | null): number | null {
 export const FINDER_DEFAULTS = Object.freeze({
   /** Rows returned. The Ads ladder prices per request, so a bigger list costs no more to localise. */
   limit: Object.freeze({ list: 100, recommend: 25 } satisfies Record<FinderMode, number>),
-  /** Labs related_keywords depth: 1 returns up to 8, 2 up to 72, 3 up to 584. */
-  depthForLimit: (limit: number) => (limit <= 60 ? 2 : 3),
+  /** Labs related_keywords depth: 1 returns up to 8, 2 up to 72, 3 up to 584, 4 up to 4,680. */
+  depthForLimit: (limit: number) => (limit <= 60 ? 2 : limit <= 500 ? 3 : 4),
   /**
    * How many of the top rows the SERP check covers. Ten keeps an opt-in check at roughly four
    * cents a search (measured: $0.0035 per SERP call) rather than scaling with the list length.
@@ -98,6 +98,15 @@ export const FINDER_DEFAULTS = Object.freeze({
    * ladder prices per request either way. The caller chooses anything from 1 to this.
    */
   maxLimit: 100,
+  /**
+   * Keyword plans (26 Dec 2026): the list a plan works from is not cut to 100. Labs serves up to
+   * 1,000 related keywords per call (billed per keyword returned, ~$0.0001 each), and every one of
+   * Google's ideas is kept (the call that returns them costs the same either way). The relevance
+   * check and the cleaning still decide what stays; this is only how much we look at.
+   */
+  planLimit: 1000,
+  /** Labs keyword_overview takes at most 700 keywords per request. */
+  overviewBatch: 700,
 });
 
 export interface FinderItem {
@@ -302,6 +311,11 @@ export interface DiscoverParams {
   language_code?: string;
   mode?: FinderMode;
   limit?: number;
+  /**
+   * Keyword plans: allow a list up to FINDER_DEFAULTS.planLimit and keep every one of Google's
+   * ideas (the Finder itself stays at maxLimit and maxIdeas).
+   */
+  large?: boolean;
   /** Default 'off'. The SERP check costs money, so it is never on by accident. */
   serp_check?: SerpCheckMode;
   rules?: ScoringRules;
@@ -358,7 +372,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
     if (!seed) throw new Error('seed is required');
 
     const limit = Math.min(
-      FINDER_DEFAULTS.maxLimit,
+      params.large ? FINDER_DEFAULTS.planLimit : FINDER_DEFAULTS.maxLimit,
       Math.max(1, params.limit ?? FINDER_DEFAULTS.limit[mode]),
     );
     const country = params.country_location_code;
@@ -468,13 +482,15 @@ export function createKeywordFinderService(deps: FinderDeps) {
           fresh.push({ k, vol: normalizeVolume(r?.search_volume), at });
         }
         fresh.sort((a, b) => (b.vol ?? -1) - (a.vol ?? -1) || a.at - b.at);
-        const added = fresh.slice(0, FINDER_DEFAULTS.maxIdeas).map((x) => x.k);
+        const added = (params.large ? fresh : fresh.slice(0, FINDER_DEFAULTS.maxIdeas)).map((x) => x.k);
         if (added.length) {
           try {
-            const ov = await labs.keywordOverview({ keywords: added, location_code: country, language_code: language });
-            cost += ov.cost;
-            breakdown.labs_overview += ov.cost;
-            for (const r of ov.result ?? []) for (const item of r?.items ?? []) absorb(item?.keyword, item);
+            for (let at = 0; at < added.length; at += FINDER_DEFAULTS.overviewBatch) {
+              const ov = await labs.keywordOverview({ keywords: added.slice(at, at + FINDER_DEFAULTS.overviewBatch), location_code: country, language_code: language });
+              cost += ov.cost;
+              breakdown.labs_overview += ov.cost;
+              for (const r of ov.result ?? []) for (const item of r?.items ?? []) absorb(item?.keyword, item);
+            }
           } catch (err) {
             // Without Labs' figures the ideas still count: unmeasured nationally, priced locally below.
             log(`[keyword-finder] Labs figures for Google's ideas failed: ${err instanceof Error ? err.message : String(err)}`);

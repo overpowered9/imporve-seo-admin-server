@@ -237,6 +237,8 @@ export interface DiscoverCall {
   language_code: string;
   mode: FinderMode;
   limit?: number;
+  /** Keyword plans: a list past 100 and every one of Google's ideas (keyword-finder.service.ts). */
+  large?: boolean;
   serp_check: 'off' | 'top';
   /** Change 1: the business for the relevance check. */
   business?: { niche?: string; business_type?: string; services?: string; description?: string };

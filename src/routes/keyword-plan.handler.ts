@@ -24,7 +24,6 @@ import { validationErrorBody } from './keyword-metrics.handler.js';
 import {
   FINDER_DAILY_LIMIT_CODE,
   FINDER_DAILY_LIMIT_MESSAGE,
-  SITE_SEARCH,
   recordSearch,
   serviceAreaFromRequest,
   siteDiscoverRequestSchema,
@@ -38,7 +37,14 @@ import type { BuildPlanDeps } from '../services/keyword-data/keyword-plan.js';
 import type { PlanStore } from '../models/keyword-plans.js';
 import { searchRecordFromResult, type SearchMeta } from '../models/keyword-finder-searches.js';
 import type { BusinessContext } from '../services/keyword-data/keyword-relevance.js';
-import type { FinderResult } from '../services/keyword-data/keyword-finder.service.js';
+import { FINDER_DEFAULTS, type FinderResult } from '../services/keyword-data/keyword-finder.service.js';
+
+/**
+ * The search behind a plan: a list, as on the site, but not cut to 100 (26 Dec 2026). Up to
+ * FINDER_DEFAULTS.planLimit related keywords and all of Google's ideas; cleaning and the relevance
+ * check decide what stays, and the whole list is saved with the plan.
+ */
+export const PLAN_SEARCH = Object.freeze({ mode: 'list' as const, limit: FINDER_DEFAULTS.planLimit });
 import { findPlace } from '../services/geo-data/us-places.js';
 import { parseTown, stateName } from '../services/search-data/towns.js';
 
@@ -144,8 +150,8 @@ export async function startPlan(
     country_iso: body.country_iso,
     requested_town: `plan ${planId}: ${describeServiceArea(area)}`,
     requested_location_code: codes[0] ?? null,
-    mode: SITE_SEARCH.mode,
-    list_limit: SITE_SEARCH.limit,
+    mode: PLAN_SEARCH.mode,
+    list_limit: PLAN_SEARCH.limit,
     serp_check: 'off',
     business: body.business ?? null,
     duration_ms: Date.now() - started,
@@ -165,8 +171,9 @@ export async function startPlan(
           place_filter: placeFilterFor(body.country_iso, area, body.state_hint) ?? undefined,
           google_ideas: { location_code: resolved.serp_location_code ?? codes[0] ?? country },
           language_code: body.language_code,
-          mode: SITE_SEARCH.mode,
-          limit: SITE_SEARCH.limit,
+          mode: PLAN_SEARCH.mode,
+          limit: PLAN_SEARCH.limit,
+          large: true,
           // The plan runs its own page-one checks (mobile, cached), per page rather than per row.
           serp_check: 'off',
           business: body.business,
@@ -401,17 +408,10 @@ export interface KeywordPlanAdminDeps extends StartDeps {
   configured: () => boolean;
 }
 
-/** The searches behind admin plans, kept in memory (the search log keeps the compact form). */
-const ADMIN_RESULTS_KEPT = 20;
 
 export function createKeywordPlanAdminRouter(deps: KeywordPlanAdminDeps): Router {
   const router = Router();
   const log = deps.log ?? ((l: string) => console.log(l));
-  const results = new Map<number, FinderResult>();
-  const keep = (id: number, r: FinderResult) => {
-    results.set(id, r);
-    while (results.size > ADMIN_RESULTS_KEPT) results.delete(results.keys().next().value as number);
-  };
 
   router.post('/', deps.auth, async (req, res) => {
     if (!deps.configured()) {
@@ -429,7 +429,6 @@ export function createKeywordPlanAdminRouter(deps: KeywordPlanAdminDeps): Router
       source: 'admin',
       price: 0,
       charge: null,
-      onResult: (r, planId) => keep(planId, r),
     });
     if (!id) {
       res.status(500).json({ success: false, error: 'The plan could not be started.', code: 'KEYWORD_PLAN_ERROR' });
@@ -470,7 +469,7 @@ export function createKeywordPlanAdminRouter(deps: KeywordPlanAdminDeps): Router
         plan: { ...got.plan, source: got.plan.website_id ? 'site' : 'admin' },
         items: got.items,
         user_view: planView(got.plan, got.items),
-        search: results.get(got.plan.id) ?? null,
+        search: await deps.store().getSearch(got.plan.id).catch(() => null),
       },
     });
   });

@@ -137,6 +137,16 @@ describe('discovery', () => {
     assert.equal(capture.limit, FINDER_DEFAULTS.limit.list);
     assert.equal(capture.depth, 3, 'depth 2 tops out around 72 keywords');
   });
+
+  test('a plan (large) asks Labs for up to 1,000 at depth 4; the Finder stays capped at 100', async () => {
+    const capture: { depth?: number; limit?: number } = {};
+    const finder = createKeywordFinderService({ labs: labsFor(SEED_ROW, RELATED, capture), log: () => {} });
+    await finder.discover({ seed: 'x', country_iso: 'us', country_location_code: US, mode: 'list', limit: FINDER_DEFAULTS.planLimit, large: true });
+    assert.equal(capture.limit, 1000);
+    assert.equal(capture.depth, 4, 'depth 3 tops out around 584 keywords');
+    await finder.discover({ seed: 'x', country_iso: 'us', country_location_code: US, mode: 'list', limit: 1000 });
+    assert.equal(capture.limit, FINDER_DEFAULTS.maxLimit, 'without large the cap holds');
+  });
 });
 
 describe('ranking', () => {
@@ -798,6 +808,15 @@ describe("step 4: Google's own ideas as a second source", () => {
     assert.equal(added[0], 'water heater idea 149');
     assert.deepEqual(added.slice(1, 6), ['water heater idea 0', 'water heater idea 1', 'water heater idea 2', 'water heater idea 3', 'water heater idea 4']);
     assert.equal(added[6], 'water heater idea 5');
+  });
+
+  test('a plan (large) keeps every idea, its Labs figures fetched 700 at a time', async () => {
+    const rows = Array.from({ length: 1200 }, (_, i) => ({ keyword: `water heater idea ${i}`, search_volume: null }));
+    const overviewCalls: string[][] = [];
+    const finder = createKeywordFinderService({ labs: labsWithOverview({}, overviewCalls), ideas: ideasFor(rows), log: () => {} });
+    const r = await finder.discover({ seed: 'water heater repair', country_iso: 'us', country_location_code: US, google_ideas: { location_code: US }, large: true });
+    assert.deepEqual(overviewCalls.slice(1).map((c) => c.length), [700, 500]);
+    assert.equal(r.items.filter((i) => i.found_by === 'google_ideas').length, 1200);
   });
 
   test('ideas go through the same cleaning and relevance check as Labs keywords', async () => {

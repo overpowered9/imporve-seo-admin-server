@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_SYSTEM_V5, RELEVANCE_DIY_RULE, RELEVANCE_NAMED_FIRM_RULE, RELEVANCE_COMPETITOR_RULE, RELEVANCE_COMPANY_EXCEPTION, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, buildRelevanceUserMessage, checkRelevance,
+  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_SYSTEM_V5, RELEVANCE_DIY_RULE, RELEVANCE_NAMED_FIRM_RULE, RELEVANCE_COMPETITOR_RULE, RELEVANCE_COMPANY_EXCEPTION, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, RELEVANCE_PARALLEL, buildRelevanceUserMessage, checkRelevance,
   createMemoryRelevanceCache, matchAnswer, matchNumbered, parseNumberedAnswer, parseRelevanceAnswer, relevanceCacheKey, relevanceFormat,
   isReadableRelevancePrompt, __resetTemperatureMemory,
 } from './keyword-relevance.js';
@@ -150,6 +150,25 @@ describe('checkRelevance', () => {
     assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V5));
     assert.equal(r.verdicts.get('dentist career path 0')!.customer_search, false);
     assert.equal(r.verdicts.get('dentist cost 1')!.customer_search, true);
+    assert.equal(r.unchecked, 0);
+  });
+
+  test('a plan-sized list goes in rounds: never more than RELEVANCE_PARALLEL calls at once, every keyword judged', async () => {
+    const keywords = Array.from({ length: 1000 }, (_, i) => `dentist cost ${i}`);
+    let inFlight = 0;
+    let most = 0;
+    const call: ProviderCall = async ({ user }) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      const sent = /<keywords>\n([\s\S]*?)\n<\/keywords>/.exec(user)![1].split('\n').map((l) => l.replace(/^\d+\. /, ''));
+      return { text: json(sent), usage: { input_tokens: 1, output_tokens: 1 }, cost_usd: 0.001 };
+    };
+    const r = await checkRelevance(keywords, CTX, { model: 'm', call, log: () => {} });
+    assert.equal(most, RELEVANCE_PARALLEL);
+    assert.equal(r.model_calls, 25);
+    assert.equal(r.verdicts.size, 1000);
     assert.equal(r.unchecked, 0);
   });
 

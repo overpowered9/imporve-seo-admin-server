@@ -82,6 +82,9 @@ export interface PlanStore {
   stale(olderThanMs: number): Promise<PlanRow[]>;
   /** The page an article was written for (the plugin knows the article, not the page). */
   itemByGeneration(generationId: number, scope: { website_id: number }): Promise<number | null>;
+  /** The whole search behind the plan (migration 032): every keyword, ranked, and what was left out. */
+  saveSearch(id: number, search: unknown): Promise<void>;
+  getSearch(id: number): Promise<unknown | null>;
 }
 
 /**
@@ -156,9 +159,13 @@ function planFromRow(r: Record<string, unknown>): PlanRow {
 
 // ---------- memory ----------
 
+/** Full keyword lists kept when they live in memory (no database, or migration 032 not run). */
+export const MEMORY_SEARCHES = 30;
+
 export function createMemoryPlanStore(now: () => Date = () => new Date()): PlanStore {
   const plans = new Map<number, PlanRow>();
   const items = new Map<number, PlanItemRow[]>();
+  const searches = new Map<number, unknown>();
   let nextPlan = 1;
   let nextItem = 1;
   const inScope = (p: PlanRow, s: { website_id?: number; user_id?: number }) =>
@@ -258,6 +265,15 @@ export function createMemoryPlanStore(now: () => Date = () => new Date()): PlanS
       const cut = now().getTime() - olderThanMs;
       return [...plans.values()].filter((p) => p.status === 'running' && new Date(p.created_at).getTime() < cut);
     },
+    async saveSearch(id, search) {
+      // A list is up to ~1 MB: memory keeps the most recent ones only.
+      searches.delete(id);
+      searches.set(id, search);
+      while (searches.size > MEMORY_SEARCHES) searches.delete(searches.keys().next().value as number);
+    },
+    async getSearch(id) {
+      return searches.get(id) ?? null;
+    },
   };
 }
 
@@ -324,7 +340,7 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
     },
     async get(id, scope) {
       const rows = await db`
-        SELECT * FROM keyword_plans WHERE id = ${id}
+        SELECT id, created_at, finished_at, user_id, website_id, seed, country_iso, service_area, area_label, business, status, stage, error, credits_charged, credits_refunded, dataforseo_cost_usd, ai_cost_usd, search_id, rank_location_code, stats FROM keyword_plans WHERE id = ${id}
           AND (${scope.website_id ?? null}::int IS NULL OR website_id = ${scope.website_id ?? null})
           AND (${scope.user_id ?? null}::int IS NULL OR user_id = ${scope.user_id ?? null})`;
       if (!rows.length) return null;
@@ -333,7 +349,7 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
     },
     async list(scope, limit = 20) {
       const rows = await db`
-        SELECT p.*,
+        SELECT p.id, p.created_at, p.finished_at, p.user_id, p.website_id, p.seed, p.country_iso, p.service_area, p.area_label, p.business, p.status, p.stage, p.error, p.credits_charged, p.credits_refunded, p.dataforseo_cost_usd, p.ai_cost_usd, p.search_id, p.rank_location_code, p.stats,
           (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id) AS items,
           (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id AND i.generation_id IS NOT NULL) AS generated,
           (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id AND i.status = 'published') AS published
@@ -373,8 +389,15 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
     },
     async stale(olderThanMs) {
       const rows = await db`
-        SELECT * FROM keyword_plans WHERE status = 'running' AND created_at < NOW() - make_interval(secs => ${Math.round(olderThanMs / 1000)})`;
+        SELECT id, created_at, finished_at, user_id, website_id, seed, country_iso, service_area, area_label, business, status, stage, error, credits_charged, credits_refunded, dataforseo_cost_usd, ai_cost_usd, search_id, rank_location_code, stats FROM keyword_plans WHERE status = 'running' AND created_at < NOW() - make_interval(secs => ${Math.round(olderThanMs / 1000)})`;
       return rows.map((r) => planFromRow(r));
+    },
+    async saveSearch(id, search) {
+      await db`UPDATE keyword_plans SET search = ${JSON.stringify(search)}::text::jsonb WHERE id = ${id}`;
+    },
+    async getSearch(id) {
+      const rows = await db`SELECT search FROM keyword_plans WHERE id = ${id}`;
+      return rows.length ? json<unknown>(rows[0].search, null) : null;
     },
   };
 }
@@ -399,7 +422,32 @@ export function createFallbackPlanStore(log: (l: string) => void = (l) => consol
         throw err;
       }
     }) as PlanStore[K];
+  // Migration 032 not run yet: the lists stay in memory (lost on restart), said once.
+  let searchInMemory = false;
+  const missingColumn = (err: unknown) => /column "search"/i.test(err instanceof Error ? err.message : String(err));
+  const saveSearch: PlanStore['saveSearch'] = async (id, search) => {
+    if (useMemory || searchInMemory) return memory.saveSearch(id, search);
+    try {
+      await pg.saveSearch(id, search);
+    } catch (err) {
+      if (!missingColumn(err)) throw err;
+      log('[keyword-plans] keyword_plans.search missing, keeping plan keyword lists in memory (apply migration 032)');
+      searchInMemory = true;
+      await memory.saveSearch(id, search);
+    }
+  };
+  const getSearch: PlanStore['getSearch'] = async (id) => {
+    if (useMemory || searchInMemory) return memory.getSearch(id);
+    try {
+      return await pg.getSearch(id);
+    } catch (err) {
+      if (!missingColumn(err)) throw err;
+      searchInMemory = true;
+      return memory.getSearch(id);
+    }
+  };
   return {
+    saveSearch, getSearch,
     create: wrap('create'), setStage: wrap('setStage'), saveItems: wrap('saveItems'), finish: wrap('finish'), markRefunded: wrap('markRefunded'),
     get: wrap('get'), list: wrap('list'), setItemStatus: wrap('setItemStatus'), linkGeneration: wrap('linkGeneration'),
     markPublished: wrap('markPublished'), stale: wrap('stale'), itemByGeneration: wrap('itemByGeneration'),

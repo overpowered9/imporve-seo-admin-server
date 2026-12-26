@@ -128,6 +128,8 @@ export function isReadableRelevancePrompt(promptText: string): boolean {
 }
 
 export const RELEVANCE_BATCH_SIZE = 40;
+/** Batches in flight at once. A Finder search has at most three; a plan's list can have 25+. */
+export const RELEVANCE_PARALLEL = 5;
 const REASON_MAX_CHARS = 120;
 
 export interface BusinessContext {
@@ -390,10 +392,22 @@ export async function checkRelevance(keywords: string[], ctx: BusinessContext, d
       return batch;
     }
   };
-  // The batches run together (a search has at most three): the user waits for the slowest one, not
-  // for their sum. Batches never share a keyword, so the order they finish in does not matter.
-  const judgeAll = async (keywords: string[], label: string): Promise<string[]> =>
-    (await Promise.all(chunks(keywords, RELEVANCE_BATCH_SIZE).map((batch, i) => judgeBatch(batch, `${label} ${i + 1}`)))).flat();
+  // The batches run together, RELEVANCE_PARALLEL at a time (a Finder search has at most three, so
+  // all at once; a plan's long list goes in rounds rather than 25 calls at the same moment).
+  // Batches never share a keyword, so the order they finish in does not matter.
+  const judgeAll = async (keywords: string[], label: string): Promise<string[]> => {
+    const batches = chunks(keywords, RELEVANCE_BATCH_SIZE);
+    const out: string[][] = new Array(batches.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < batches.length) {
+        const i = next++;
+        out[i] = await judgeBatch(batches[i], `${label} ${i + 1}`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(RELEVANCE_PARALLEL, batches.length) }, worker));
+    return out.flat();
+  };
   let missing = await judgeAll(toJudge, 'batch');
   if (missing.length) missing = await judgeAll(missing, 're-ask');
   // D3: still not judged → unchecked (hidden from users; admin shows "unchecked").

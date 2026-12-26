@@ -62,6 +62,12 @@ export async function runPlan(planId: number, deps: RunPlanDeps): Promise<void> 
     await store.setStage(planId, 'finding');
     const result = await deps.discover();
     deps.onResult?.(result);
+    // The full list, ranked, kept with the plan (migration 032). Never fails the plan.
+    try {
+      await store.saveSearch(planId, result);
+    } catch (err) {
+      log(`[keyword-plan] plan ${planId}: keyword list not saved: ${err instanceof Error ? err.message : String(err)}`);
+    }
     await store.setStage(planId, 'checking');
     const plan = await buildPlan(result, deps.area, {
       check: deps.check,

@@ -44,6 +44,7 @@ const migrations = [
   ['028 — Keyword Finder searches per site per day (D13)', '../migrations/028-keyword-finder-site-usage.js'],
   ['030 — Keyword Finder search log (searches, cost, recommendations)', '../migrations/030-keyword-finder-searches.js'],
   ['031 — Keyword plans (saved plans, their pages, shared page-one cache)', '../migrations/031-keyword-plans.js'],
+  ['032 — Keyword plans keep their full keyword list', '../migrations/032-keyword-plan-search.js'],
 ] as const;
 // NOTE: 009–013 are absent from this list and were before 014 was added. Left
 // alone deliberately rather than fixed in passing — whoever added them either

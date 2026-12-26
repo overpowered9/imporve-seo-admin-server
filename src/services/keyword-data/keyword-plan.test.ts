@@ -7,6 +7,7 @@ import {
   placeByWords,
   readPageOne,
   scorePage,
+  PLAN_DEFAULTS,
   type PlanArea,
 } from './keyword-plan.js';
 import { readGroupingAnswer, buildGroupingMessage } from './keyword-plan-grouping.js';
@@ -183,6 +184,30 @@ describe('buildPlan', () => {
     assert.deepEqual(service.map_firms, [{ name: 'Bay Roofing', rating: 4.8, reviews: 210 }]);
     assert.equal(plan.grouping, 'model');
     assert.equal(plan.ai_cost_usd, 0.002);
+  });
+
+  test('a long list: the model places the first PLAN_DEFAULTS.modelPlaced leftovers; the tail joins pages by words, never a page of its own', async () => {
+    const tail = Array.from({ length: PLAN_DEFAULTS.modelPlaced + 50 }, (_, i) => item(i % 2 ? `roof repair tampa option ${i}` : `gutter idea ${i}`));
+    const sentToModel: string[][] = [];
+    const plan = await buildPlan(result([item('roof repair tampa', { intent: 'commercial' }), ...tail]), AREA, {
+      check: async (k) => (k === 'roof repair tampa' ? signal(k, { has_local_pack: true }) : signal(k, { top: [site(`${k.replace(/\s+/g, '')}.com`)] })),
+      place: async (_mains, leftovers) => {
+        sentToModel.push(leftovers);
+        return { placement: new Map(), cost_usd: 0.002 };
+      },
+      log: () => {},
+    });
+    assert.equal(sentToModel.length, 1);
+    assert.ok(sentToModel[0].length <= PLAN_DEFAULTS.modelPlaced, 'the model call stays one call of bounded size');
+    const service = plan.pages.find((p) => p.main_keyword === 'roof repair tampa')!;
+    const lastTail = tail[tail.length - 1].keyword;
+    assert.ok(/roof repair tampa option/.test(lastTail));
+    assert.ok(plan.pages.length <= PLAN_DEFAULTS.maxPages);
+    // Past the model's share, "roof repair tampa option N" has every word of the service page: it joins it.
+    const pastModel = new Set(tail.slice(PLAN_DEFAULTS.modelPlaced - 1).map((i) => i.keyword));
+    assert.ok(service.supporting.length > 0);
+    assert.ok(service.supporting.every((k) => pastModel.has(k)), `tail keywords on the service page: ${service.supporting.join(', ')}`);
+    assert.ok(!plan.pages.some((p) => p.main_keyword === lastTail), 'a tail keyword never becomes a page of its own');
   });
 
   test('the model failing falls back to words; a failed check judges the page from its keywords', async () => {

@@ -37,6 +37,13 @@ export const PLAN_DEFAULTS = Object.freeze({
   maxPages: 30,
   /** Supporting keywords listed per page. */
   maxSupporting: 12,
+  /**
+   * Leftover keywords the model places (one call, ~6,000 tokens out). A plan's list can hold up to
+   * 1,000 since 26 Dec 2026; past this many, in the Finder's order, a keyword only joins an existing
+   * page when it shares its words, and never starts a page of its own. Every keyword stays in the
+   * plan's full list either way.
+   */
+  modelPlaced: 300,
   /** Demand given to a keyword Google has no figure for: it exists, it is small. */
   longTailDemand: 5,
 });
@@ -484,7 +491,9 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
 
   // ---- everything else: placed by the model, or by shared words ----
   const inGroups = new Set(groups.flat());
-  const leftovers = pool.map((i) => i.keyword).filter((k) => !inGroups.has(k));
+  const allLeftovers = pool.map((i) => i.keyword).filter((k) => !inGroups.has(k));
+  const leftovers = allLeftovers.slice(0, PLAN_DEFAULTS.modelPlaced);
+  const tail = allLeftovers.slice(PLAN_DEFAULTS.modelPlaced);
   const groupMains = groups.map((g) => g[0]);
   let grouping: BuiltPlan['grouping'] = leftovers.length ? 'words' : 'none';
   let aiCost: number | null = 0;
@@ -525,6 +534,15 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
       extra.set(gi, list);
     }
     freshGroups.push(...w.fresh);
+  }
+  // The long tail: onto an existing page by shared words, or left to the full list.
+  if (tail.length) {
+    const w = placeByWords(groupMains, tail, ignoreWords);
+    for (const [k, gi] of w.assigned) {
+      const list = extra.get(gi) ?? [];
+      list.push(byKeyword.get(k)!);
+      extra.set(gi, list);
+    }
   }
   for (const g of freshGroups) g.sort((a, b) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0));
 
