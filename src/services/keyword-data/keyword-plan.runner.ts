@@ -36,6 +36,8 @@ export interface RunPlanDeps {
   check: BuildPlanDeps['check'];
   checkSpent?: () => number;
   place?: BuildPlanDeps['place'];
+  /** What the business does (the plan form): pages for services it never mentions are pushed down. */
+  business?: BuildPlanDeps['business'];
   /** The Finder result, for the search log (030). */
   onResult?: (r: FinderResult) => void;
   ignoreWords?: ReadonlySet<string>;
@@ -72,6 +74,7 @@ export async function runPlan(planId: number, deps: RunPlanDeps): Promise<void> 
     const plan = await buildPlan(result, deps.area, {
       check: deps.check,
       place: deps.place,
+      business: deps.business ?? null,
       log,
       env: deps.env,
       onProgress: async (pages: PlanPage[], stage) => {

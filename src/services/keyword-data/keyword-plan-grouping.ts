@@ -40,9 +40,50 @@ export function buildGroupingMessage(ctx: BusinessContext, mains: string[], sear
   return `${joinBlocks([tag('niche', ctx.niche), tag('business_type', ctx.business_type), list('pages', mains), list('searches', searches)])}\n\nPlace each search.`;
 }
 
+/**
+ * Every complete top-level JSON object in a model answer, in order. The model sometimes closes its
+ * answer and starts a second object ("…]}\n{"new_pages": …}"), which a single parse rejects whole:
+ * on 26 Dec 2026 that sent a whole plan's grouping to the words fallback.
+ */
+export function jsonObjects(text: string): unknown[] {
+  const out: unknown[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = depth > 0;
+    else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        try {
+          out.push(JSON.parse(text.slice(start, i + 1)));
+        } catch {
+          // not JSON after all: skipped
+        }
+        start = -1;
+      }
+    }
+  }
+  return out;
+}
+
 /** The answer → keyword → page index (0-based) or new topic. Unknown numbers are ignored; a missing search is left out (the caller groups it by words). */
 export function readGroupingAnswer(text: string, mains: string[], searches: string[]): LeftoverPlacement {
-  const a = answerSchema.parse(parseJsonLoose(text));
+  const parts = jsonObjects(text).map((o) => answerSchema.safeParse(o)).filter((r) => r.success).map((r) => r.data);
+  const a = parts.length
+    ? { on_page: parts.flatMap((p) => p.on_page), new_pages: parts.flatMap((p) => p.new_pages) }
+    : answerSchema.parse(parseJsonLoose(text));
   const out: LeftoverPlacement = new Map();
   for (const [s, p] of a.on_page) {
     const k = searches[s - 1];

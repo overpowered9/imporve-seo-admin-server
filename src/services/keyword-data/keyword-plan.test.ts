@@ -4,13 +4,19 @@ import {
   buildPlan,
   clusterBySharedResults,
   labelThresholds,
+  mergeByNeed,
+  modesNotOffered,
+  needKey,
   placeByWords,
+  resultKey,
+  sellsProducts,
+  stemWord,
   readPageOne,
   scorePage,
   PLAN_DEFAULTS,
   type PlanArea,
 } from './keyword-plan.js';
-import { readGroupingAnswer, buildGroupingMessage } from './keyword-plan-grouping.js';
+import { readGroupingAnswer, buildGroupingMessage, jsonObjects } from './keyword-plan-grouping.js';
 import { runPlan, sweepStalePlans, planView, NO_PAGES_MESSAGE, FAILED_MESSAGE } from './keyword-plan.runner.js';
 import { createMemoryPlanStore } from '../../models/keyword-plans.js';
 import { createCachedCheck, createMemorySerpCache } from './keyword-serp-cache.js';
@@ -80,13 +86,83 @@ describe('page one → page type and chance', () => {
 });
 
 describe('grouping', () => {
-  test('keywords sharing 3+ page-one results are one page', () => {
+  test("a keyword sharing PLAN_DEFAULTS.sharedResults page-one results with a page's main joins it", () => {
     const pages: Record<string, string[]> = {
-      'roof repair cost': ['a/1', 'b/1', 'c/1', 'd/1'],
-      'how much is roof repair': ['a/1', 'b/1', 'c/1', 'x/9'],
+      'roof repair cost': ['a/1', 'b/1', 'c/1', 'd/1', 'e/1'],
+      'how much is roof repair': ['a/1', 'b/1', 'c/1', 'd/1', 'x/9'],
       'roof leak': ['q/1', 'r/1', 'a/1'],
     };
+    assert.equal(PLAN_DEFAULTS.sharedResults, 4);
     assert.deepEqual(clusterBySharedResults(Object.keys(pages), (k) => pages[k]), [['roof repair cost', 'how much is roof repair'], ['roof leak']]);
+  });
+
+  test('compared with the main only: a chain of overlaps is not one page; the best match wins', () => {
+    // b shares 4 with a; c shares 4 with b but only 1 with a: c is its own page.
+    const pages: Record<string, string[]> = {
+      a: ['1', '2', '3', '4', '5'],
+      b: ['1', '2', '3', '4', '6', '7', '8', '9'],
+      c: ['5', '6', '7', '8', '9', '10'],
+      // d shares 4 with a and 5 with c: it joins c.
+      d: ['1', '2', '3', '4', '6', '7', '8', '9', '10'],
+    };
+    assert.deepEqual(clusterBySharedResults(['a', 'b', 'c'], (k) => pages[k]), [['a', 'b'], ['c']]);
+    assert.deepEqual(clusterBySharedResults(['a', 'c', 'd'], (k) => pages[k]), [['a'], ['c', 'd']]);
+  });
+
+  test('keywords of different kinds never share a page, whatever page one shows', () => {
+    const same = ['1', '2', '3', '4', '5'];
+    const kind = (k: string) => (/mobile/.test(k) ? 'mobile' : '');
+    assert.deepEqual(clusterBySharedResults(['dog grooming', 'mobile dog grooming'], () => same, 4, kind), [['dog grooming'], ['mobile dog grooming']]);
+  });
+
+  test("results without a path are told apart by their title (directories hold page one for every search)", () => {
+    assert.equal(resultKey({ site: 'm.yelp.com', page: 'm.yelp.com', title: 'TOP 10 BEST Mobile Pet Grooming' }), 'm.yelp.com|top 10 best mobile pet grooming');
+    assert.notEqual(resultKey({ site: 'm.yelp.com', page: 'm.yelp.com', title: 'Best Dog Grooming' }), resultKey({ site: 'm.yelp.com', page: 'm.yelp.com', title: 'Best Cat Grooming' }));
+    assert.equal(resultKey({ site: 'a.com', page: 'a.com/blog/roof-cost', title: 'x' }), 'a.com/blog/roof-cost');
+  });
+
+  test('need keys: word forms and fillers fold together; questions and price searches are their own need', () => {
+    const ignore = new Set(['pet', 'grooming']);
+    assert.equal(needKey('dog groomers close to me', ignore), needKey('the dog groomer', ignore));
+    assert.equal(needKey('best groomer near me', ignore), '');
+    assert.equal(needKey('dog nail clipping', ignore), needKey('dog nails trimming', ignore));
+    assert.equal(needKey('automobile accident attorney'), needKey('car accident lawyer'));
+    assert.notEqual(needKey('how much does roof repair cost'), needKey('roof repair'));
+    assert.notEqual(needKey('roof repair cost'), needKey('roof repair'));
+    assert.equal(stemWord('groomers'), 'groom');
+    assert.equal(stemWord('grooming'), 'groom');
+    assert.equal(stemWord('dogs'), 'dog');
+  });
+
+  test('without the model: the core service joins the core page; questions only join questions', () => {
+    const r = placeByWords(['pet grooming', 'how to groom a dog'], ['best pet grooming near me', 'how to groom a dog at home', 'dog grooming'], new Set(['pet', 'grooming', 'groom']));
+    assert.equal(r.assigned.get('best pet grooming near me'), 0);
+    assert.equal(r.assigned.get('how to groom a dog at home'), 1);
+    assert.equal(r.assigned.has('dog grooming'), false, 'a service search never joins a question page');
+  });
+
+  test('groups asking for the same need merge, unless page one shows they differ', () => {
+    const order = ['dog groomer', 'dog groomers close to me', 'roof repair', 'roof repair tampa'];
+    const byOrder = (a: string, b: string) => order.indexOf(a) - order.indexOf(b);
+    assert.deepEqual(mergeByNeed([['dog groomer'], ['dog groomers close to me']], byOrder), [['dog groomer', 'dog groomers close to me']]);
+    assert.deepEqual(mergeByNeed([['roof repair'], ['roof repair tampa']], byOrder, new Set(), () => true), [['roof repair'], ['roof repair tampa']]);
+  });
+
+  test('products: two carousels, or one with no map; one beside the map is a local search', () => {
+    assert.equal(sellsProducts({ shopping_units: 2, has_local_pack: true }), true);
+    assert.equal(sellsProducts({ shopping_units: 1, has_local_pack: false }), true);
+    assert.equal(sellsProducts({ shopping_units: 1, has_local_pack: true }), false);
+    assert.equal(sellsProducts({ shopping_units: 0, has_local_pack: false }), false);
+  });
+
+  test('ways of working the business never mentions', () => {
+    const salon = { niche: 'Pet Services', business_type: 'Pet grooming', services: 'dog grooming, nail trimming', description: 'Small salon, by appointment.' };
+    assert.deepEqual(modesNotOffered('mobile dog grooming', salon), ['mobile']);
+    assert.deepEqual(modesNotOffered('groomers that come to your house', salon), ["at the customer's home"]);
+    assert.deepEqual(modesNotOffered('self service dog wash', salon), ['self-service']);
+    assert.deepEqual(modesNotOffered('dog nail trimming', salon), []);
+    assert.deepEqual(modesNotOffered('mobile dog grooming', { ...salon, description: 'Mobile grooming van, we come to you.' }), []);
+    assert.deepEqual(modesNotOffered('mobile dog grooming', null), []);
   });
 
   test('without the model: a keyword joins the most specific page whose words it has; the rest by shared words', () => {
@@ -105,6 +181,16 @@ describe('grouping', () => {
     assert.deepEqual(p.get('gutter cleaning'), { topic: 'Gutters' });
     assert.equal(p.size, 4);
     assert.match(buildGroupingMessage({ niche: 'Roofing', business_type: 'Roofer' }, mains, searches), /<pages>\n1\. roof repair\n2\. roof replacement\n<\/pages>/);
+  });
+
+  test("an answer split over two JSON objects is read whole (26 Dec 2026: one such answer sent a plan to the words fallback)", () => {
+    const mains = ['roof repair'];
+    const searches = ['roof leak repair', 'gutter cleaning'];
+    const text = '```json\n{"on_page": [[1, 1]]}\n{"new_pages": [{"topic": "Gutters", "searches": [2]}]}\n```';
+    const p = readGroupingAnswer(text, mains, searches);
+    assert.deepEqual(p.get('roof leak repair'), { page: 0 });
+    assert.deepEqual(p.get('gutter cleaning'), { topic: 'Gutters' });
+    assert.equal(jsonObjects('note: {"a": "}{"} then {"b": 2}').length, 2);
   });
 });
 
@@ -186,7 +272,7 @@ describe('buildPlan', () => {
     assert.equal(plan.ai_cost_usd, 0.002);
   });
 
-  test('a long list: the model places the first PLAN_DEFAULTS.modelPlaced leftovers; the tail joins pages by words, never a page of its own', async () => {
+  test('a long list: the model places the first PLAN_DEFAULTS.modelPlaced leftovers in batches; the tail joins pages by words, never a page of its own', async () => {
     const tail = Array.from({ length: PLAN_DEFAULTS.modelPlaced + 50 }, (_, i) => item(i % 2 ? `roof repair tampa option ${i}` : `gutter idea ${i}`));
     const sentToModel: string[][] = [];
     const plan = await buildPlan(result([item('roof repair tampa', { intent: 'commercial' }), ...tail]), AREA, {
@@ -197,16 +283,18 @@ describe('buildPlan', () => {
       },
       log: () => {},
     });
-    assert.equal(sentToModel.length, 1);
-    assert.ok(sentToModel[0].length <= PLAN_DEFAULTS.modelPlaced, 'the model call stays one call of bounded size');
+    assert.equal(sentToModel.length, Math.ceil(PLAN_DEFAULTS.modelPlaced / PLAN_DEFAULTS.placeBatch));
+    assert.ok(sentToModel.every((b) => b.length <= PLAN_DEFAULTS.placeBatch), 'each grouping call is a bounded batch');
+    assert.equal(sentToModel.flat().length, PLAN_DEFAULTS.modelPlaced);
     const service = plan.pages.find((p) => p.main_keyword === 'roof repair tampa')!;
     const lastTail = tail[tail.length - 1].keyword;
     assert.ok(/roof repair tampa option/.test(lastTail));
     assert.ok(plan.pages.length <= PLAN_DEFAULTS.maxPages);
-    // Past the model's share, "roof repair tampa option N" has every word of the service page: it joins it.
-    const pastModel = new Set(tail.slice(PLAN_DEFAULTS.modelPlaced - 1).map((i) => i.keyword));
+    // "roof repair tampa option N" has every word of the service page: left unplaced by the model, or past its share, it joins it.
     assert.ok(service.supporting.length > 0);
-    assert.ok(service.supporting.every((k) => pastModel.has(k)), `tail keywords on the service page: ${service.supporting.join(', ')}`);
+    assert.ok(service.supporting.every((k) => /^roof repair tampa option/.test(k)), `on the service page: ${service.supporting.join(', ')}`);
+    const pastModel = new Set(tail.slice(PLAN_DEFAULTS.modelPlaced).map((i) => i.keyword));
+    assert.ok(!plan.pages.some((p) => pastModel.has(p.main_keyword)), 'past the model share, never a page of its own');
     assert.ok(!plan.pages.some((p) => p.main_keyword === lastTail), 'a tail keyword never becomes a page of its own');
   });
 
@@ -250,6 +338,68 @@ describe('buildPlan', () => {
     assert.ok(keywords.includes('car accident lawyer tampa'));
     assert.deepEqual(plan.competitor_drops.map((d) => d.keyword).sort(), ['has morgan and morgan ever lost a case', 'morgan and morgan reviews']);
     assert.ok(plan.competitor_drops.every((d) => d.firm === 'morgan and morgan'));
+  });
+
+  test('one grouping batch failing groups only that batch by words; the others keep the model', async () => {
+    const many = Array.from({ length: PLAN_DEFAULTS.placeBatch * 2 }, (_, i) => item(`gutter idea ${i}`));
+    const logs: string[] = [];
+    let calls = 0;
+    const plan = await buildPlan(result([item('roof repair tampa', { intent: 'commercial' }), ...many]), AREA, {
+      check: async (k) => signal(k, { top: [site(`${k.replace(/\s+/g, '')}.com`)] }),
+      place: async (_m, leftovers) => {
+        calls += 1;
+        if (calls === 1) throw new Error('model down');
+        return { placement: new Map(leftovers.map((k) => [k, { topic: 'Gutters' }])), cost_usd: 0.001 };
+      },
+      log: (l) => logs.push(l),
+    });
+    assert.equal(calls, 2);
+    assert.equal(plan.grouping, 'model');
+    assert.ok(logs.some((l) => /failed for keywords 1–/.test(l)));
+  });
+
+  test("ways of working the business never mentions: one page each, after every service it offers", async () => {
+    const salon = { niche: 'Pet Services', business_type: 'Pet grooming', services: 'dog grooming', description: 'Salon by appointment.' };
+    const plan = await buildPlan(
+      result([
+        item('mobile dog grooming', { intent: 'commercial', estimated_demand: 900 }),
+        item('mobile pet grooming', { intent: 'commercial', estimated_demand: 500 }),
+        item('dog grooming', { intent: 'commercial', estimated_demand: 100 }),
+        item('cat grooming', { intent: 'commercial', estimated_demand: 50 }),
+      ]),
+      AREA,
+      { check: async (k) => signal(k, { has_local_pack: true, top: Array.from({ length: 10 }, (_, i) => site(`f${i}.com`, { page: `f${i}.com/${k.replace(/\s+/g, '-')}` })) }), business: salon, log: () => {} },
+    );
+    const mains = plan.pages.map((p) => p.main_keyword);
+    const mobile = plan.pages.filter((p) => /mobile/.test(p.main_keyword));
+    assert.equal(mobile.length, 1, `one mobile page: ${mains.join(', ')}`);
+    assert.equal(mains[mains.length - 1], mobile[0].main_keyword, 'after the services the salon offers');
+    assert.deepEqual(mobile[0].score_parts.not_offered, ['mobile']);
+    assert.ok(mobile[0].supporting.some((k) => /mobile/.test(k)));
+  });
+
+  test('the seed is the main of the page it is on', async () => {
+    const plan = await buildPlan(
+      result([item('groomer', { intent: 'commercial' }), item('pet grooming', { intent: 'commercial', is_seed: true })]),
+      AREA,
+      { check: async (k) => signal(k, { has_local_pack: true, top: Array.from({ length: 10 }, (_, i) => site(`s${i}.com`, { page: `s${i}.com/same` })) }), log: () => {} },
+      new Set(['pet', 'grooming']),
+    );
+    assert.equal(plan.pages.length, 1);
+    assert.equal(plan.pages[0].main_keyword, 'pet grooming');
+    assert.deepEqual(plan.pages[0].supporting, ['groomer']);
+  });
+
+  test('articles are kept when service pages would fill the plan', async () => {
+    const services = Array.from({ length: PLAN_DEFAULTS.maxPages + 5 }, (_, i) => item(`roof service ${i}`, { intent: 'commercial', estimated_demand: 500 }));
+    const questions = Array.from({ length: 8 }, (_, i) => item(`how to fix roof problem ${i}`, { estimated_demand: 10 }));
+    const plan = await buildPlan(result([...services, ...questions]), AREA, {
+      check: async (k) => signal(k, { has_local_pack: /service/.test(k), top: [site(`${k.replace(/\s+/g, '')}.com`)] }),
+      log: () => {},
+    });
+    assert.equal(plan.pages.length, PLAN_DEFAULTS.maxPages);
+    const articles = plan.pages.filter((p) => p.page_type !== 'service').length;
+    assert.equal(articles, PLAN_DEFAULTS.minArticles);
   });
 
   test('product-carousel pages are left out', async () => {

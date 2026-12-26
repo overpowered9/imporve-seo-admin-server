@@ -94,6 +94,7 @@ add_stripe_price_id.sql
 # A new operational script needs a line here AND will otherwise be silently
 # dropped from the deploy while its npm entry point remains in package.json.)
 !/src/scripts/print-migrations.ts
+!/src/scripts/keyword-plan-bench.ts
 !/src/scripts/backfill-default-payment-methods.ts
 !/src/scripts/backfill-billing-transactions.ts
 !/src/scripts/backfill-stale-cancellations.ts
@@ -137,3 +138,5 @@ data/ab-tests/
 data/v3-runs/
 # Keyword Finder town-discovery replay test (npm run keyword-finder:town-replay): saved API responses.
 data/town-replay/
+# Keyword plan benchmark: each run appends here (local only; the cases themselves are tracked).
+/bench/keyword-plan/history.jsonl

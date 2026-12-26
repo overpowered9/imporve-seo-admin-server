@@ -103,6 +103,52 @@ export function businessCoordinate(countryIso: string, area: ReturnType<typeof s
 type PlanBody = z.infer<typeof siteDiscoverRequestSchema>;
 type StartDeps = Pick<KeywordPlanSiteDeps, 'finder' | 'geo' | 'searches' | 'store' | 'checker' | 'placer' | 'nearMeTerms' | 'background' | 'log'>;
 
+/** Everything a plan's search and page-one checks are built from: one place, so the benchmark (src/scripts/keyword-plan-bench.ts) runs exactly what a real plan runs. */
+export interface PlanInputs {
+  serviceArea: ReturnType<typeof serviceAreaFromRequest>;
+  areaLabel: string | null;
+  /** Where page one is checked from (the business city), and the rank-tracking location. */
+  where: { location_code: number; location_coordinate: string | null; language_code?: string };
+  discover: DiscoverParams;
+  planArea: PlanArea;
+  ignoreWords: ReadonlySet<string>;
+}
+
+type DiscoverParams = Parameters<ReturnType<KeywordPlanSiteDeps['finder']>['discover']>[0];
+
+export async function planInputs(deps: Pick<KeywordPlanSiteDeps, 'geo' | 'nearMeTerms'>, body: PlanBody): Promise<PlanInputs> {
+  const area = serviceAreaFromRequest(body);
+  const country = await deps.geo().countryLocationCode(body.country_iso);
+  const resolved = await resolveServiceArea(deps.geo(), body.country_iso, area, body.state_hint);
+  const codes = resolved.volume_location_codes;
+  return {
+    serviceArea: area,
+    areaLabel: resolved.label,
+    where: { location_code: resolved.serp_location_code ?? country, location_coordinate: businessCoordinate(body.country_iso, area, body.state_hint), language_code: body.language_code },
+    discover: {
+      seed: body.seed,
+      country_iso: body.country_iso,
+      country_location_code: country,
+      location_code: codes.length === 1 ? codes[0] : undefined,
+      location_codes: codes.length > 1 ? codes : undefined,
+      serp_location_code: resolved.serp_location_code ?? undefined,
+      area_estimate: areaEstimateFor(body.country_iso, resolved, body.state_hint) ?? undefined,
+      place_filter: placeFilterFor(body.country_iso, area, body.state_hint) ?? undefined,
+      google_ideas: { location_code: resolved.serp_location_code ?? codes[0] ?? country },
+      language_code: body.language_code,
+      mode: PLAN_SEARCH.mode,
+      limit: PLAN_SEARCH.limit,
+      large: true,
+      // The plan runs its own page-one checks (mobile, cached), per page rather than per row.
+      serp_check: 'off',
+      business: body.business,
+      near_me_terms: deps.nearMeTerms?.(),
+    },
+    planArea: planAreaFor(body.country_iso, area, resolved.label, body.state_hint),
+    ignoreWords: ignoreWordsFor(body.seed, body.business?.niche, body.business?.business_type),
+  };
+}
+
 /**
  * Create the plan row and run the plan in the background (site and admin alike). Returns the plan
  * id, or null when it could not start (nothing paid was called yet).
@@ -112,36 +158,32 @@ export async function startPlan(
   body: PlanBody,
   ctx: { userId: number; websiteId: number; source: 'site' | 'admin'; price: number; charge: PlanCharge | null; onResult?: (r: FinderResult, planId: number) => void },
 ): Promise<number | null> {
-  const { finder, geo, searches, store } = deps;
+  const { finder, searches, store } = deps;
   const log = deps.log ?? ((l: string) => console.log(l));
   const background = deps.background ?? ((job) => void job());
-  const area = serviceAreaFromRequest(body);
   let planId: number;
-  let country: number;
-  let resolved: Awaited<ReturnType<typeof resolveServiceArea>>;
+  let inputs: PlanInputs;
   try {
-    country = await geo().countryLocationCode(body.country_iso);
-    resolved = await resolveServiceArea(geo(), body.country_iso, area, body.state_hint);
+    inputs = await planInputs(deps, body);
     planId = await store().create({
       user_id: ctx.userId,
       website_id: ctx.websiteId,
       seed: body.seed,
       country_iso: body.country_iso,
-      service_area: area,
-      area_label: resolved.label,
+      service_area: inputs.serviceArea,
+      area_label: inputs.areaLabel,
       business: body.business ?? null,
       credits_charged: ctx.price,
-      rank_location_code: resolved.serp_location_code ?? country,
+      rank_location_code: inputs.where.location_code,
     });
   } catch (err) {
     log(`[keyword-plan] could not start: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
+  const area = inputs.serviceArea;
 
   const started = Date.now();
-  const codes = resolved.volume_location_codes;
-  const where = { location_code: resolved.serp_location_code ?? country, location_coordinate: businessCoordinate(body.country_iso, area, body.state_hint), language_code: body.language_code };
-  const checker = deps.checker(where);
+  const checker = deps.checker(inputs.where);
   const meta = (): SearchMeta => ({
     source: ctx.source,
     website_id: ctx.websiteId || null,
@@ -149,7 +191,7 @@ export async function startPlan(
     seed: body.seed,
     country_iso: body.country_iso,
     requested_town: `plan ${planId}: ${describeServiceArea(area)}`,
-    requested_location_code: codes[0] ?? null,
+    requested_location_code: inputs.discover.location_code ?? inputs.discover.location_codes?.[0] ?? null,
     mode: PLAN_SEARCH.mode,
     list_limit: PLAN_SEARCH.limit,
     serp_check: 'off',
@@ -159,35 +201,17 @@ export async function startPlan(
   background(() =>
     runPlan(planId, {
       store: store(),
-      discover: () =>
-        finder().discover({
-          seed: body.seed,
-          country_iso: body.country_iso,
-          country_location_code: country,
-          location_code: codes.length === 1 ? codes[0] : undefined,
-          location_codes: codes.length > 1 ? codes : undefined,
-          serp_location_code: resolved.serp_location_code ?? undefined,
-          area_estimate: areaEstimateFor(body.country_iso, resolved, body.state_hint) ?? undefined,
-          place_filter: placeFilterFor(body.country_iso, area, body.state_hint) ?? undefined,
-          google_ideas: { location_code: resolved.serp_location_code ?? codes[0] ?? country },
-          language_code: body.language_code,
-          mode: PLAN_SEARCH.mode,
-          limit: PLAN_SEARCH.limit,
-          large: true,
-          // The plan runs its own page-one checks (mobile, cached), per page rather than per row.
-          serp_check: 'off',
-          business: body.business,
-          near_me_terms: deps.nearMeTerms?.(),
-        }),
+      discover: () => finder().discover(inputs.discover),
       onResult: (result) => {
         recordSearch(searches, () => searchRecordFromResult(meta(), result), log);
         ctx.onResult?.(result, planId);
       },
-      area: planAreaFor(body.country_iso, area, resolved.label, body.state_hint),
+      area: inputs.planArea,
       check: checker.check,
       checkSpent: checker.spent,
       place: deps.placer && body.business ? deps.placer(body.business) : undefined,
-      ignoreWords: ignoreWordsFor(body.seed, body.business?.niche, body.business?.business_type),
+      business: body.business ?? null,
+      ignoreWords: inputs.ignoreWords,
       charge: ctx.charge,
       log,
     }),

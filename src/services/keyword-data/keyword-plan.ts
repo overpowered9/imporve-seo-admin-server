@@ -2,12 +2,15 @@
  * The keyword plan (docs/KEYWORD_ALGORITHM.md, steps 4–7): the Finder's cleaned list turned into
  * pages to write, best first.
  *
- *   4. Group into pages. The best ~24 keywords ("main candidates") get a page-one check; two that
- *      share 3+ page-one results are one page. Every other keyword is placed by the model in one
- *      of those pages or a new one (one Haiku call); without the model, by shared words.
+ *   4. Group into pages. The best ~16 keywords ("main candidates") get a page-one check; one that
+ *      shares 3+ page-one results with a page's main joins it. Every other keyword is placed by the
+ *      model on one of those pages or a new one (Haiku, 100 keywords a call); without the model, by
+ *      shared words. Pages asking for the same need are merged; the rest of the check budget goes
+ *      to the plan's top pages, and pages Google answers with the same results are merged.
+ *      Benchmark: keyword-plan-bench.ts.
  *   5. Page one per page: mobile, from the business city. Page type from what Google shows
  *      (map → service page; 3+ results about the area → local article; else wider article;
- *      product carousels → skip). Chance = beatable results ÷ 10.
+ *      product carousels → skip, except one beside the map: sellsProducts). Chance = beatable results ÷ 10.
  *   6. Score = demand × intent × chance × customer value × adjustments.
  *   7. The plan: page type, main and supporting keywords, Local demand label, outline from
  *      "People also ask", local details to include, the map firms for the Google Business to-do.
@@ -21,16 +24,19 @@ import type { FinderItem, FinderResult } from './keyword-finder.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
 import { createCompetitorMatcher, createPlaceFilter, placesInKeyword, variantKey, type PlaceFilterArea } from './keyword-clean.js';
 import { normalizePlace } from '../search-data/towns.js';
+import type { BusinessContext } from './keyword-relevance.js';
 
 // ---------- start values ----------
 
 export const PLAN_DEFAULTS = Object.freeze({
-  /** Keywords given their own page-one check before grouping. */
-  mainCandidates: 24,
+  /** Keywords given their own page-one check before grouping; the rest of the budget goes to the plan's top pages. */
+  mainCandidates: 16,
   /** Most page-one checks in one plan (main candidates + new groups' mains). */
   maxChecks: 40,
-  /** Two keywords sharing this many page-one results are one page. */
-  sharedResults: 3,
+  /** A keyword sharing this many page-one results with a page's main joins it (tuned on the benchmark). */
+  sharedResults: 4,
+  /** Below this many shared results, page one says two searches differ: words alone never merge them. */
+  apartBelow: 3,
   /** At least this many of the top ten about the town or state → a local article. */
   localResults: 3,
   /** Pages in a plan. */
@@ -44,12 +50,16 @@ export const PLAN_DEFAULTS = Object.freeze({
    * plan's full list either way.
    */
   modelPlaced: 300,
+  /** Leftover keywords per grouping call: several short answers, not one long one. */
+  placeBatch: 100,
+  /** Articles kept in a plan when the list has them, even when service pages outscore them (they link to the service pages). */
+  minArticles: 6,
   /** Demand given to a keyword Google has no figure for: it exists, it is small. */
   longTailDemand: 5,
 });
 
 export const INTENT_WEIGHT = Object.freeze({ service: 1.0, local_article: 0.5, wider_article: 0.2, skip: 0 });
-export const ADJUST = Object.freeze({ map: 1.2, aiAnsweredQuestion: 0.5 });
+export const ADJUST = Object.freeze({ map: 1.2, aiAnsweredQuestion: 0.5, notOffered: 0.25 });
 /** Customer value never goes below this: a keyword nobody bids on is still a customer. */
 export const MIN_CUSTOMER_VALUE = 0.2;
 
@@ -84,6 +94,14 @@ const THIN_SITES = [
 function hostMatches(site: string, list: string[]): boolean {
   const s = site.toLowerCase();
   return list.some((h) => s === h || s.endsWith(`.${h}`) || (h === 'gov' && s.endsWith('.gov')));
+}
+
+/**
+ * Page one sells things: product carousels with no map, or two or more of them. One carousel beside
+ * the map of local firms is a mixed search ("dog nail trimming"), and the map says local customers.
+ */
+export function sellsProducts(signal: Pick<SerpSignal, 'shopping_units' | 'has_local_pack'>): boolean {
+  return signal.shopping_units >= 2 || (signal.shopping_units >= 1 && !signal.has_local_pack);
 }
 
 export interface PageOne {
@@ -151,7 +169,7 @@ export function readPageOne(
     read.push({ rank: r.rank, site: r.site, title: r.title ?? null, kind, in_area });
   }
   let page_type: PageType;
-  if (signal.shopping_units > 0) page_type = 'skip';
+  if (sellsProducts(signal)) page_type = 'skip';
   else if (signal.has_local_pack) page_type = 'service';
   else if (local >= (opts.localResults ?? PLAN_DEFAULTS.localResults)) page_type = 'local_article';
   else page_type = 'wider_article';
@@ -162,27 +180,55 @@ export function readPageOne(
 
 // ---------- grouping ----------
 
-/** Two checked keywords are one page when they share `min` page-one results. Union–find; order kept. */
-export function clusterBySharedResults(keys: string[], pagesOf: (k: string) => string[], min = PLAN_DEFAULTS.sharedResults): string[][] {
-  const parent = keys.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const sets = keys.map((k) => new Set(pagesOf(k).filter(Boolean)));
-  for (let i = 0; i < keys.length; i++) {
-    for (let j = i + 1; j < keys.length; j++) {
-      let shared = 0;
-      for (const p of sets[i]) if (sets[j].has(p)) shared += 1;
-      if (shared >= min) parent[find(j)] = find(i);
-    }
-  }
-  const groups = new Map<number, string[]>();
-  keys.forEach((k, i) => {
-    const r = find(i);
-    const g = groups.get(r) ?? [];
-    g.push(k);
-    groups.set(r, g);
-  });
-  return [...groups.values()];
+/**
+ * One page-one result as a page, for "two searches share results". On mobile Google mostly shows
+ * the site alone, and directories (Yelp, Thumbtack) hold page one for every search in a niche, so
+ * the site is not enough: without a path, the title tells Yelp's "Best Mobile Pet Grooming" list
+ * from its "Best Dog Grooming" list.
+ */
+export function resultKey(r: { site?: string | null; page?: string | null; title?: string | null }): string {
+  if (r.page && r.page.includes('/')) return r.page;
+  const site = r.page || r.site || '';
+  return site ? `${site}|${(r.title ?? '').trim().toLowerCase()}` : '';
 }
+
+/**
+ * Checked keywords → pages: a keyword joins the page whose main keyword shares the most page-one
+ * results with it, at least `min`; otherwise it starts a page. Compared with the main only, never with members: a
+ * chain of small overlaps ("mobile grooming" → "pet grooming" → "cat grooming") is not one page.
+ * Give the keywords best first (the Finder's order). `kindOf`: keywords of different kinds never
+ * share a page, whatever page one shows (a question and a service; "mobile grooming" and "dog
+ * grooming" for a salon).
+ */
+export function clusterBySharedResults(
+  keys: string[],
+  pagesOf: (k: string) => string[],
+  min = PLAN_DEFAULTS.sharedResults,
+  kindOf: (k: string) => string = () => '',
+): string[][] {
+  const groups: Array<{ main: Set<string>; kind: string; keys: string[] }> = [];
+  for (const k of keys) {
+    const set = new Set(pagesOf(k).filter(Boolean));
+    const kind = kindOf(k);
+    // The page it shares the most with (the earlier one on a tie), not merely the first that passes.
+    let g: (typeof groups)[number] | undefined;
+    let most = min - 1;
+    for (const x of groups) {
+      if (x.kind !== kind) continue;
+      let shared = 0;
+      for (const p of set) if (x.main.has(p)) shared += 1;
+      if (shared > most) {
+        most = shared;
+        g = x;
+      }
+    }
+    if (g) g.keys.push(k);
+    else groups.push({ main: set, kind, keys: [k] });
+  }
+  return groups.map((g) => g.keys);
+}
+
+const QUESTION_RE = /^(how|what|why|when|where|which|who|can|does|do|is|are|should|will)\b/i;
 
 const TOPIC_NOISE = new Set([
   'near', 'me', 'my', 'best', 'top', 'cheap', 'affordable', 'local', 'cost', 'costs', 'price', 'prices', 'how', 'much', 'what',
@@ -190,38 +236,88 @@ const TOPIC_NOISE = new Set([
   'contractor', 'contractors', 'average', 'per', 'vs', 'or',
 ]);
 
-/** Shared words, for placing a keyword without the model: the words that are not noise or places. */
+/** Words that say how or where to find a business, not what it does ("the groomer close to me"). */
+const NEED_FILLER = new Set([
+  'the', 'a', 'an', 'in', 'area', 'close', 'to', 'for', 'of', 'at', 'around', 'nearby', 'by', 'with', 'and', 'on', 'your', 'good',
+  'great', 'professional', 'rated', 'review', 'reviews', 'open', 'now', 'today', 'find', 'place', 'places', 'option', 'options',
+  'inexpensive', 'low', 'expert', 'experts', 'quality', 'reliable', 'trusted', 'licensed',
+]);
+/** One word for one job, across niches: how a customer says it should not split a page. */
+const SAME_WORD: Readonly<Record<string, string>> = Object.freeze({
+  attorney: 'lawyer', law: 'lawyer', lawy: 'lawyer',
+  clip: 'trim', clipp: 'trim', cut: 'trim', cutt: 'trim', trimm: 'trim',
+  claw: 'nail',
+  wash: 'bath', bathe: 'bath',
+  fix: 'repair',
+  physician: 'doctor',
+  automobile: 'car', auto: 'car', vehicle: 'car',
+  bicycle: 'bike', motorbike: 'motorcycle',
+  workplace: 'work', job: 'work',
+  dental: 'dentist',
+});
+
+/** "groomers", "groomer", "grooming" → "groom"; "dogs" → "dog". Deliberately crude: it only has to agree with itself. */
+export function stemWord(w: string): string {
+  const base =
+    (w.length - 4 >= 4 && w.endsWith('ings') && w.slice(0, -4)) ||
+    (w.length - 3 >= 4 && w.endsWith('ing') && w.slice(0, -3)) ||
+    (w.length - 3 >= 4 && w.endsWith('ers') && w.slice(0, -3)) ||
+    (w.length - 2 >= 4 && w.endsWith('er') && w.slice(0, -2)) ||
+    (w.length - 1 >= 3 && w.endsWith('s') && !w.endsWith('ss') && w.slice(0, -1)) ||
+    w;
+  return SAME_WORD[base] ?? SAME_WORD[w] ?? base;
+}
+
+/** Shared words, for placing a keyword without the model: the words that are not noise or places, stemmed. */
 export function topicWords(keyword: string, ignore: ReadonlySet<string> = new Set()): Set<string> {
   const placeWords = new Set(placesInKeyword(keyword).flatMap((m) => m.text.split(' ')));
+  const ignored = new Set([...ignore].map(stemWord));
   return new Set(
     variantKey(keyword)
       .split(' ')
-      .filter((w) => w && !TOPIC_NOISE.has(w) && !placeWords.has(w) && !ignore.has(w)),
+      .filter((w) => w && !TOPIC_NOISE.has(w) && !NEED_FILLER.has(w) && !placeWords.has(w) && !ignore.has(w))
+      .map(stemWord)
+      .filter((w) => !ignored.has(w)),
   );
 }
+
+/** The need a search asks for, as one comparable key: two searches with the same key are one page. */
+export function needKey(keyword: string, ignore: ReadonlySet<string> = new Set()): string {
+  // A question is answered by an article, a price search by prices: never the same as the service page with the same words.
+  const words = ` ${keyword.toLowerCase()} `;
+  const marks = `${QUESTION_RE.test(keyword) ? '? ' : ''}${PRICE_RE.test(words) ? '$ ' : ''}`;
+  return `${marks}${[...topicWords(keyword, ignore)].sort().join(' ')}`;
+}
+
+const PRICE_RE = / (cost|costs|price|prices|pricing|rates|fee|fees|how much) /;
 
 /**
  * The no-model fallback: a keyword joins the page whose main keyword's topic words it contains
  * all of (the most specific such page); otherwise pages are made from keywords with the same
- * topic words.
+ * topic words. A keyword with none left (only the service itself) joins the core page. Questions
+ * only join questions: they are articles, not the service page.
  */
 export function placeByWords(mains: string[], leftovers: string[], ignore: ReadonlySet<string> = new Set()): { assigned: Map<string, number>; fresh: string[][] } {
   const mainWords = mains.map((m) => topicWords(m, ignore));
+  const mainAsks = mains.map((m) => QUESTION_RE.test(m));
   const assigned = new Map<string, number>();
   const rest = new Map<string, string[]>();
   for (const k of leftovers) {
     const w = topicWords(k, ignore);
+    const asks = QUESTION_RE.test(k);
     let best = -1;
     let bestSize = 0;
     mainWords.forEach((mw, i) => {
-      if (mw.size > 0 && [...mw].every((x) => w.has(x)) && mw.size > bestSize) {
+      if (mainAsks[i] === asks && mw.size > 0 && [...mw].every((x) => w.has(x)) && mw.size > bestSize) {
         best = i;
         bestSize = mw.size;
       }
     });
+    // Nothing left but the service itself ("best groomer near me"): the core page, if there is one.
+    if (best < 0 && w.size === 0) best = mainWords.findIndex((mw, i) => mw.size === 0 && mainAsks[i] === asks);
     if (best >= 0) assigned.set(k, best);
     else {
-      const key = [...w].sort().join(' ') || k;
+      const key = `${asks ? '? ' : ''}${[...w].sort().join(' ')}`;
       const g = rest.get(key) ?? [];
       g.push(k);
       rest.set(key, g);
@@ -233,6 +329,23 @@ export function placeByWords(mains: string[], leftovers: string[], ignore: Reado
 /** The model's answer: each leftover keyword → an existing page number, or a new topic name. */
 export type LeftoverPlacement = Map<string, { page: number } | { topic: string }>;
 export type PlaceLeftovers = (mains: string[], leftovers: string[]) => Promise<{ placement: LeftoverPlacement; cost_usd: number | null }>;
+
+// ---------- what the business offers ----------
+
+/** Ways of working a business has to offer for the search to be its customer. */
+export const SERVICE_MODES: ReadonlyArray<{ mode: string; phrases: string[] }> = Object.freeze([
+  { mode: 'mobile', phrases: ['mobile', 'portable', 'traveling', 'travelling', 'on wheels'] },
+  { mode: "at the customer's home", phrases: ['in home', 'in-home', 'at home', 'home service', 'house call', 'house calls', 'comes to you', 'come to you', 'come to your', 'comes to your', 'to your house', 'to your home'] },
+  { mode: 'self-service', phrases: ['self service', 'self-service', 'self serve', 'self wash', 'self-wash', 'self grooming', 'self groom', 'diy', 'do it yourself'] },
+]);
+
+/** The ways of working a keyword asks for that the business never mentions (none without a business). */
+export function modesNotOffered(keyword: string, business: BusinessContext | null | undefined): string[] {
+  if (!business) return [];
+  const text = ` ${[business.niche, business.business_type, business.services, business.description].filter(Boolean).join(' ').toLowerCase()} `;
+  const k = ` ${keyword.toLowerCase()} `;
+  return SERVICE_MODES.filter((m) => m.phrases.some((p) => k.includes(` ${p} `)) && !m.phrases.some((p) => text.includes(p))).map((m) => m.mode);
+}
 
 // ---------- the plan ----------
 
@@ -247,7 +360,7 @@ export interface PlanPage {
   demand_measured: boolean;
   chance: number | null;
   score: number;
-  score_parts: { demand: number; intent: number; chance: number; customer_value: number; adjustments: number; page_one?: PageOneEvidence | null };
+  score_parts: { demand: number; intent: number; chance: number; customer_value: number; adjustments: number; page_one?: PageOneEvidence | null; not_offered?: string[] };
   outline: string[];
   local_details: string[];
   /** The map pack firms, for the Google Business to-do (service pages). */
@@ -271,6 +384,8 @@ export interface BuildPlanDeps {
   /** The page-one check (cached). Throws on failure; the page is then judged from its keywords. */
   check: (keyword: string) => Promise<SerpSignal>;
   place?: PlaceLeftovers;
+  /** What the business does: a page asking for a way of working it never mentions is pushed down (modesNotOffered). */
+  business?: BusinessContext | null;
   log?: (line: string) => void;
   env?: NodeJS.ProcessEnv;
   /** Called with the pages known so far: hire pages first, then everything (the background run saves them). */
@@ -287,7 +402,6 @@ export interface BuiltPlan {
   competitor_drops: Array<{ keyword: string; firm: string }>;
 }
 
-const QUESTION_RE = /^(how|what|why|when|where|which|who|can|does|do|is|are|should|will)\b/i;
 const HIRE_INTENTS = new Set(['commercial', 'transactional']);
 
 function demandOf(item: FinderItem): number {
@@ -316,6 +430,7 @@ export function scorePage(
   area: PlanArea,
   cpcMax: number,
   env: NodeJS.ProcessEnv = process.env,
+  business: BusinessContext | null = null,
 ): PlanPage {
   const inAreaWords = new Set([...area.town_names, ...area.state_names].map((n) => normalizePlace(n)).filter(Boolean));
   const inArea = (text: string) => {
@@ -359,6 +474,9 @@ export function scorePage(
   let adjustments = 1;
   if (signal?.has_local_pack) adjustments *= ADJUST.map;
   if (signal?.has_ai_overview && QUESTION_RE.test(main.keyword)) adjustments *= ADJUST.aiAnsweredQuestion;
+  // "mobile grooming" for a salon: kept in the plan, below the services the business does offer.
+  const not_offered = modesNotOffered(main.keyword, business);
+  if (not_offered.length) adjustments *= ADJUST.notOffered;
   const intent = INTENT_WEIGHT[page_type];
   // Unchecked pages: a cautious middle chance, so they never outrank a checked page that looks open.
   const chanceUsed = chance ?? 0.3;
@@ -400,7 +518,7 @@ export function scorePage(
     demand_measured: measured,
     chance,
     score,
-    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments, page_one },
+    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments: Number(adjustments.toFixed(4)), page_one, ...(not_offered.length ? { not_offered } : {}) },
     outline,
     local_details,
     map_firms: page_type === 'service' ? (signal?.local_pack ?? []).slice(0, 3) : [],
@@ -424,6 +542,7 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
 
   const mains = result.items.slice(0, PLAN_DEFAULTS.mainCandidates);
   const hireFirst = [...mains.filter((i) => i.intent && HIRE_INTENTS.has(i.intent)), ...mains.filter((i) => !(i.intent && HIRE_INTENTS.has(i.intent)))];
+  const business = deps.business ?? null;
 
   const signals = new Map<string, SerpSignal>();
   let checks = 0;
@@ -441,6 +560,7 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
       log(`[keyword-plan] page-one check failed for "${k}": ${err instanceof Error ? err.message : String(err)}`);
     }
   };
+  const topPagesOf = (k: string) => (signals.get(k)?.top ?? []).map(resultKey);
 
   // The firms Google shows in this area's map are the business's real competitors: a search for
   // one of them by name is not a page to write (keyword-clean.ts, createCompetitorMatcher). The
@@ -454,27 +574,54 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     return !firm;
   };
 
-  const pagesFrom = (groups: string[][], extra: Map<number, FinderItem[]> = new Map()): PlanPage[] => {
-    const keep = notCompetitor(competitor());
-    return groups.flatMap((g, gi) => {
-      const groupItems = g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x);
-      const items = [...groupItems, ...(extra.get(gi) ?? [])].filter(keep);
-      if (!items.length) return [];
-      const [main, ...members] = items;
-      const signal = signals.get(main.keyword) ?? groupItems.map((i) => signals.get(i.keyword)).find(Boolean) ?? null;
-      return [scorePage(main, members, signal, area, cpcMax, env)];
-    });
-  };
+  const orderIndex = new Map(pool.map((i, n) => [i.keyword, n]));
+  const byOrder = (a: string, b: string) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0);
 
-  const ordered = (pages: PlanPage[]) =>
-    pages.filter((p) => p.page_type !== 'skip').sort((a, b) => b.score - a.score).slice(0, PLAN_DEFAULTS.maxPages);
+  /** A page's main: the seed when the page has it, else the keyword the page was built around (its first: groups keep their anchor first). */
+  const mainOf = (items: FinderItem[]): FinderItem => items.find((i) => i.is_seed) ?? items[0];
+  const modeKind = (k: string) => modesNotOffered(k, business).join(',');
+  /**
+   * Keywords of different kinds never share a page, whatever page one shows: a way of working the
+   * business does not offer and one it does. (A question and a price search Google answers alike
+   * are one page; only words never put a question on a service page.)
+   */
+  const kindOf = (k: string) => modesNotOffered(k, business).join(',');
+
+  /** Keyword groups → scored pages, best first: at most maxPages, keeping up to minArticles articles when there are any. */
+  const rank = (groups: string[][]): Array<{ group: string[]; page: PlanPage }> => {
+    const keep = notCompetitor(competitor());
+    const built = groups.flatMap((g) => {
+      const items = g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x).filter(keep);
+      if (!items.length) return [];
+      const main = mainOf(items);
+      const members = items.filter((i) => i !== main);
+      const signal = signals.get(main.keyword) ?? null;
+      return [{ group: g, page: scorePage(main, members, signal, area, cpcMax, env, business) }];
+    });
+    // Services the business offers first; a way of working it never mentions only after all of them.
+    const notOffered = (b: { page: PlanPage }) => (b.page.score_parts.not_offered?.length ? 1 : 0);
+    const byScore = (a: { page: PlanPage }, b: { page: PlanPage }) => notOffered(a) - notOffered(b) || b.page.score - a.page.score;
+    const ok = built.filter((b) => b.page.page_type !== 'skip').sort(byScore);
+    const top = ok.slice(0, PLAN_DEFAULTS.maxPages);
+    const isArticle = (b: { page: PlanPage }) => b.page.page_type === 'local_article' || b.page.page_type === 'wider_article';
+    const spare = ok.slice(PLAN_DEFAULTS.maxPages).filter(isArticle);
+    let articles = top.filter(isArticle).length;
+    while (articles < PLAN_DEFAULTS.minArticles && spare.length) {
+      const at = top.map(isArticle).lastIndexOf(false);
+      if (at < 0) break;
+      top.splice(at, 1);
+      top.push(spare.shift()!);
+      articles += 1;
+    }
+    return top.sort(byScore);
+  };
 
   // ---- hire keywords first ----
   const hireMains = hireFirst.filter((i) => i.intent && HIRE_INTENTS.has(i.intent));
   await concurrency(hireMains, 3, (i) => checkOne(i.keyword));
   if (deps.onProgress && hireMains.length) {
-    const hireGroups = clusterBySharedResults(hireMains.map((i) => i.keyword).filter((k) => signals.has(k)), (k) => (signals.get(k)?.top ?? []).map((t) => t.page ?? ''));
-    const early = ordered(pagesFrom(hireGroups)).filter((p) => p.page_type === 'service');
+    const hireGroups = clusterBySharedResults(hireMains.map((i) => i.keyword).filter((k) => signals.has(k)).sort(byOrder), topPagesOf, PLAN_DEFAULTS.sharedResults, kindOf);
+    const early = rank(hireGroups).map((b) => b.page).filter((p) => p.page_type === 'service');
     if (early.length) await deps.onProgress(early, 'hire');
   }
 
@@ -482,82 +629,101 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
   const otherMains = hireFirst.filter((i) => !(i.intent && HIRE_INTENTS.has(i.intent)));
   await concurrency(otherMains, 3, (i) => checkOne(i.keyword));
 
-  // A main whose check failed is placed like any other keyword below.
-  const checkedMains = hireFirst.map((i) => i.keyword).filter((k) => signals.has(k));
-  const groups = clusterBySharedResults(checkedMains, (k) => (signals.get(k)?.top ?? []).map((t) => t.page ?? ''));
-  // A group's main is its best-ordered keyword (the Finder's order).
-  const orderIndex = new Map(pool.map((i, n) => [i.keyword, n]));
-  for (const g of groups) g.sort((a, b) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0));
+  // Checked mains sharing page one with a group's main are one page. A main whose check failed is placed like any other keyword below.
+  const work: string[][] = clusterBySharedResults(hireFirst.map((i) => i.keyword).filter((k) => signals.has(k)).sort(byOrder), topPagesOf, PLAN_DEFAULTS.sharedResults, kindOf);
 
-  // ---- everything else: placed by the model, or by shared words ----
-  const inGroups = new Set(groups.flat());
+  // ---- everything else: placed by the model in batches, or by shared words ----
+  const inGroups = new Set(work.flat());
   const allLeftovers = pool.map((i) => i.keyword).filter((k) => !inGroups.has(k));
   const leftovers = allLeftovers.slice(0, PLAN_DEFAULTS.modelPlaced);
   const tail = allLeftovers.slice(PLAN_DEFAULTS.modelPlaced);
-  const groupMains = groups.map((g) => g[0]);
   let grouping: BuiltPlan['grouping'] = leftovers.length ? 'words' : 'none';
   let aiCost: number | null = 0;
-  const extra = new Map<number, FinderItem[]>();
-  const freshGroups: string[][] = [];
 
-  let placed = false;
+  const byWords = (batch: string[], fresh: boolean) => {
+    const w = placeByWords(work.map((g) => g[0]), batch, ignoreWords);
+    for (const [k, gi] of w.assigned) work[gi].push(k);
+    if (fresh) work.push(...w.fresh);
+  };
+
+  const topicAt = new Map<string, number>();
   if (deps.place && leftovers.length) {
-    try {
-      const r = await deps.place(groupMains, leftovers);
-      aiCost = r.cost_usd;
-      const topics = new Map<string, string[]>();
-      for (const k of leftovers) {
-        const p = r.placement.get(k);
-        if (p && 'page' in p && p.page >= 0 && p.page < groups.length) {
-          const list = extra.get(p.page) ?? [];
-          list.push(byKeyword.get(k)!);
-          extra.set(p.page, list);
-        } else {
-          const topic = p && 'topic' in p ? normalizePlace(p.topic) || k : k;
-          const g = topics.get(topic) ?? [];
-          g.push(k);
-          topics.set(topic, g);
+    // Batches, each told the pages so far (the new ones too): one long answer was the call most likely to fail.
+    let placedBatches = 0;
+    for (let at = 0; at < leftovers.length; at += PLAN_DEFAULTS.placeBatch) {
+      const batch = leftovers.slice(at, at + PLAN_DEFAULTS.placeBatch);
+      try {
+        const r = await deps.place(work.map((g) => g[0]), batch);
+        aiCost = aiCost === null || r.cost_usd === null ? null : aiCost + r.cost_usd;
+        const unplaced: string[] = [];
+        for (const k of batch) {
+          const p = r.placement.get(k);
+          if (p && 'page' in p && p.page >= 0 && p.page < work.length) work[p.page].push(k);
+          else if (p && 'topic' in p) {
+            const topic = normalizePlace(p.topic) || k;
+            let gi = topicAt.get(topic);
+            if (gi === undefined) {
+              gi = work.length;
+              work.push([]);
+              topicAt.set(topic, gi);
+            }
+            work[gi].push(k);
+          } else unplaced.push(k);
         }
+        if (unplaced.length) byWords(unplaced, true);
+        placedBatches += 1;
+      } catch (err) {
+        log(`[keyword-plan] grouping by the model failed for keywords ${at + 1}–${at + batch.length}, grouping by words: ${err instanceof Error ? err.message : String(err)}`);
+        byWords(batch, true);
       }
-      freshGroups.push(...topics.values());
-      grouping = 'model';
-      placed = true;
-    } catch (err) {
-      log(`[keyword-plan] grouping by the model failed, grouping by words: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }
-  if (!placed && leftovers.length) {
-    const w = placeByWords(groupMains, leftovers, ignoreWords);
-    for (const [k, gi] of w.assigned) {
-      const list = extra.get(gi) ?? [];
-      list.push(byKeyword.get(k)!);
-      extra.set(gi, list);
-    }
-    freshGroups.push(...w.fresh);
-  }
+    if (placedBatches) grouping = 'model';
+  } else if (leftovers.length) byWords(leftovers, true);
   // The long tail: onto an existing page by shared words, or left to the full list.
-  if (tail.length) {
-    const w = placeByWords(groupMains, tail, ignoreWords);
-    for (const [k, gi] of w.assigned) {
-      const list = extra.get(gi) ?? [];
-      list.push(byKeyword.get(k)!);
-      extra.set(gi, list);
-    }
+  if (tail.length) byWords(tail, false);
+
+  // A page the model made is about its most general search ("dog haircut", not "yorkie hair"): fewest need words, then the Finder's order.
+  const generic = (k: string) => needKey(k, ignoreWords).split(' ').filter((w) => w && w !== '?' && w !== '$').length;
+  for (const gi of topicAt.values()) work[gi].sort((a, b) => generic(a) - generic(b) || byOrder(a, b));
+  // The seed anchors the page it is on.
+  for (const g of work) {
+    const at = g.findIndex((k) => byKeyword.get(k)?.is_seed);
+    if (at > 0) g.unshift(...g.splice(at, 1));
   }
-  for (const g of freshGroups) g.sort((a, b) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0));
+  // A way of working the business does not offer is never on the same page as one it does
+  // (whoever grouped them), and each such way of working is one page: "mobile grooming" for a salon
+  // is one suggestion, not five.
+  const byMode = new Map<string, string[]>();
+  const split = work.flatMap((g) => {
+    const offered: string[] = [];
+    for (const k of g) {
+      const kind = modeKind(k);
+      if (!kind) offered.push(k);
+      else byMode.set(kind, [...(byMode.get(kind) ?? []), k]);
+    }
+    return offered.length ? [offered] : [];
+  });
+  for (const g of byMode.values()) split.push(g.sort(byOrder));
 
-  // ---- one check for each new page's main, while the budget lasts ----
-  freshGroups.sort((a, b) => (orderIndex.get(a[0]) ?? 0) - (orderIndex.get(b[0]) ?? 0));
-  await concurrency(freshGroups, 3, (g) => checkOne(g[0]));
+  // ---- one page per need ----
+  const shared = (a: string, b: string) => {
+    const x = new Set(topPagesOf(a).filter(Boolean));
+    return topPagesOf(b).filter((p) => p && x.has(p)).length;
+  };
+  const apart = (a: string, b: string) => signals.has(a) && signals.has(b) && shared(a, b) < PLAN_DEFAULTS.apartBelow;
+  let groups = mergeByNeed(split.filter((g) => g.length), byOrder, ignoreWords, apart);
 
-  const keepFresh = notCompetitor(competitor());
-  const pages = ordered([...pagesFrom(groups, extra), ...freshGroups.flatMap((g) => {
-    const all = g.map((k) => byKeyword.get(k)!).filter(Boolean);
-    const items = all.filter(keepFresh);
-    if (!items.length) return [];
-    const signal = signals.get(items[0].keyword) ?? signals.get(all[0].keyword) ?? null;
-    return [scorePage(items[0], items.slice(1), signal, area, cpcMax, env)];
-  })]);
+  // ---- page-one checks for the pages the plan will show, best first, while the budget lasts ----
+  for (;;) {
+    if (checks >= PLAN_DEFAULTS.maxChecks) break;
+    const todo = rank(groups).map((b) => b.page.main_keyword).filter((k) => !tried.has(k)).slice(0, 3);
+    if (!todo.length) break;
+    await concurrency(todo, 3, checkOne);
+    // Pages whose mains Google answers with the same results are one page.
+    groups = mergeBySharedResults(groups, (g) => mainOf(g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x)).keyword, signals, byOrder, kindOf);
+  }
+
+  const pages = rank(groups).map((b) => b.page);
 
   if (deps.onProgress) await deps.onProgress(pages, 'done');
   log(`[keyword-plan] pages=${pages.length} checks=${checks} failed=${failures} grouping=${grouping} competitor_drops=${competitorDrops.size}`);
@@ -565,4 +731,50 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     pages, checks, check_failures: failures, grouping, ai_cost_usd: aiCost,
     competitor_drops: [...competitorDrops].map(([keyword, firm]) => ({ keyword, firm })),
   };
+}
+
+/**
+ * Groups whose main keywords ask for the same need are one group; the earlier group's anchor stays first.
+ * `apart(a, b)` true: page one shows the two are different (both checked, few shared results), so
+ * the words are overruled and they stay two pages.
+ */
+export function mergeByNeed(groups: string[][], byOrder: (a: string, b: string) => number, ignore: ReadonlySet<string> = new Set(), apart: (a: string, b: string) => boolean = () => false): string[][] {
+  // Each group keeps its anchor (first keyword) first; groups are taken in their anchors' order.
+  const sorted = groups.map((g) => [...g]).sort((a, b) => byOrder(a[0], b[0]));
+  const out: string[][] = [];
+  const at = new Map<string, number[]>();
+  for (const g of sorted) {
+    const key = needKey(g[0], ignore);
+    const same = (at.get(key) ?? []).find((i) => !apart(out[i][0], g[0]));
+    if (same === undefined) {
+      at.set(key, [...(at.get(key) ?? []), out.length]);
+      out.push(g);
+    } else out[same].push(...g);
+  }
+  return out;
+}
+
+/** Groups whose mains share PLAN_DEFAULTS.sharedResults page-one results (both checked) join the earlier group. */
+export function mergeBySharedResults(
+  groups: string[][],
+  mainOf: (g: string[]) => string,
+  signals: ReadonlyMap<string, SerpSignal>,
+  byOrder: (a: string, b: string) => number,
+  kindOf: (k: string) => string = () => '',
+): string[][] {
+  const mains = groups.map(mainOf);
+  const keyed = mains.filter((m) => signals.has(m));
+  const clusters = clusterBySharedResults(keyed, (k) => (signals.get(k)?.top ?? []).map(resultKey), PLAN_DEFAULTS.sharedResults, kindOf);
+  const into = new Map<string, string>();
+  for (const c of clusters) for (const m of c.slice(1)) into.set(m, c[0]);
+  // The target group first, so its anchor stays first.
+  const out = new Map<string, string[]>();
+  groups.forEach((g, i) => {
+    if (!into.has(mains[i])) out.set(mains[i], [...g]);
+  });
+  groups.forEach((g, i) => {
+    const target = into.get(mains[i]);
+    if (target) out.get(target)?.push(...g);
+  });
+  return [...out.values()];
 }
