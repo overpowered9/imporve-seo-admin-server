@@ -145,7 +145,17 @@ async function rebuild(c: BenchCaseFile, opts: { live: boolean; noModel: boolean
     return s;
   };
   const lines: string[] = [];
-  const plan = await buildPlan(c.result, c.plan_area, { check, place: await placer(c.business, opts.noModel), business: c.business, log: (l) => lines.push(l) }, new Set(c.ignore_words));
+  // The search's free "another place" step as today's code runs it: a case recorded before a fix
+  // to that step is scored as the search would now return it.
+  const { createPlaceFilter } = await import('../services/keyword-data/keyword-clean.js');
+  const { serviceAreaFromRequest } = await import('../routes/keyword-finder.handler.js');
+  const { placeFilterFor } = await import('../services/keyword-data/keyword-service-area.js');
+  const body = c.body as Parameters<typeof serviceAreaFromRequest>[0] & { country_iso?: string; state_hint?: string };
+  const filterArea = placeFilterFor(body.country_iso ?? 'us', serviceAreaFromRequest(body), body.state_hint);
+  const place = filterArea ? createPlaceFilter(filterArea, new Set(c.ignore_words)) : null;
+  const items = place ? c.result.items.filter((i) => i.is_seed || !place(i.keyword, i.intent).drop) : c.result.items;
+  if (items.length < c.result.items.length) lines.push(`[bench] ${c.result.items.length - items.length} keywords naming another place left out by today's filter`);
+  const plan = await buildPlan({ ...c.result, items }, c.plan_area, { check, place: await placer(c.business, opts.noModel), business: c.business, log: (l) => lines.push(l) }, new Set(c.ignore_words));
   if (live) c.cost_usd.checks = Number((c.cost_usd.checks + live.spent()).toFixed(6));
   return { plan, added, lines };
 }

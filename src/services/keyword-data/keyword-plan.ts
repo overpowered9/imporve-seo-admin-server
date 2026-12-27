@@ -540,7 +540,9 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
   const byKeyword = new Map(pool.map((i) => [i.keyword, i]));
   const cpcMax = Math.max(0, ...pool.map((i) => i.cpc ?? 0));
 
-  const mains = result.items.slice(0, PLAN_DEFAULTS.mainCandidates);
+  // Candidates come from the pool: a red keyword is in no page, so it is never a page's main
+  // (a group made of one had no main and crashed the merge below, benchmark 27 Dec 2026).
+  const mains = result.items.filter((i) => byKeyword.has(i.keyword)).slice(0, PLAN_DEFAULTS.mainCandidates);
   const hireFirst = [...mains.filter((i) => i.intent && HIRE_INTENTS.has(i.intent)), ...mains.filter((i) => !(i.intent && HIRE_INTENTS.has(i.intent)))];
   const business = deps.business ?? null;
 
@@ -578,7 +580,7 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
   const byOrder = (a: string, b: string) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0);
 
   /** A page's main: the seed when the page has it, else the keyword the page was built around (its first: groups keep their anchor first). */
-  const mainOf = (items: FinderItem[]): FinderItem => items.find((i) => i.is_seed) ?? items[0];
+  const mainOf = (items: FinderItem[]): FinderItem | undefined => items.find((i) => i.is_seed) ?? items[0];
   const modeKind = (k: string) => modesNotOffered(k, business).join(',');
   /**
    * Keywords of different kinds never share a page, whatever page one shows: a way of working the
@@ -593,7 +595,7 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     const built = groups.flatMap((g) => {
       const items = g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x).filter(keep);
       if (!items.length) return [];
-      const main = mainOf(items);
+      const main = mainOf(items)!;
       const members = items.filter((i) => i !== main);
       const signal = signals.get(main.keyword) ?? null;
       return [{ group: g, page: scorePage(main, members, signal, area, cpcMax, env, business) }];
@@ -725,7 +727,7 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     if (!todo.length) break;
     await concurrency(todo, 3, checkOne);
     // Pages whose mains Google answers with the same results are one page.
-    groups = mergeBySharedResults(groups, (g) => mainOf(g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x)).keyword, signals, byOrder, kindOf);
+    groups = mergeBySharedResults(groups, (g) => mainOf(g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x))?.keyword ?? g[0], signals, byOrder, kindOf);
   }
 
   const pages = rank(groups).map((b) => b.page);

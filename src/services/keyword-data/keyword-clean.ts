@@ -138,6 +138,42 @@ const SHORT_NAMES: Readonly<Record<string, string>> = Object.freeze({
   'urban honolulu': 'honolulu',
 });
 
+/**
+ * What people type that is not a Census name: nicknames, boroughs, regions (benchmark, 27 Dec 2026:
+ * an Atlanta lawyer's plan kept "personal injury attorney okc", "accident lawyer nyc", "bronx
+ * personal injury lawyer"; a Santa Fe yoga plan kept "yoga dc"). Each counts as a big town of its
+ * state, and as the town it stands for when that town is the business's own ("atl" for Atlanta).
+ * Words with another everyday meaning ("la", "sf", "chi") are left out on purpose.
+ */
+export const PLACE_NICKNAMES: Readonly<Record<string, { state: string; town: string }>> = Object.freeze({
+  nyc: { state: 'NY', town: 'new york' },
+  'new york city': { state: 'NY', town: 'new york' },
+  manhattan: { state: 'NY', town: 'new york' },
+  brooklyn: { state: 'NY', town: 'new york' },
+  queens: { state: 'NY', town: 'new york' },
+  bronx: { state: 'NY', town: 'new york' },
+  'staten island': { state: 'NY', town: 'new york' },
+  'long island': { state: 'NY', town: 'new york' },
+  okc: { state: 'OK', town: 'oklahoma city' },
+  philly: { state: 'PA', town: 'philadelphia' },
+  dc: { state: 'DC', town: 'washington' },
+  'washington dc': { state: 'DC', town: 'washington' },
+  'washington d c': { state: 'DC', town: 'washington' },
+  vegas: { state: 'NV', town: 'las vegas' },
+  nola: { state: 'LA', town: 'new orleans' },
+  atl: { state: 'GA', town: 'atlanta' },
+  dfw: { state: 'TX', town: 'dallas' },
+  'bay area': { state: 'CA', town: 'san francisco' },
+  'silicon valley': { state: 'CA', town: 'san jose' },
+  socal: { state: 'CA', town: 'los angeles' },
+  norcal: { state: 'CA', town: 'sacramento' },
+  slc: { state: 'UT', town: 'salt lake city' },
+  'twin cities': { state: 'MN', town: 'minneapolis' },
+});
+
+/** Big enough to count on its own (above SINGLE_WORD_MIN_POPULATION) and to outweigh a small namesake ("manhattan", Kansas). */
+const NICKNAME_POPULATION = 5_000_000;
+
 interface PlaceIndex {
   /** normalised town name → people in each state that has a town of this name (towns with enough people only). */
   towns: Map<string, { states: Map<string, number>; population: number }>;
@@ -164,6 +200,13 @@ function loadPlaces(): PlaceIndex {
       towns.set(n, e);
       maxTokens = Math.max(maxTokens, n.split(' ').length);
     }
+  }
+  for (const [n, { state }] of Object.entries(PLACE_NICKNAMES)) {
+    const e = towns.get(n) ?? { states: new Map<string, number>(), population: 0 };
+    e.states.set(state, NICKNAME_POPULATION);
+    e.population = Math.max(e.population, NICKNAME_POPULATION);
+    towns.set(n, e);
+    maxTokens = Math.max(maxTokens, n.split(' ').length);
   }
   const states = new Map<string, string>(Object.entries(US_STATES).map(([abbr, nm]) => [normalizePlace(nm), abbr]));
   placeIndex = { towns, states, maxTokens: Math.min(maxTokens, 5) };
@@ -266,6 +309,10 @@ export function createPlaceFilter(area: PlaceFilterArea, ignoreWords: ReadonlySe
       savedTowns.add(normalizePlace(p.name));
       savedStates.add(p.state);
     }
+  }
+  // "atl" is Atlanta's own search when Atlanta is saved; "brooklyn" is New York's.
+  for (const [n, { state, town }] of Object.entries(PLACE_NICKNAMES)) {
+    if (savedTowns.has(town) && savedStates.has(state)) savedTowns.add(n);
   }
 
   return function check(keyword: string, intent: KeywordIntent | null): PlaceVerdict {

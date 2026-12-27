@@ -384,6 +384,24 @@ describe('buildPlan', () => {
     assert.ok(mobile[0].supporting.includes('door to door dog grooming') && mobile[0].supporting.includes('in home dog grooming'));
   });
 
+  test('a red keyword near the top is never a main, and does not break the merge', async () => {
+    const plan = await buildPlan(
+      result([
+        item('roof repair', { is_seed: true, intent: 'commercial' }),
+        item('roof repair okc', { intent: 'commercial', light: 'red' }),
+        // enough other topics that the check loop runs (and merges) after the first checks
+        ...['gutter cleaning', 'skylight install', 'attic fan', 'chimney flashing', 'fascia boards', 'soffit vents', 'ridge vent', 'roof coating',
+          'storm damage', 'hail inspection', 'tile roofing', 'metal roofing', 'flat roof', 'shingle colors', 'roof warranty', 'insulation', 'siding', 'windows']
+          .map((k) => item(k, { intent: 'commercial' })),
+      ]),
+      AREA,
+      { check: async (k) => signal(k), log: () => {} },
+    );
+    const all = plan.pages.flatMap((p) => [p.main_keyword, ...p.supporting]);
+    assert.ok(!all.includes('roof repair okc'));
+    assert.equal(plan.pages[0].main_keyword, 'roof repair');
+  });
+
   test('the seed is the main of the page it is on', async () => {
     const plan = await buildPlan(
       result([item('groomer', { intent: 'commercial' }), item('pet grooming', { intent: 'commercial', is_seed: true })]),

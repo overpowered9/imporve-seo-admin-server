@@ -92,6 +92,17 @@ describe('the "another place" filter', () => {
     assert.equal(f('roofer in seffner', 'commercial').drop, false);
   });
 
+  test('nicknames and boroughs are places; the saved town keeps its own', () => {
+    const atlanta = createPlaceFilter({ kind: 'towns', towns: ['Atlanta, Georgia'], states: [] });
+    for (const k of ['personal injury attorney okc', 'accident lawyer nyc', 'bronx personal injury lawyer', 'philly injury lawyer', 'best personal injury lawyer long island', 'queens law firm', 'yoga dc'])
+      assert.equal(atlanta(k, 'commercial').drop, true, k);
+    assert.equal(atlanta('atl car accident lawyer', 'commercial').drop, false);
+    const ny = createPlaceFilter({ kind: 'towns', towns: ['New York, New York'], states: [] });
+    assert.equal(ny('personal injury lawyer brooklyn', 'commercial').drop, false);
+    assert.deepEqual(placesInKeyword('lawyer manhattan').map((m) => m.states), [['NY']]);
+    assert.deepEqual(placesInKeyword('manhattan ks lawyer').map((m) => m.states), [['KS']]);
+  });
+
   test('statewide: towns in the saved states stay, towns elsewhere go', () => {
     const f = createPlaceFilter({ kind: 'statewide', towns: [], states: ['FL', 'GA'] });
     assert.equal(f('roof repair orlando', 'commercial').drop, false);

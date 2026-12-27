@@ -11234,10 +11234,117 @@
     "What not to tell the attorney?"
    ],
    "ai_sources": []
+  },
+  "drunk driver accident lawyer": {
+   "keyword": "drunk driver accident lawyer",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "mattlaw.com",
+     "title": "Drunk Driving Accident Lawyers in Tampa - Injury Attorneys - FL",
+     "is_ugc": false,
+     "page": "mattlaw.com"
+    },
+    {
+     "rank": 2,
+     "site": "jeeveslawgroup.com",
+     "title": "Drunk Driver Accident Lawyer Tampa FL",
+     "is_ugc": false,
+     "page": "jeeveslawgroup.com"
+    },
+    {
+     "rank": 3,
+     "site": "attorneys.superlawyers.com",
+     "title": "Best Tampa, FL Car Accident Attorneys",
+     "is_ugc": false,
+     "page": "attorneys.superlawyers.com"
+    },
+    {
+     "rank": 4,
+     "site": "diacolaw.com",
+     "title": "Tampa Car Accident Lawyer | Protect Your Rights After a Crash",
+     "is_ugc": false,
+     "page": "diacolaw.com"
+    },
+    {
+     "rank": 5,
+     "site": "floringray.com",
+     "title": "Tampa Drunk Driver Accident Lawyer",
+     "is_ugc": false,
+     "page": "floringray.com"
+    },
+    {
+     "rank": 6,
+     "site": "farahandfarah.com",
+     "title": "Tampa Car Accident Lawyers",
+     "is_ugc": false,
+     "page": "farahandfarah.com"
+    },
+    {
+     "rank": 7,
+     "site": "boohofflaw.com",
+     "title": "Tampa Drunk Driving Accident Lawyer",
+     "is_ugc": false,
+     "page": "boohofflaw.com"
+    },
+    {
+     "rank": 8,
+     "site": "lawhancock.com",
+     "title": "Tampa Drunk Driving Accident Lawyer | 35+ Years Fighting for Victims",
+     "is_ugc": false,
+     "page": "lawhancock.com"
+    },
+    {
+     "rank": 9,
+     "site": "spinnerlawfirm.com",
+     "title": "Drunk Driving Accident Lawyer Florida",
+     "is_ugc": false,
+     "page": "spinnerlawfirm.com"
+    },
+    {
+     "rank": 10,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Auto Accident Attorney in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "MattLaw Car Accident and Personal Injury Lawyers",
+     "rating": 5,
+     "reviews": 1300
+    },
+    {
+     "name": "Boohoff Law, P.A. - Auto Accident Lawyers",
+     "rating": 5,
+     "reviews": 617
+    },
+    {
+     "name": "Martin J. Hernandez, P.A.",
+     "rating": 4.9,
+     "reviews": 868
+    }
+   ],
+   "questions": [
+    "Is it worth suing a drunk driver?",
+    "How much can you get for suing a drunk driver?",
+    "Can you sue a drunk driver if they hit you?",
+    "What not to tell your attorney?",
+    "What tricks do lawyers use?",
+    "What is the B word for lawyer?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0,
-  "checks": 0.01695
+  "checks": 0.0226
  }
 }

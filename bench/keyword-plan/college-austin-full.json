@@ -1,0 +1,294 @@
+{
+ "name": "college-austin-full",
+ "recorded_at": "2026-12-26T23:20:12.589Z",
+ "from_plan": null,
+ "body": {
+  "seed": "College Admissions Consulting",
+  "service_area": {
+   "kind": "towns",
+   "towns": [
+    "Austin, Texas"
+   ],
+   "states": []
+  },
+  "country_iso": "us",
+  "language_code": "en",
+  "business": {
+   "niche": "Education / Tutoring / Test Prep",
+   "business_type": "Educational Consultant",
+   "services": "college list building, application essay help, interview preparation",
+   "description": "Independent consultant who guides high school students through college applications."
+  }
+ },
+ "business": {
+  "niche": "Education / Tutoring / Test Prep",
+  "business_type": "Educational Consultant",
+  "services": "college list building, application essay help, interview preparation",
+  "description": "Independent consultant who guides high school students through college applications."
+ },
+ "where": {
+  "location_code": 1026201,
+  "location_coordinate": "30.298600,-97.754100,10000",
+  "language_code": "en"
+ },
+ "plan_area": {
+  "label": "Austin, Texas",
+  "filter": {
+   "kind": "towns",
+   "towns": [
+    "Austin, Texas"
+   ],
+   "states": [],
+   "state_hint": null
+  },
+  "town_names": [
+   "Austin"
+  ],
+  "state_names": [
+   "Texas"
+  ]
+ },
+ "ignore_words": [
+  "college",
+  "admissions",
+  "consulting",
+  "education",
+  "tutoring",
+  "test",
+  "prep",
+  "educational",
+  "consultant"
+ ],
+ "result": {
+  "seed": "college admissions consulting",
+  "mode": "list",
+  "items": [
+   {
+    "keyword": "college admissions consulting",
+    "is_seed": true,
+    "national_volume": null,
+    "local_volume": null,
+    "volume_used": null,
+    "volume_scope": "national",
+    "keyword_difficulty": null,
+    "difficulty_reported": null,
+    "intent": "informational",
+    "opportunity_score": null,
+    "light": "yellow",
+    "serp": null,
+    "long_tail": true,
+    "relevance": {
+     "customer_search": true,
+     "reason": "",
+     "source": "cache"
+    },
+    "light_label": "Worth it",
+    "reason": "Long-tail: too few searches for Google to report a figure. Difficulty unknown.",
+    "estimated_demand": null,
+    "demand_source": null,
+    "found_by": "both",
+    "cpc": null
+   }
+  ],
+  "level_used": null,
+  "country_location_code": 2840,
+  "notice": "No local search data came back for Austin, Texas. The figures shown are national.",
+  "geo_ladder": [
+   {
+    "step": {
+     "location_code": 1026201,
+     "location_name": "Austin,Texas,United States",
+     "location_type": "City",
+     "parent_code": 21176,
+     "depth": 0
+    },
+    "attempted": true,
+    "covered": 0,
+    "eligible": 1,
+    "sufficient": false
+   },
+   {
+    "step": {
+     "location_code": 21176,
+     "location_name": "Texas,United States",
+     "location_type": "State",
+     "parent_code": 2840,
+     "depth": 1
+    },
+    "attempted": true,
+    "covered": 0,
+    "eligible": 1,
+    "sufficient": false
+   },
+   {
+    "step": {
+     "location_code": 2840,
+     "location_name": "United States",
+     "location_type": "Country",
+     "parent_code": null,
+     "depth": 2
+    },
+    "attempted": true,
+    "covered": 0,
+    "eligible": 1,
+    "sufficient": false
+   }
+  ],
+  "keywords_without_data": 1,
+  "serp_checked": 0,
+  "relevance": {
+   "ran": true,
+   "prompt_version": "keyword_finder_relevance@code#46ae9260",
+   "kept": 1,
+   "dropped": 0,
+   "unchecked": 0,
+   "cached": 1,
+   "cost_usd": 0
+  },
+  "excluded": [],
+  "cleaned": {
+   "other_place": 0,
+   "firm_name": 0,
+   "variants_merged": 0
+  },
+  "near_me": [],
+  "cost_usd": 0.47424,
+  "cost_breakdown": {
+   "labs_related": 0.01212,
+   "labs_overview": 0.01212,
+   "ads_volume": 0.36,
+   "serp_check": 0,
+   "ads_ideas": 0.09
+  },
+  "rules": {
+   "intentWeights": {
+    "transactional": 1.3,
+    "commercial": 1.2,
+    "informational": 1,
+    "navigational": 0.4
+   },
+   "unknownIntentWeight": 0.9,
+   "easyDifficulty": 30,
+   "hardDifficulty": 50,
+   "minVolume": {
+    "local": 20,
+    "national": 100
+   },
+   "scoreDivisor": 6.5,
+   "minUgcForWeakSerp": 2
+  }
+ },
+ "serp": {
+  "college admissions consulting": {
+   "top": [
+    {
+     "page": "solomonadmissions.com",
+     "rank": 1,
+     "site": "solomonadmissions.com",
+     "title": "Austin College Admissions Consultants",
+     "is_ugc": false
+    },
+    {
+     "page": "yespicollegecounseling.com",
+     "rank": 2,
+     "site": "yespicollegecounseling.com",
+     "title": "YVONNE ESPINOZA COLLEGE COUNSELING SERVICES ...",
+     "is_ugc": false
+    },
+    {
+     "page": "ivyscholars.com",
+     "rank": 3,
+     "site": "ivyscholars.com",
+     "title": "Austin College Admissions Consultants",
+     "is_ugc": false
+    },
+    {
+     "page": "sparkadmissions.com",
+     "rank": 4,
+     "site": "sparkadmissions.com",
+     "title": "Top College Admissions Consultants in Austin, TX",
+     "is_ugc": false
+    },
+    {
+     "page": "statesman.com",
+     "rank": 5,
+     "site": "statesman.com",
+     "title": "Accredited College Admissions Counselors in Austin, A Curated Guide",
+     "is_ugc": false
+    },
+    {
+     "page": null,
+     "rank": 6,
+     "site": "reddit",
+     "title": "Are college consultants worth it? How much is too much?",
+     "is_ugc": true
+    },
+    {
+     "page": "kaptest.com",
+     "rank": 7,
+     "site": "kaptest.com",
+     "title": "College Admissions Consulting & Advising",
+     "is_ugc": false
+    },
+    {
+     "page": "m.yelp.com",
+     "rank": 8,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST College Counseling in Austin, TX - (2026 Guide)",
+     "is_ugc": false
+    },
+    {
+     "page": "ivycoach.com",
+     "rank": 9,
+     "site": "ivycoach.com",
+     "title": "Ivy Coach: Private College Counselors & Admissions ...",
+     "is_ugc": false
+    },
+    {
+     "page": "topcollegeadmissionsconsultants.com",
+     "rank": 10,
+     "site": "topcollegeadmissionsconsultants.com",
+     "title": "Top College Admissions Consultants Rankings and Reviews 2026",
+     "is_ugc": false
+    }
+   ],
+   "keyword": "college admissions consulting",
+   "questions": [
+    "Are college admissions consultants worth it?",
+    "How much do college admissions consultants cost?",
+    "What does a college admissions consultant do?",
+    "Who are the best college admissions consultants?",
+    "How much does an Ivy coach charge?",
+    "Is ChatGPT a good college counselor?"
+   ],
+   "ai_sources": [],
+   "local_pack": [
+    {
+     "name": "The Right Fit College Admissions Consulting",
+     "rating": 5,
+     "reviews": 4
+    },
+    {
+     "name": "Core College Consulting",
+     "rating": 5,
+     "reviews": 18
+    },
+    {
+     "name": "Access College America",
+     "rating": 4.9,
+     "reviews": 115
+    }
+   ],
+   "ugc_results": 1,
+   "organic_count": 10,
+   "article_viable": true,
+   "has_local_pack": true,
+   "shopping_units": 0,
+   "has_ai_overview": false
+  }
+ },
+ "cost_usd": {
+  "search": 0.47424,
+  "checks": 0
+ }
+}
