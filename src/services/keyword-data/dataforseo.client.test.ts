@@ -144,6 +144,17 @@ describe('createDataForSeoClient — success', () => {
     assert.equal(body.depth, 2);
     assert.deepEqual(body.order_by, ['keyword_data.keyword_info.search_volume,desc']);
   });
+
+  test('keywordSuggestions asks Labs for searches containing the phrase, most searched first, without the seed', async () => {
+    const { client, calls } = makeClient([jsonResponse(200, okEnvelope([]))]);
+    await client.keywordSuggestions!({ keyword: 'college admissions consulting', location_code: 2840, language_code: 'en' });
+    assert.equal(calls[0].url, `https://api.dataforseo.com/v3${LABS_ENDPOINTS.keyword_suggestions}`);
+    const body = JSON.parse(String(calls[0].init.body))[0];
+    assert.equal(body.keyword, 'college admissions consulting');
+    assert.equal(body.limit, 100);
+    assert.equal(body.include_seed_keyword, false);
+    assert.deepEqual(body.order_by, ['keyword_info.search_volume,desc']);
+  });
 });
 
 describe('createDataForSeoClient — timeout', () => {

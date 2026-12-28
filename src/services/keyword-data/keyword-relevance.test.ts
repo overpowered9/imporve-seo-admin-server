@@ -231,6 +231,16 @@ describe('checkRelevance', () => {
     assert.equal(again.verdicts.get('dentist website design')!.customer_search, false);
     // A different business, or an edited prompt, does not reuse the judgement.
     assert.notEqual(relevanceCacheKey(CTX, 'x', 'v1'), relevanceCacheKey({ ...CTX, business_type: 'Plumber' }, 'x', 'v1'));
+    // Services and description count when given; without them the key is the one it always was.
+    const bare = { niche: 'Education', business_type: 'Educational Consultant' };
+    const full = { ...bare, services: 'application essay help', description: 'Helps high school students.' };
+    assert.notEqual(relevanceCacheKey(bare, 'mba admissions consulting', 'v1'), relevanceCacheKey(full, 'mba admissions consulting', 'v1'));
+    assert.notEqual(relevanceCacheKey(full, 'x', 'v1'), relevanceCacheKey({ ...full, description: 'Helps MBA applicants.' }, 'x', 'v1'));
+    assert.equal(
+      relevanceCacheKey(bare, 'x', 'v1'),
+      createHash('sha256').update(JSON.stringify(['education', 'educational consultant', 'x', 'v1']), 'utf8').digest('hex'),
+      'a business without services or description keeps its saved verdicts',
+    );
     await checkRelevance(['dentist cost'], CTX, { model: 'm', call: s.call, cache, log: () => {}, resolvePrompt: async () => ({ text: `${RELEVANCE_SYSTEM_V2} `, source: 'db', dbVersion: 2 }) });
     assert.equal(s.calls.length, 2, 'an edited prompt starts a fresh cache');
   });

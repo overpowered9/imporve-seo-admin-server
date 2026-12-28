@@ -21,6 +21,8 @@
  *                     the map's firms to beat.
  *   mix            5  When people ask questions, some pages answer them (articles).
  *
+ * A plan built from fewer than BENCH_THIN_LIST usable keywords is capped at BENCH_THIN_CAP.
+ *
  * Target: 80 on every recorded case. The rules are deliberately simple and readable; each lost
  * point comes with a reason that names the pages, so a score can be checked by eye.
  */
@@ -31,6 +33,13 @@ import { modesNotOffered, needKey, resultKey, sellsProducts, type PlanPage } fro
 export { modesNotOffered };
 
 export const BENCH_TARGET = 80;
+/**
+ * A plan whose search found fewer usable keywords than this cannot be judged complete: one page
+ * from a list of one checks itself, covers itself and is ready, and scored 92 (27 Dec 2026). Its
+ * total is capped at BENCH_THIN_CAP, below the target, and the note says why.
+ */
+export const BENCH_THIN_LIST = 30;
+export const BENCH_THIN_CAP = 60;
 
 export interface BenchInput {
   pages: PlanPage[];
@@ -130,6 +139,7 @@ export function scorePlanBench(input: BenchInput): BenchScore {
   }
 
   // ---- coverage ----
+  let thin = false;
   {
     const notes: string[] = [];
     const dups = duplicatePages(pages, ignore);
@@ -158,6 +168,10 @@ export function scorePlanBench(input: BenchInput): BenchScore {
         notes.push(`${Math.round(share * 100)}% of the list's searches a month are on a page. Biggest left out: ${quote(missed, 5)}.`);
       }
     } else notes.push('No keyword list saved with this plan: the demand share is not scored (full marks given).');
+    if (list && pool.length < BENCH_THIN_LIST) {
+      thin = true;
+      notes.push(`The search behind the plan found only ${pool.length} usable keyword${pool.length === 1 ? '' : 's'} (under ${BENCH_THIN_LIST}): the total is capped at ${BENCH_THIN_CAP}.`);
+    }
     parts.push({ key: 'coverage', points: round1(pagePoints + demandPoints), max: 20, notes });
   }
 
@@ -243,5 +257,6 @@ export function scorePlanBench(input: BenchInput): BenchScore {
     parts.push({ key: 'mix', points: round1(points), max: 5, notes });
   }
 
-  return { total: round1(parts.reduce((s, p) => s + p.points, 0)), parts };
+  const sum = round1(parts.reduce((s, p) => s + p.points, 0));
+  return { total: thin ? Math.min(sum, BENCH_THIN_CAP) : sum, parts };
 }

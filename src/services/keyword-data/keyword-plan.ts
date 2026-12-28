@@ -576,11 +576,22 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     return !firm;
   };
 
+  const figureOf = (i: FinderItem) => i.estimated_demand ?? i.volume_used ?? i.national_volume ?? 0;
+  const searchedFor = (i: FinderItem) => figureOf(i) > 0;
   const orderIndex = new Map(pool.map((i, n) => [i.keyword, n]));
   const byOrder = (a: string, b: string) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0);
 
   /** A page's main: the seed when the page has it, else the keyword the page was built around (its first: groups keep their anchor first). */
-  const mainOf = (items: FinderItem[]): FinderItem | undefined => items.find((i) => i.is_seed) ?? items[0];
+  const mainOf = (items: FinderItem[]): FinderItem | undefined => {
+    const seed = items.find((i) => i.is_seed);
+    // A widened search (keyword-finder.service.ts, widen_thin_seed) means nobody searches the seed as
+    // worded: its page is built around the most searched wording on it, and the seed supports it.
+    if (seed && result.widened && !searchedFor(seed)) {
+      const best = items.filter(searchedFor).sort((a, b) => figureOf(b) - figureOf(a))[0];
+      if (best) return best;
+    }
+    return seed ?? items[0];
+  };
   const modeKind = (k: string) => modesNotOffered(k, business).join(',');
   /**
    * Keywords of different kinds never share a page, whatever page one shows: a way of working the

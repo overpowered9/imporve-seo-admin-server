@@ -7377,10 +7377,648 @@
     "What is the average cost to replace the underlayment on a tile roof?"
    ],
    "ai_sources": []
+  },
+  "tile roof underlayment replacement cost": {
+   "keyword": "tile roof underlayment replacement cost",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "reddit",
+     "title": "Underlayment replacement estimate common check : r/Roofing",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "phoenixroofingandrepair.com",
+     "title": "Tile Roof Underlayment Replacement Cost in Phoenix",
+     "is_ugc": false,
+     "page": "phoenixroofingandrepair.com"
+    },
+    {
+     "rank": 3,
+     "site": "angi.com",
+     "title": "How Much Does Roof Underlayment Replacement Cost in Phoenix, AZ?",
+     "is_ugc": false,
+     "page": "angi.com"
+    },
+    {
+     "rank": 4,
+     "site": "advancedprecisionroofing.com",
+     "title": "Tile Roof Underlayment Replacement Cost in Arizona (Gilbert & East Valley ...",
+     "is_ugc": false,
+     "page": "advancedprecisionroofing.com"
+    },
+    {
+     "rank": 5,
+     "site": "facebook",
+     "title": "Replacing underlayer on tile roof, what's the cost?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "simplyroofing.co",
+     "title": "Roof Replacement Cost Phoenix: $8K–$35K | Simply Roofing",
+     "is_ugc": false,
+     "page": "simplyroofing.co"
+    },
+    {
+     "rank": 7,
+     "site": "angi.com",
+     "title": "How Much Does a Roof Underlayment Replacement Cost? [2026 Data]",
+     "is_ugc": false,
+     "page": "angi.com"
+    },
+    {
+     "rank": 8,
+     "site": "homewyse.com",
+     "title": "Cost to Install Roofing Underlayment - 2026 Cost Calculator (Customizable)",
+     "is_ugc": false,
+     "page": "homewyse.com"
+    },
+    {
+     "rank": 9,
+     "site": "shieldguardroofing.com",
+     "title": "$4–$9/Sq Ft: California Tile Underlayment Costs and Why Heat ...",
+     "is_ugc": false,
+     "page": "shieldguardroofing.com"
+    },
+    {
+     "rank": 10,
+     "site": "roofcostlab.com",
+     "title": "Roof Underlayment Replacement Cost (2026): Tile Roofs",
+     "is_ugc": false,
+     "page": "roofcostlab.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "How often do you need to replace underlayment on a tile roof?",
+    "How much does it cost to replace felt under roof tiles?",
+    "What is the most expensive part of replacing a roof?",
+    "What underlayment goes under a tile roof?",
+    "How much does it cost to replace the underlayment on a tile roof?",
+    "What do roofers put under roof tiles?"
+   ],
+   "ai_sources": []
+  },
+  "tu43": {
+   "keyword": "tu43",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "bestmaterials.com",
+     "title": "MB TU43 Layfast SBS Modified Asphalt Reinf. 40# Underlayment, ...",
+     "is_ugc": false,
+     "page": "bestmaterials.com"
+    },
+    {
+     "rank": 2,
+     "site": "qxo.com",
+     "title": "MB Technology (TU43) Layfast SBS Underlayment - 2 SQ. Roll",
+     "is_ugc": false,
+     "page": "qxo.com"
+    },
+    {
+     "rank": 3,
+     "site": "henry.com",
+     "title": "LayfastSBS® Mechanical Underlayment System",
+     "is_ugc": false,
+     "page": "henry.com"
+    },
+    {
+     "rank": 4,
+     "site": "mbtechnology.com",
+     "title": "LayfastSBS",
+     "is_ugc": false,
+     "page": "mbtechnology.com"
+    },
+    {
+     "rank": 5,
+     "site": "ecostarllc.com",
+     "title": "layfastSBS® Underlayment/Base - TU43",
+     "is_ugc": false,
+     "page": "ecostarllc.com"
+    },
+    {
+     "rank": 6,
+     "site": "superarbor.io",
+     "title": "MBTechnology MB TECH LayfastSBS SBS TU-43",
+     "is_ugc": false,
+     "page": "superarbor.io"
+    },
+    {
+     "rank": 7,
+     "site": "facebook",
+     "title": "MB Technology TU43 is one of our favorite underlayment products",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "mbtechnology.com",
+     "title": "layfast-SBS-TU43-TU70-30-Year-limited-material-warranty- ...",
+     "is_ugc": false,
+     "page": "mbtechnology.com"
+    },
+    {
+     "rank": 9,
+     "site": "bestmaterials.com",
+     "title": "layfastSBS - TU43",
+     "is_ugc": false,
+     "page": "bestmaterials.com"
+    },
+    {
+     "rank": 10,
+     "site": "superarbor.io",
+     "title": "MB Technologies Layfast SBS TU-43 Roofing Underlayment",
+     "is_ugc": false,
+     "page": "superarbor.io"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "how to maintain a tile roof": {
+   "keyword": "how to maintain a tile roof",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "youtube",
+     "title": "Top 5 Tips to Maintain Your Tile Roof",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "eagleroofing.com",
+     "title": "How To Properly Clean Your Concrete Tile Roof",
+     "is_ugc": false,
+     "page": "eagleroofing.com"
+    },
+    {
+     "rank": 3,
+     "site": "crownrooftiles.com",
+     "title": "ROOF TILE CARE AND MAINTENANCE",
+     "is_ugc": false,
+     "page": "crownrooftiles.com"
+    },
+    {
+     "rank": 4,
+     "site": "rhodenroofing.com",
+     "title": "Concrete Tile Roof Maintenance Guide for Homeowners",
+     "is_ugc": false,
+     "page": "rhodenroofing.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "How To Properly Clean Your Concrete Tile Roof",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "quora",
+     "title": "What are some tips for maintaining a tile roof?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "aspsuperhome.com",
+     "title": "How Do I Clean My Tile Roof in Florida? Safe Steps",
+     "is_ugc": false,
+     "page": "aspsuperhome.com"
+    },
+    {
+     "rank": 8,
+     "site": "proroofingfl.com",
+     "title": "Top 5 Concrete Tile Roof Maintenance Tips to Prevent Leaks and Extend ...",
+     "is_ugc": false,
+     "page": "proroofingfl.com"
+    },
+    {
+     "rank": 9,
+     "site": "youtube",
+     "title": "How to Maintain a Tile Roof | Perkins Roofing Corp.",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "centralbayroofing.com",
+     "title": "Tile Roof Maintenance: Do This, Not That",
+     "is_ugc": false,
+     "page": "centralbayroofing.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What are the downsides of a tile roof?",
+    "What is the average lifespan of a tiled roof?",
+    "How often do tile roofs need to be cleaned?",
+    "Is it okay to pressure wash a tile roof?",
+    "What is the best way to clean a tile roof?",
+    "How much does it cost to have your roof tiles cleaned?"
+   ],
+   "ai_sources": []
+  },
+  "tile roof underlayment lifespan": {
+   "keyword": "tile roof underlayment lifespan",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "reddit",
+     "title": "How often does tile roof need maintenance? Also how long ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "phoenixroofingandrepair.com",
+     "title": "How Long Does Tile Roof Underlayment Last in Tucson Heat?",
+     "is_ugc": false,
+     "page": "phoenixroofingandrepair.com"
+    },
+    {
+     "rank": 3,
+     "site": "kirkeyroofing.com",
+     "title": "Tile Roof Underlayment: Lifespan & Replacement Signs",
+     "is_ugc": false,
+     "page": "kirkeyroofing.com"
+    },
+    {
+     "rank": 4,
+     "site": "greenbuildermedia.com",
+     "title": "Tile Roofs Can Last 300 Years. What About the Underlayment? .. ...",
+     "is_ugc": false,
+     "page": "greenbuildermedia.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "Phoenix Roof Replacement: Tile vs Shingle Lifespans | TSM Roofing",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "aspsuperhome.com",
+     "title": "How Long Do Tile Roofs Last and When to Replace Them",
+     "is_ugc": false,
+     "page": "aspsuperhome.com"
+    },
+    {
+     "rank": 7,
+     "site": "bogleheads.org",
+     "title": "Roof Underlayment Life Span",
+     "is_ugc": false,
+     "page": "bogleheads.org"
+    },
+    {
+     "rank": 8,
+     "site": "markanthonyconstructionandroofing.com",
+     "title": "Tile Roof Underlayment Lifespan: What Fails First in CA",
+     "is_ugc": false,
+     "page": "markanthonyconstructionandroofing.com"
+    },
+    {
+     "rank": 9,
+     "site": "stephensroofing.net",
+     "title": "Everything You Need to Know About Tile Roof Underlayment",
+     "is_ugc": false,
+     "page": "stephensroofing.net"
+    },
+    {
+     "rank": 10,
+     "site": "servicemasterrestore.com",
+     "title": "Why Roof Underlayment Failure Happens | Phoenix, AZ",
+     "is_ugc": false,
+     "page": "servicemasterrestore.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is the average cost to replace the underlayment on a tile roof?",
+    "What is the 25% rule for roofing?",
+    "How long does roof felt under tiles last?",
+    "What is the longest lasting roof underlayment?",
+    "How long should underlayment last on a tile roof?",
+    "Can you put new roof underlayment over old underlayment?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "how long does a metal roof last": {
+   "keyword": "how long does a metal roof last",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "reddit",
+     "title": "Metal roofing is the only roof type with a 50-70 year service life, exceeds ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "facebook",
+     "title": "How long do metal roofs usually last?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "realestate.usnews.com",
+     "title": "The Pros and Cons of Metal Roofing",
+     "is_ugc": false,
+     "page": "realestate.usnews.com"
+    },
+    {
+     "rank": 4,
+     "site": "englertinc.com",
+     "title": "How Long Does a Metal Roof Last? - Englert Inc.",
+     "is_ugc": false,
+     "page": "englertinc.com"
+    },
+    {
+     "rank": 5,
+     "site": "statefarm.com",
+     "title": "Pros and cons of metal roofs for your home",
+     "is_ugc": false,
+     "page": "statefarm.com"
+    },
+    {
+     "rank": 6,
+     "site": "diy.stackexchange.com",
+     "title": "What's the true longevity of exposed fastener metal roofs?",
+     "is_ugc": false,
+     "page": "diy.stackexchange.com"
+    },
+    {
+     "rank": 7,
+     "site": "forum.nachi.org",
+     "title": "Metal Roof Life Expectancy in Florida - Misc. Discussion",
+     "is_ugc": false,
+     "page": "forum.nachi.org"
+    },
+    {
+     "rank": 8,
+     "site": "youtube",
+     "title": "How Long Does a Metal Roof Last? (Screw Down and Standing Seam)",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "reddit",
+     "title": "Great house, but has metal roof that is 80 years old : r/RealEstate",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "sheffieldmetals.com",
+     "title": "How Long Does a Metal Roof Last?",
+     "is_ugc": false,
+     "page": "sheffieldmetals.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is the biggest problem with metal roofs?",
+    "How much should a 2000 sq ft metal roof cost?",
+    "Do metal roofs increase home value?",
+    "When should a metal roof be replaced?",
+    "What is the average cost of a 1500 sq ft metal roof?",
+    "What is the cheapest time of year to replace a roof?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "wind damage to tile roof": {
+   "keyword": "wind damage to tile roof",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "youtube",
+     "title": "tile roof analysis and wind damage",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "nelsonforensics.com",
+     "title": "Cracking the Code for Wind Distress at Tile Roofs, A Regional Assessment",
+     "is_ugc": false,
+     "page": "nelsonforensics.com"
+    },
+    {
+     "rank": 3,
+     "site": "ams.confex.com",
+     "title": "HAIL DAMAGE TO TILE ROOFING",
+     "is_ugc": false,
+     "page": "ams.confex.com"
+    },
+    {
+     "rank": 4,
+     "site": "haagglobal.com",
+     "title": "ASTM Wind Test on Concrete Roof Tiles",
+     "is_ugc": false,
+     "page": "haagglobal.com"
+    },
+    {
+     "rank": 5,
+     "site": "tileroofing.org",
+     "title": "Durability + Longevity",
+     "is_ugc": false,
+     "page": "tileroofing.org"
+    },
+    {
+     "rank": 6,
+     "site": "eng-tips.com",
+     "title": "Wind damage to roof tile",
+     "is_ugc": false,
+     "page": "eng-tips.com"
+    },
+    {
+     "rank": 7,
+     "site": "c3adjusters.com",
+     "title": "How To Inspect Roof Tiles for Wind Uplift - C3 Group's Public Adjusting",
+     "is_ugc": false,
+     "page": "c3adjusters.com"
+    },
+    {
+     "rank": 8,
+     "site": "everlastroofingandgutters.com",
+     "title": "Spot Storm Damage on a Tile Roof | Stevenson Ranch",
+     "is_ugc": false,
+     "page": "everlastroofingandgutters.com"
+    },
+    {
+     "rank": 9,
+     "site": "youtube",
+     "title": "Kelly Roofing Hidden Wind Damage on Tile Roofs",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "restoremastersllc.com",
+     "title": "Tile Roof Hail Damage: What to Look For (With Pictures)",
+     "is_ugc": false,
+     "page": "restoremastersllc.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Does homeowners insurance cover roof damage due to wind?",
+    "When should a tile roof be replaced?",
+    "What is the average lifespan of a tiled roof?",
+    "What's the average cost to replace a tile roof?",
+    "How much does it cost to replace a tile roof on a 3,000 square-foot house?",
+    "What time of year is the cheapest to replace a roof?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "certainteed roof runner underlayment": {
+   "keyword": "certainteed roof runner underlayment",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "certainteed.com",
+     "title": "RoofRunner",
+     "is_ugc": false,
+     "page": "certainteed.com"
+    },
+    {
+     "rank": 2,
+     "site": "lowes.com",
+     "title": "CertainTeed RoofRunner Roof deck protection 48-in x 250-ft 937.5-sq ft ...",
+     "is_ugc": false,
+     "page": "lowes.com"
+    },
+    {
+     "rank": 3,
+     "site": "homeimprovementsupply.com",
+     "title": "CertainTeed Roof Runner Synthetic Underlayment",
+     "is_ugc": false,
+     "page": "homeimprovementsupply.com"
+    },
+    {
+     "rank": 4,
+     "site": "certainteed.com",
+     "title": "Underlayment",
+     "is_ugc": false,
+     "page": "certainteed.com"
+    },
+    {
+     "rank": 5,
+     "site": "homedepot.com",
+     "title": "Synthetic Roofing Runner 10 sq. ft. Roof Underlayment",
+     "is_ugc": false,
+     "page": "homedepot.com"
+    },
+    {
+     "rank": 6,
+     "site": "certainteed.com",
+     "title": "CertainTeed Launches New RoofRunner® AIR Breathable Roof ...",
+     "is_ugc": false,
+     "page": "certainteed.com"
+    },
+    {
+     "rank": 7,
+     "site": "jdroofs.com",
+     "title": "Technical Data Sheet - RoofRunner",
+     "is_ugc": false,
+     "page": "jdroofs.com"
+    },
+    {
+     "rank": 8,
+     "site": "reddit",
+     "title": "Should I be worried..?? : r/Roofing",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "qxo.com",
+     "title": "CertainTeed Roofing 4 ft x 250 ft 4' x 250' RoofRunner™ High-Performance ...",
+     "is_ugc": false,
+     "page": "qxo.com"
+    },
+    {
+     "rank": 10,
+     "site": "youtube",
+     "title": "Installing CertianTeed Roof Runner",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is RoofRunner underlayment?",
+    "What are the disadvantages of synthetic roof underlayment?",
+    "What is the longest lasting roof underlayment?",
+    "Which is better, 30 lb felt or synthetic underlayment?",
+    "What is the best roofing underlayment?",
+    "What do roofers use to not slip?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0.32316,
-  "checks": 0.23135
+  "checks": 0.27075
  }
 }

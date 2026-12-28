@@ -41432,10 +41432,101 @@
     "What are the signs of a dying refrigerator?"
    ],
    "ai_sources": []
+  },
+  "sub zero refrigerator repair": {
+   "keyword": "sub zero refrigerator repair",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "subzero-wolf.com",
+     "title": "Certified Service Locator | Sub-Zero, Wolf, and Cove Appliances",
+     "is_ugc": false,
+     "page": "subzero-wolf.com"
+    },
+    {
+     "rank": 2,
+     "site": "yelp.com",
+     "title": "TOP 10 BEST Sub Zero Refrigerator Repair in El Paso, TX - (2026 Guide)",
+     "is_ugc": false,
+     "page": "yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "suncityappliancerepair.com",
+     "title": "Sub-Zero Refrigerator Repair in Las Cruces & Southern NM",
+     "is_ugc": false,
+     "page": "suncityappliancerepair.com"
+    },
+    {
+     "rank": 4,
+     "site": "youtube",
+     "title": "SUBZERO APPLIANCE REPAIR",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 5,
+     "site": "mrappliance.com",
+     "title": "Sub-Zero Appliance Repair Services",
+     "is_ugc": false,
+     "page": "mrappliance.com"
+    },
+    {
+     "rank": 6,
+     "site": "subzerovikingwolf.us",
+     "title": "Sub-Zero Viking Wolf Repair | Phoenix & Scottsdale AZ",
+     "is_ugc": false,
+     "page": "subzerovikingwolf.us"
+    },
+    {
+     "rank": 7,
+     "site": "subzerofs.com",
+     "title": "Top Sub Zero Appliance Repair in New Mexico",
+     "is_ugc": false,
+     "page": "subzerofs.com"
+    },
+    {
+     "rank": 8,
+     "site": "fivestarappliancerepairpros.com",
+     "title": "Sub-Zero Appliance Repair Miami, FL | In-Home Service",
+     "is_ugc": false,
+     "page": "fivestarappliancerepairpros.com"
+    },
+    {
+     "rank": 9,
+     "site": "proappliancetechs.com",
+     "title": "Seattle Sub-Zero Repair - ProAppliance Technicians",
+     "is_ugc": false,
+     "page": "proappliancetechs.com"
+    },
+    {
+     "rank": 10,
+     "site": "lowl.net",
+     "title": "Sub-Zero Appliance Repair — Built-In Refrigeration",
+     "is_ugc": false,
+     "page": "lowl.net"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Is it worth repairing a Sub-Zero refrigerator?",
+    "What is the average lifespan of a Sub-Zero refrigerator?",
+    "What are common problems with Sub-Zero refrigerators?",
+    "Can Sub-Zero refrigerators be repaired?",
+    "How much does it cost to fix a Sub-Zero fridge?",
+    "What is the most common cause of refrigerator compressor failure?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0.54768,
-  "checks": 0.3277
+  "checks": 0.33335
  }
 }

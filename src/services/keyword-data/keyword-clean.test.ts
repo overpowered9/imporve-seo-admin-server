@@ -103,6 +103,22 @@ describe('the "another place" filter', () => {
     assert.deepEqual(placesInKeyword('manhattan ks lawyer').map((m) => m.states), [['KS']]);
   });
 
+  test('another country is another place; a name with a US or everyday meaning is not', () => {
+    const austin = createPlaceFilter({ kind: 'towns', towns: ['Austin, Texas'], states: [] });
+    for (const k of ['mba admissions consulting india', 'uk admissions consulting', 'admissions consulting canada', 'tutor in united arab emirates'])
+      assert.equal(austin(k, 'commercial').drop, true, k);
+    for (const k of ['canada goose removal', 'fine china repair', 'turkey fryer'])
+      assert.equal(austin(k, 'commercial').drop, false, k);
+    // A US state is still the state, never the country inside its name.
+    assert.deepEqual(placesInKeyword('new mexico tutoring').map((m) => m.kind), ['state']);
+    assert.deepEqual(placesInKeyword('georgia tech admissions').map((m) => m.kind), ['state']);
+    const nationwide = createPlaceFilter({ kind: 'nationwide', towns: [], states: [] });
+    assert.equal(nationwide('bookkeeper india', 'commercial').drop, true, 'a hire search elsewhere');
+    assert.equal(nationwide('how bookkeeping works in canada', 'informational').drop, false, 'nationwide keeps questions, as for towns');
+    const agency = createPlaceFilter({ kind: 'towns', towns: ['Austin, Texas'], states: [] }, ignoreWordsFor('india travel agency'));
+    assert.equal(agency('india travel agency austin', 'commercial').drop, false, "the business's own words");
+  });
+
   test('statewide: towns in the saved states stay, towns elsewhere go', () => {
     const f = createPlaceFilter({ kind: 'statewide', towns: [], states: ['FL', 'GA'] });
     assert.equal(f('roof repair orlando', 'commercial').drop, false);

@@ -213,10 +213,31 @@ function loadPlaces(): PlaceIndex {
   return placeIndex;
 }
 
+/**
+ * Countries and big cities outside the US, as people type them (benchmark, 28 Dec 2026: a widened
+ * Austin plan kept "mba admissions consulting india", "uk admissions consulting", "admissions
+ * consulting canada"). A search naming one is about somewhere else, exactly like another town.
+ * Left out on purpose, for an everyday or US meaning: georgia, jordan, china, turkey, chile, chad,
+ * jersey, guinea, panama, england ("new england"), london, melbourne, vancouver, ontario.
+ */
+export const FOREIGN_PLACES: ReadonlySet<string> = new Set([
+  'india', 'pakistan', 'bangladesh', 'sri lanka', 'nepal', 'uk', 'united kingdom', 'britain', 'great britain', 'scotland', 'wales', 'ireland',
+  'canada', 'australia', 'new zealand', 'germany', 'france', 'spain', 'italy', 'portugal', 'netherlands', 'belgium', 'switzerland', 'austria',
+  'sweden', 'norway', 'denmark', 'finland', 'poland', 'russia', 'ukraine', 'israel', 'uae', 'united arab emirates', 'saudi arabia', 'qatar',
+  'egypt', 'nigeria', 'kenya', 'south africa', 'ghana', 'philippines', 'indonesia', 'malaysia', 'singapore', 'thailand', 'vietnam', 'japan',
+  'south korea', 'brazil', 'argentina', 'colombia', 'peru', 'mexico', 'dubai', 'toronto', 'sydney', 'mumbai', 'delhi', 'new delhi', 'bangalore',
+  'karachi', 'lahore', 'manila',
+]);
+/** A foreign name followed by one of these is not the place ("canada goose removal"). */
+const FOREIGN_NOT_PLACE_AFTER: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
+  canada: new Set(['goose', 'geese']),
+});
+
 export interface PlaceMention {
   /** As normalised in the keyword: "fort myers". */
   text: string;
-  kind: 'town' | 'state';
+  /** country: outside the US (FOREIGN_PLACES); states is then empty. */
+  kind: 'town' | 'state' | 'country';
   /** USPS codes: the state itself, or every state that has a town of this name (narrowed by a state written next to it). */
   states: string[];
 }
@@ -251,6 +272,11 @@ export function placesInKeyword(keyword: string, ignoreWords: ReadonlySet<string
       const town = towns.get(gram);
       if (asState) {
         out.push({ text: gram, kind: 'state', states: [asState], at: i, end: i + n });
+        used.fill(true, i, i + n);
+        continue;
+      }
+      if (FOREIGN_PLACES.has(gram) && !FOREIGN_NOT_PLACE_AFTER[gram]?.has(tokens[i + n] ?? '')) {
+        out.push({ text: gram, kind: 'country', states: [], at: i, end: i + n });
         used.fill(true, i, i + n);
         continue;
       }
@@ -324,6 +350,8 @@ export function createPlaceFilter(area: PlaceFilterArea, ignoreWords: ReadonlySe
         if (intent && HIRE_INTENTS.has(intent)) return { drop: true, place: m.text };
         continue;
       }
+      // Another country is never in a towns or statewide area.
+      if (m.kind === 'country') return { drop: true, place: m.text };
       if (m.kind === 'state') {
         if (!savedStates.has(m.states[0])) return { drop: true, place: m.text };
         continue;

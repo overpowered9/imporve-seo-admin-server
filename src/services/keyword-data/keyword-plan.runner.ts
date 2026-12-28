@@ -85,7 +85,11 @@ export async function runPlan(planId: number, deps: RunPlanDeps): Promise<void> 
 
     const dataforseo = Number((result.cost_usd + (deps.checkSpent?.() ?? 0)).toFixed(6));
     const ai = result.relevance.cost_usd === null || plan.ai_cost_usd === null ? null : Number((result.relevance.cost_usd + plan.ai_cost_usd).toFixed(6));
-    const stats = { pages: plan.pages.length, checks: plan.checks, check_failures: plan.check_failures, grouping: plan.grouping, keywords: result.items.length + result.near_me.length, competitor_drops: plan.competitor_drops };
+    const stats = {
+      pages: plan.pages.length, checks: plan.checks, check_failures: plan.check_failures, grouping: plan.grouping, keywords: result.items.length + result.near_me.length, competitor_drops: plan.competitor_drops,
+      // The widening of a seed nobody searches (keyword-finder.service.ts); the plan view explains it.
+      ...(result.widened ? { widened: { phrases: result.widened.phrases, added: result.widened.added, usable_before: result.widened.usable_before } } : {}),
+    };
 
     if (plan.pages.length === 0) {
       await store.finish(planId, { status: 'failed', error: NO_PAGES_MESSAGE, dataforseo_cost_usd: dataforseo, ai_cost_usd: ai, stats });
@@ -176,7 +180,34 @@ export interface PlanView {
   credits_charged: number;
   credits_refunded: boolean;
   error: string | null;
+  /** A plain-words note on how the plan was found, when there is something to say (planNote). */
+  note: string | null;
   items: PlanItemView[];
+}
+
+/** Fewer pages than this on a finished plan: the plan says the data was thin rather than padding it. */
+export const SHORT_PLAN_PAGES = 3;
+
+/**
+ * What the user should know about how a finished plan was found: the seed was widened (nobody
+ * searches it in those words), and/or the plan is short because search data is thin. Null otherwise.
+ */
+export function planNote(plan: Pick<PlanRow, 'status' | 'seed' | 'stats'>): string | null {
+  if (plan.status !== 'ready') return null;
+  const stats = (plan.stats ?? {}) as { pages?: number; widened?: { phrases?: string[] } };
+  const parts: string[] = [];
+  const phrases = (stats.widened?.phrases ?? []).slice(0, 3);
+  if (stats.widened) {
+    parts.push(
+      phrases.length
+        ? `Few people search "${plan.seed}" in those words, so this plan also uses the searches people make for it, such as ${phrases.map((p) => `"${p}"`).join(', ')}.`
+        : `Few people search "${plan.seed}" in those words, so this plan also uses related searches people make.`,
+    );
+  }
+  if (typeof stats.pages === 'number' && stats.pages < SHORT_PLAN_PAGES) {
+    parts.push(`There is little search data for this service, so the plan is short (${stats.pages} ${stats.pages === 1 ? 'page' : 'pages'}). Nothing unrelated was added to fill it.`);
+  }
+  return parts.length ? parts.join(' ') : null;
 }
 
 export function planItemView(i: PlanItemRow): PlanItemView {
@@ -210,6 +241,7 @@ export function planView(plan: PlanRow, items: PlanItemRow[]): PlanView {
     credits_charged: plan.credits_charged,
     credits_refunded: plan.credits_refunded,
     error: plan.error,
+    note: planNote(plan),
     items: items.map(planItemView),
   };
 }

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { belongsOn, duplicatePages, scorePlanBench, BENCH_TARGET } from './keyword-plan-bench.js';
+import { belongsOn, duplicatePages, scorePlanBench, BENCH_TARGET, BENCH_THIN_CAP, BENCH_THIN_LIST } from './keyword-plan-bench.js';
 import type { PlanPage } from './keyword-plan.js';
 import type { FinderItem } from './keyword-finder.service.js';
 
@@ -15,16 +15,25 @@ const kw = (keyword: string, demand = 50, over: Partial<FinderItem> = {}): Finde
   keyword, is_seed: false, national_volume: null, local_volume: demand, volume_used: demand, volume_scope: 'local', keyword_difficulty: 10, difficulty_reported: 10,
   intent: 'commercial', opportunity_score: 50, light: 'green', light_label: '', serp: null, reason: '', long_tail: false, relevance: null, estimated_demand: demand, ...over,
 });
+/** Long-tail keywords with no demand: they make a list long enough to judge without moving any score. */
+const longTail = (n: number) => Array.from({ length: n }, (_, i) => kw(`dog grooming question ${i}`, 0, { long_tail: true, light: 'yellow' }));
 const salon = { niche: 'Pet Services', business_type: 'Pet grooming', services: 'dog grooming, cat grooming', description: 'Salon by appointment.' };
 const ignore = new Set(['pet', 'grooming', 'services']);
 
 describe('keyword plan benchmark', () => {
   test('a clean plan for its list scores full marks', () => {
     const pages = [page('pet grooming', { supporting: ['best groomer near me'] }), page('cat grooming', { supporting: ['cat grooming prices'] }), page('dog nail trimming'), page('dog bath'), page('puppy grooming')];
-    const list = [kw('pet grooming'), kw('best groomer near me'), kw('cat grooming'), kw('cat grooming prices'), kw('dog nail trimming'), kw('dog bath'), kw('puppy grooming')];
+    const list = [kw('pet grooming'), kw('best groomer near me'), kw('cat grooming'), kw('cat grooming prices'), kw('dog nail trimming'), kw('dog bath'), kw('puppy grooming'), ...longTail(BENCH_THIN_LIST)];
     const s = scorePlanBench({ pages, list, business: salon, ignoreWords: ignore });
     assert.equal(s.total, 100, JSON.stringify(s.parts));
     assert.ok(BENCH_TARGET <= 100);
+  });
+
+  test('a plan from a search that found almost nothing is capped below the target, and says why', () => {
+    const s = scorePlanBench({ pages: [page('college admissions consulting')], list: [kw('college admissions consulting', 0, { is_seed: true })], business: salon });
+    assert.equal(s.total, BENCH_THIN_CAP);
+    assert.ok(s.total < BENCH_TARGET);
+    assert.match(s.parts.find((p) => p.key === 'coverage')!.notes.join(' '), /found only 1 usable keyword/);
   });
 
   test('plan 4 faults each cost points, with reasons naming the pages', () => {

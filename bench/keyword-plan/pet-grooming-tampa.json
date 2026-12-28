@@ -19489,10 +19489,533 @@
     "What do groomers use to hold dogs still?"
    ],
    "ai_sources": []
+  },
+  "deshedding": {
+   "keyword": "deshedding",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "petco.com",
+     "title": "Dog Deshedding Treatments & Baths",
+     "is_ugc": false,
+     "page": "petco.com"
+    },
+    {
+     "rank": 2,
+     "site": "reddit",
+     "title": "What happens during a deshed vs a bath/brush? : r/doggrooming",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "youtube",
+     "title": "A Complete Guide to Deshedding Dogs at Home",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 4,
+     "site": "furminator.net",
+     "title": "What is deShedding and why should you do it? - FURminator",
+     "is_ugc": false,
+     "page": "furminator.net"
+    },
+    {
+     "rank": 5,
+     "site": "amazon.com",
+     "title": "Best Dog Shedding Tools",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 6,
+     "site": "youtube",
+     "title": "Brushing & Deshedding Tutorials | Demonstrations",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "fur-lab.com",
+     "title": "Hair Today and Gone Tomorrow: The Ultimate Guide to Dog Deshedding",
+     "is_ugc": false,
+     "page": "fur-lab.com"
+    },
+    {
+     "rank": 8,
+     "site": "instagram",
+     "title": "How to do a “deshedding” treatment on your dog. Steps,tools, products ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "blog.groomerschoice.com",
+     "title": "How to Tackle the De-shed",
+     "is_ugc": false,
+     "page": "blog.groomerschoice.com"
+    },
+    {
+     "rank": 10,
+     "site": "petevolution.com",
+     "title": "Deshedding Dog Grooming Treatments for Pets",
+     "is_ugc": false,
+     "page": "petevolution.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 324
+    },
+    {
+     "name": "Scenthound South Tampa",
+     "rating": 4.9,
+     "reviews": 241
+    },
+    {
+     "name": "Health Mutt",
+     "rating": 4.8,
+     "reviews": 1000
+    }
+   ],
+   "questions": [
+    "What does deshedding mean?",
+    "Is deshedding good for your dog?",
+    "How long does deshedding a dog last?",
+    "Can I deshed my dog myself?",
+    "Why do groomers spray dogs with vinegar?",
+    "What do groomers use to deshed?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "fluffy puppy grooming": {
+   "keyword": "fluffy puppy grooming",
+   "organic_count": 10,
+   "shopping_units": 1,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "fluffypuppiesofpinellas.net",
+     "title": "Fluffy Puppies of Pinellas",
+     "is_ugc": false,
+     "page": "fluffypuppiesofpinellas.net"
+    },
+    {
+     "rank": 2,
+     "site": "fluffypuppygrooming.com",
+     "title": "FLUFFY PUPPY GROOMING",
+     "is_ugc": false,
+     "page": "fluffypuppygrooming.com"
+    },
+    {
+     "rank": 3,
+     "site": "booking.moego.pet",
+     "title": "Online booking - Fluffy Puppy",
+     "is_ugc": false,
+     "page": "booking.moego.pet"
+    },
+    {
+     "rank": 4,
+     "site": "m.yelp.com",
+     "title": "FLUFFY PUPPY GROOMING - Updated December 2026",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 5,
+     "site": "fluffypuppymobilesalon.com",
+     "title": "Fluffy Puppy Mobile Salon",
+     "is_ugc": false,
+     "page": "fluffypuppymobilesalon.com"
+    },
+    {
+     "rank": 6,
+     "site": "facebook",
+     "title": "Fluffy Puppy Mobile Pet Salon | Webster MN",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "fluffypuppygroom.com",
+     "title": "Fluffy Puppy Grooming — Dog Grooming in Pasadena & Glendora",
+     "is_ugc": false,
+     "page": "fluffypuppygroom.com"
+    },
+    {
+     "rank": 8,
+     "site": "mapquest.com",
+     "title": "Fluffy Puppy Grooming, 37602 Phelps Rd, Zephyrhills, FL 33541, US",
+     "is_ugc": false,
+     "page": "mapquest.com"
+    },
+    {
+     "rank": 9,
+     "site": "indyfluffypuppy.com",
+     "title": "The Fluffy Puppy",
+     "is_ugc": false,
+     "page": "indyfluffypuppy.com"
+    },
+    {
+     "rank": 10,
+     "site": "facebook",
+     "title": "Fluffy Puppies of Pinellas | Largo FL",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Fluffy Puppy Grooming",
+     "rating": 5,
+     "reviews": 16
+    },
+    {
+     "name": "Fluffy puppies dog grooming",
+     "rating": 5,
+     "reviews": 10
+    },
+    {
+     "name": "Fluffy Puppies of Pinellas Inc.",
+     "rating": 4.5,
+     "reviews": 183
+    }
+   ],
+   "questions": [
+    "At what age should a puppy go to a groomer?",
+    "What is the 7 7 7 rule for puppies?",
+    "How much do you tip a $70 dog groomer pet?",
+    "How do groomers get my dog so fluffy?",
+    "Why do groomers spray dogs with vinegar?",
+    "What is the hardest dog breed to groom?"
+   ],
+   "ai_sources": []
+  },
+  "hound dog grooming": {
+   "keyword": "hound dog grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "scenthound.com",
+     "title": "Scenthound South Tampa: Monthly Hygiene & Dog Grooming Services",
+     "is_ugc": false,
+     "page": "scenthound.com"
+    },
+    {
+     "rank": 2,
+     "site": "thehoundloungefl.com",
+     "title": "Welcome to The Hound Lounge at lakewood ranch",
+     "is_ugc": false,
+     "page": "thehoundloungefl.com"
+    },
+    {
+     "rank": 3,
+     "site": "facebook",
+     "title": "The Hound Dog | Grand Rapids MI",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 4,
+     "site": "m.yelp.com",
+     "title": "THE HAIRY HOUND - Updated December 2026 - 82 Reviews",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 5,
+     "site": "clearwaterdoggroomer.com",
+     "title": "Dog Grooming Clearwater, FL | The Hairy Hound",
+     "is_ugc": false,
+     "page": "clearwaterdoggroomer.com"
+    },
+    {
+     "rank": 6,
+     "site": "thehoundhairdresser.com",
+     "title": "Home | The Hound Hairdresser - Streamwood's #1 Dog Groomer",
+     "is_ugc": false,
+     "page": "thehoundhairdresser.com"
+    },
+    {
+     "rank": 7,
+     "site": "instagram",
+     "title": "The Hound Dog (@thehounddoggr) · Grand Rapids, MI",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "woofgangsouthtampa.com",
+     "title": "Woof Gang Bakery & Grooming South Tampa: Pet Food Supply Store ...",
+     "is_ugc": false,
+     "page": "woofgangsouthtampa.com"
+    },
+    {
+     "rank": 9,
+     "site": "houndsdowntownsalon.com",
+     "title": "Best Dog Grooming In Bartow, FL | Hounds Downtown",
+     "is_ugc": false,
+     "page": "houndsdowntownsalon.com"
+    },
+    {
+     "rank": 10,
+     "site": "mapquest.com",
+     "title": "Scruff to Buff Dog Grooming, 7402 W Henry Ave, Tampa, FL 33615, US",
+     "is_ugc": false,
+     "page": "mapquest.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Scenthound South Tampa",
+     "rating": 4.9,
+     "reviews": 241
+    },
+    {
+     "name": "Howling Hounds Dog Grooming",
+     "rating": 5,
+     "reviews": 110
+    },
+    {
+     "name": "The Hairy Hound - Pet Grooming, Clearwater FL",
+     "rating": 4.7,
+     "reviews": 202
+    }
+   ],
+   "questions": [
+    "How much do you tip a $70 dog groomer pet?",
+    "What is the hardest dog breed to groom?",
+    "What is the average price to have a dog groomed?",
+    "Why do groomers squeeze glands?",
+    "Can I empty my dog's glands myself?",
+    "What comes out when dog glands are expressed?"
+   ],
+   "ai_sources": []
+  },
+  "puppy cut grooming": {
+   "keyword": "puppy cut grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 3,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "pawradisepet.co",
+     "title": "Puppy Cut for Dogs: What It Is, Lengths & Upkeep",
+     "is_ugc": false,
+     "page": "pawradisepet.co"
+    },
+    {
+     "rank": 2,
+     "site": "youtube",
+     "title": "What Is a Puppy Cut? (Step-by-Step Dog Grooming Guide)",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "puppycutgrooming.com",
+     "title": "Puppy Cut Grooming | Schedule Your Pet's Grooming Now",
+     "is_ugc": false,
+     "page": "puppycutgrooming.com"
+    },
+    {
+     "rank": 4,
+     "site": "rover.com",
+     "title": "What Is a True Puppy Cut? Read This Before You Ask for One",
+     "is_ugc": false,
+     "page": "rover.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "How To Do A Puppy Haircut (At Home)",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "facebook",
+     "title": "What is a puppy cut and how to style it?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "puppycutsalon.com",
+     "title": "Puppycut Salon | dog grooming and hair dye | 5806 Watt Avenue, North ...",
+     "is_ugc": false,
+     "page": "puppycutsalon.com"
+    },
+    {
+     "rank": 8,
+     "site": "pupsncuts.com",
+     "title": "Pups \"N\" Cuts Spa Grooming & Day Care",
+     "is_ugc": false,
+     "page": "pupsncuts.com"
+    },
+    {
+     "rank": 9,
+     "site": "paragonpetschool.com",
+     "title": "What Do Clients Mean When They Ask for a Puppy Cut?",
+     "is_ugc": false,
+     "page": "paragonpetschool.com"
+    },
+    {
+     "rank": 10,
+     "site": "wholepetpros.com",
+     "title": "The Puppy Cut",
+     "is_ugc": false,
+     "page": "wholepetpros.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 324
+    },
+    {
+     "name": "Woof Gang Bakery & Grooming South Tampa",
+     "rating": 4.8,
+     "reviews": 580
+    },
+    {
+     "name": "Pups N Cuts Spa Grooming & Day Care",
+     "rating": 4.8,
+     "reviews": 210
+    }
+   ],
+   "questions": [
+    "What is a puppy cut in grooming?",
+    "What's the difference between a puppy cut and a teddy bear cut?",
+    "When should a puppy get their first hair cut?",
+    "What is the 7 7 7 rule for puppies?",
+    "Can I leave my 9 week old puppy alone for 2 hours?",
+    "What month is hardest with a puppy?"
+   ],
+   "ai_sources": []
+  },
+  "dogs that don t need grooming": {
+   "keyword": "dogs that don t need grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "reddit",
+     "title": "Came here for a little advice (I'm not a groomer!). What dog breeds need ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "akc.org",
+     "title": "Dog Breeds That Require Minimal Grooming",
+     "is_ugc": false,
+     "page": "akc.org"
+    },
+    {
+     "rank": 3,
+     "site": "foundersgreen.com",
+     "title": "10 Popular Low-Maintenance Dog Breeds Perfect for Busy Owners",
+     "is_ugc": false,
+     "page": "foundersgreen.com"
+    },
+    {
+     "rank": 4,
+     "site": "reddit",
+     "title": "Easiest grooming non-shedding breeds : r/dogs",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 5,
+     "site": "thesprucepets.com",
+     "title": "20 Low-Maintenance Short-Haired Dog Breeds You'll Love",
+     "is_ugc": false,
+     "page": "thesprucepets.com"
+    },
+    {
+     "rank": 6,
+     "site": "purina.com",
+     "title": "All Low-Shedding Dog Breeds",
+     "is_ugc": false,
+     "page": "purina.com"
+    },
+    {
+     "rank": 7,
+     "site": "puppydreamslr.com",
+     "title": "Low-Maintenance Dog Breeds for Busy Lives",
+     "is_ugc": false,
+     "page": "puppydreamslr.com"
+    },
+    {
+     "rank": 8,
+     "site": "watsonsfriends.com",
+     "title": "Low Maintenance Dogs: Easy Care Breeds to Love",
+     "is_ugc": false,
+     "page": "watsonsfriends.com"
+    },
+    {
+     "rank": 9,
+     "site": "youtube",
+     "title": "Top 10 Best Low Maintenance Small Dogs 101",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "facebook",
+     "title": "8 Dog Breeds That Require Minimal Grooming",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Which dog needs the least grooming?",
+    "What is the 7-7-7 rule for dogs?",
+    "What is the most low maintenance dog?",
+    "What words do dogs hear best?",
+    "Why not hug your dog?",
+    "What is a dog boop?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
   }
  },
  "cost_usd": {
   "search": 0,
-  "checks": 0.1069
+  "checks": 0.13515
  }
 }

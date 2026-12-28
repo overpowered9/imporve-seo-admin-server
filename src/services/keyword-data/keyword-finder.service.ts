@@ -19,7 +19,7 @@
  *   recommend  — a short shortlist for one post, each row carrying the sentence that explains it.
  */
 import type { DataForSeoCallResult, DataForSeoClient, DfsAdsSearchVolumeItem, DfsKeywordOverviewResult } from './dataforseo.client.js';
-import { isAdsKeywordAcceptable } from './dataforseo.client.js';
+import { ADS_MAX_SEEDS_FOR_IDEAS, isAdsKeywordAcceptable } from './dataforseo.client.js';
 import { normalizeKeyword, normalizeLanguageCode, type KeywordIntent } from './keyword-data.types.js';
 import { normalizeDifficulty, normalizeIntent, normalizeVolume } from './normalize.js';
 import { createFirmNameFilter, createPlaceFilter, ignoreWordsFor, mergeVariants, type PlaceFilterArea } from './keyword-clean.js';
@@ -36,6 +36,7 @@ import type { SerpSignal } from './serp-signal.service.js';
 import { hasBusinessContext, type BusinessContext, type RelevanceRun } from './keyword-relevance.js';
 import { nearMeMatcher, NEAR_ME_TERMS_DEFAULT } from './keyword-near-me.js';
 import { knownVolume } from './keyword-scoring.js';
+import type { SuggestWordings } from './keyword-wordings.js';
 
 export type FinderMode = 'list' | 'recommend';
 
@@ -107,6 +108,19 @@ export const FINDER_DEFAULTS = Object.freeze({
   planLimit: 1000,
   /** Labs keyword_overview takes at most 700 keywords per request. */
   overviewBatch: 700,
+  /**
+   * Keyword plans (28 Dec 2026): a search left with fewer usable keywords than this after the free
+   * cleaning is widened once (see `widen_thin_seed`). Every working benchmark case returns hundreds.
+   */
+  widenBelow: 30,
+  /**
+   * At most this many keywords join from the widening, most searched first: they all go to the
+   * relevance check (~$0.02 for 600 on Haiku), which decides. 200 let a listed service's
+   * off-topic ideas (job interviews, by volume) take every place before the check (case 7B).
+   */
+  widenMax: 600,
+  /** At most this many of the business's listed services are used as extra starting phrases. */
+  widenServices: 5,
 });
 
 export interface FinderItem {
@@ -152,6 +166,20 @@ export interface FinderItem {
   found_by?: 'labs' | 'google_ideas' | 'both';
   /** Step 3: the same search worded another way, merged into this row (same figures, same words). */
   variants?: string[];
+  /** Found by widening a seed that led nowhere (`widen_thin_seed`), not by the seed itself. */
+  widened?: true;
+}
+
+/** What widening a dead-end seed did (`widen_thin_seed`). */
+export interface FinderWidening {
+  /** Kept-before count that triggered it (usable keywords after the free cleaning). */
+  usable_before: number;
+  /** The starting phrases actually used: the business's services, and wordings with real search figures. */
+  phrases: string[];
+  /** Keywords that joined the list (before the relevance check). */
+  added: number;
+  /** DataForSEO spend of the widening (also inside cost_usd). */
+  cost_usd: number;
 }
 
 /**
@@ -254,6 +282,8 @@ export interface FinderResult {
    * Never given the paid first-page check (D11).
    */
   near_me: FinderItem[];
+  /** Set when the search was widened (keyword plans only); absent or null otherwise. */
+  widened?: FinderWidening | null;
 }
 
 export interface FinderDeps {
@@ -273,6 +303,8 @@ export interface FinderDeps {
   ideas?: {
     adsKeywordsForKeywords: (p: { keywords: string[]; location_code: number; language_code: string }) => Promise<DataForSeoCallResult<DfsAdsSearchVolumeItem>>;
   };
+  /** Keyword plans: everyday wordings of a dead-end seed (keyword-wordings.ts). Absent → services and the phrase search only. */
+  wordings?: SuggestWordings;
 }
 
 export interface DiscoverParams {
@@ -323,6 +355,13 @@ export interface DiscoverParams {
   business?: BusinessContext;
   /** Change 4: the near-me word list. Default NEAR_ME_TERMS_DEFAULT; an empty list turns the split off. */
   near_me_terms?: readonly string[];
+  /**
+   * Keyword plans only (28 Dec 2026). When fewer than FINDER_DEFAULTS.widenBelow keywords survive the
+   * free cleaning, look once more from the business's listed services, the everyday wordings of the
+   * seed that have real search figures, and the searches containing the seed phrase. Everything found
+   * goes through the same place, firm-name and relevance checks. Off for the plugin and admin Finder.
+   */
+  widen_thin_seed?: boolean;
 }
 
 /** The sentence under the traffic light. Plain words, no jargon, never implies data we lack. */
@@ -362,7 +401,7 @@ export function reasonFor(item: Omit<FinderItem, 'reason' | 'light_label' | 'lon
 }
 
 export function createKeywordFinderService(deps: FinderDeps) {
-  const { labs, geo, serp, relevance, nearMeTerms, ideas, log = (l: string) => console.log(l) } = deps;
+  const { labs, geo, serp, relevance, nearMeTerms, ideas, wordings, log = (l: string) => console.log(l) } = deps;
 
   async function discover(params: DiscoverParams): Promise<FinderResult> {
     const mode: FinderMode = params.mode ?? 'list';
@@ -530,14 +569,15 @@ export function createKeywordFinderService(deps: FinderDeps) {
     const firmCheck = createFirmNameFilter(params.competitor_names ?? [], ignoreWords);
     const cleaned = { other_place: 0, firm_name: 0, variants_merged: 0 };
     const clean: string[] = [];
-    for (const k of candidates) {
+    /** The free checks for one keyword; a drop is recorded in `excluded`. */
+    const passesFree = (k: string): boolean => {
       const intent = national.get(k)?.intent ?? null;
       if (k !== seed && placeCheck) {
         const p = placeCheck(k, intent);
         if (p.drop) {
           cleaned.other_place += 1;
           excluded.push(excludedRow(k, 'other_place', { customer_search: false, reason: `Names a place outside the service area (${p.place})`, source: 'rule' }));
-          continue;
+          return false;
         }
       }
       if (k !== seed) {
@@ -545,10 +585,126 @@ export function createKeywordFinderService(deps: FinderDeps) {
         if (f.drop) {
           cleaned.firm_name += 1;
           excluded.push(excludedRow(k, 'firm_name', { customer_search: false, reason: f.firm ? `Searches for one firm (${f.firm})` : 'Searches for one firm', source: 'rule' }));
-          continue;
+          return false;
         }
       }
-      clean.push(k);
+      return true;
+    };
+    for (const k of candidates) if (passesFree(k)) clean.push(k);
+
+    // ---- 1a+. Keyword plans: a seed that leads nowhere is widened, once (widen_thin_seed). ----
+    // Before the relevance check and the local figures, so both are spent on the widened list.
+    // Nothing found here skips a check: every keyword goes through passesFree and the relevance check.
+    let widened: FinderWidening | null = null;
+    const widenedSet = new Set<string>();
+    if (params.widen_thin_seed && clean.length < FINDER_DEFAULTS.widenBelow) {
+      const before = cost;
+      // A starting phrase passes the same free checks as a keyword: one naming another place or a
+      // firm is never searched from.
+      const usablePhrase = (k: string) => k !== seed && isAdsKeywordAcceptable(k) && !placeCheck?.(k, null).drop && !firmCheck(k, null).drop;
+      const services = servicePhrases(params.business?.services).filter(usablePhrase).slice(0, FINDER_DEFAULTS.widenServices);
+      let proposed: string[] = [];
+      if (wordings && hasBusinessContext(params.business)) {
+        try {
+          const w = await wordings(seed, params.business!);
+          if (w.cost_usd === null) aiCost = null;
+          else if (aiCost !== null) aiCost += w.cost_usd;
+          proposed = w.phrases.filter((k) => usablePhrase(k) && !services.includes(k));
+        } catch (err) {
+          log(`[keyword-finder] wordings for "${seed}" failed, widening without them: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      // Figures for the services and the proposed wordings: a wording without real searches is dropped.
+      if (services.length || proposed.length) {
+        try {
+          const ov = await labs.keywordOverview({ keywords: [...services, ...proposed], location_code: country, language_code: language });
+          cost += ov.cost;
+          breakdown.labs_overview += ov.cost;
+          for (const r of ov.result ?? []) for (const item of r?.items ?? []) absorb(item?.keyword, item);
+        } catch (err) {
+          log(`[keyword-finder] figures for the widening phrases failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      const searched = (k: string) => (national.get(k)?.volume ?? 0) > 0;
+      // Google's ideas start from the services as the business wrote them and the proposed wordings
+      // people really search. A service like "interview preparation" also brings back other
+      // people's searches (job interviews); the relevance check drops those, and the cap below is
+      // wide enough that they cannot crowd out the business's own (case 7B, 28 Dec 2026).
+      const phrases = [...services, ...proposed.filter(searched)];
+      const found: Array<{ k: string; vol: number | null; by: 'labs' | 'google_ideas' }> = [...services, ...proposed].filter(searched).map((k) => ({ k, vol: national.get(k)?.volume ?? null, by: 'labs' as const }));
+      if (ideas && phrases.length) {
+        try {
+          const got = await ideas.adsKeywordsForKeywords({ keywords: phrases.slice(0, ADS_MAX_SEEDS_FOR_IDEAS), location_code: params.google_ideas?.location_code ?? country, language_code: language });
+          cost += got.cost;
+          breakdown.ads_ideas! += got.cost;
+          for (const r of got.result ?? []) {
+            const k = normalizeKeyword(r?.keyword);
+            if (k && isAdsKeywordAcceptable(k)) found.push({ k, vol: normalizeVolume(r?.search_volume), by: 'google_ideas' });
+          }
+        } catch (err) {
+          log(`[keyword-finder] Google's ideas for the widening failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      // Searches containing the seed, and containing each shorter part of it ("college admissions"
+      // for "college admissions consulting"): a plain lookup, the same every run, unlike the model's
+      // wordings. On 28 Dec 2026 the seed itself had 28 such searches; "college admissions" had
+      // 14,570, "college admissions counselor" (1,900 a month) among them.
+      if (labs.keywordSuggestions) {
+        const containing = [seed, ...seedParts(seed).filter(usablePhrase)];
+        for (const phrase of containing) {
+          try {
+            const s = await labs.keywordSuggestions({ keyword: phrase, location_code: country, language_code: language, limit: phrase === seed ? 100 : 200 });
+            cost += s.cost;
+            breakdown.labs_related += s.cost;
+            for (const r of s.result ?? []) {
+              for (const item of r?.items ?? []) {
+                absorb(item?.keyword, item);
+                const k = normalizeKeyword(item?.keyword);
+                if (k) found.push({ k, vol: national.get(k)?.volume ?? null, by: 'labs' });
+              }
+            }
+          } catch (err) {
+            log(`[keyword-finder] searches containing "${phrase}" failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      }
+      // New keywords only, most searched first, capped: they all go to the relevance check.
+      const known = new Set(candidates);
+      const seen = new Set<string>();
+      const fresh = found
+        .filter((f) => !known.has(f.k) && !seen.has(f.k) && (seen.add(f.k), true))
+        .sort((a, b) => (b.vol ?? -1) - (a.vol ?? -1))
+        .slice(0, FINDER_DEFAULTS.widenMax);
+      // Labs' national figures for Google's ideas, as in step 1c.
+      const unmeasured = fresh.filter((f) => !national.has(f.k)).map((f) => f.k);
+      if (unmeasured.length) {
+        try {
+          for (let at = 0; at < unmeasured.length; at += FINDER_DEFAULTS.overviewBatch) {
+            const ov = await labs.keywordOverview({ keywords: unmeasured.slice(at, at + FINDER_DEFAULTS.overviewBatch), location_code: country, language_code: language });
+            cost += ov.cost;
+            breakdown.labs_overview += ov.cost;
+            for (const r of ov.result ?? []) for (const item of r?.items ?? []) absorb(item?.keyword, item);
+          }
+        } catch (err) {
+          log(`[keyword-finder] Labs figures for the widening failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      let added = 0;
+      for (const f of fresh) {
+        if (!national.has(f.k)) national.set(f.k, { volume: null, difficulty: null, intent: null });
+        candidates.push(f.k);
+        widenedSet.add(f.k);
+        foundBy.set(f.k, f.by);
+        if (passesFree(f.k)) {
+          clean.push(f.k);
+          added += 1;
+        }
+      }
+      widened = { usable_before: clean.length - added, phrases, added, cost_usd: Number((cost - before).toFixed(6)) };
+      log(
+        `[keyword-finder] seed="${seed}" widened: ${widened.usable_before} usable, phrases=${JSON.stringify(phrases)} ` +
+          `proposed=${JSON.stringify(proposed.map((k) => `${k}=${national.get(k)?.volume ?? 'none'}`))} added=${added} cost_usd=${widened.cost_usd}`,
+      );
     }
 
     let keywords = clean;
@@ -697,6 +853,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
       if (variants) row.variants = variants;
       const fb = foundBy.get(keyword);
       if (fb) row.found_by = fb;
+      if (widenedSet.has(keyword)) row.widened = true;
       if (nat.cpc !== undefined) row.cpc = nat.cpc;
       return row;
     });
@@ -832,6 +989,7 @@ export function createKeywordFinderService(deps: FinderDeps) {
       excluded,
       cleaned,
       near_me: nearMe,
+      ...(params.widen_thin_seed ? { widened } : {}),
       cost_usd: Number(cost.toFixed(6)),
       cost_breakdown: {
         labs_related: Number(breakdown.labs_related.toFixed(6)),
@@ -845,6 +1003,27 @@ export function createKeywordFinderService(deps: FinderDeps) {
   }
 
   return { discover };
+}
+
+/**
+ * The shorter parts of a seed of three or more words, for "searches containing": the seed less its
+ * last word and less its first ("college admissions consulting" → "college admissions",
+ * "admissions consulting"). Two words at least; a two-word seed has none.
+ */
+export function seedParts(seed: string): string[] {
+  const w = normalizeKeyword(seed).split(' ').filter(Boolean);
+  if (w.length < 3) return [];
+  return [...new Set([w.slice(0, -1).join(' '), w.slice(1).join(' ')])];
+}
+
+/** The business's listed services as search phrases: "college list building, application essay help" → two. */
+export function servicePhrases(services: string | undefined | null): string[] {
+  const out: string[] = [];
+  for (const part of (services ?? '').split(/[,;\n|]+/)) {
+    const k = normalizeKeyword(part);
+    if (k && k.length >= 3 && !out.includes(k)) out.push(k);
+  }
+  return out;
 }
 
 function isCountry(step: GeoStep, countryCode: number): boolean {

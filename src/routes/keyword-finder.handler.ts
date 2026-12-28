@@ -244,6 +244,8 @@ export interface DiscoverCall {
   business?: { niche?: string; business_type?: string; services?: string; description?: string };
   /** Change 4: the near-me word list (absent → the service's list). */
   near_me_terms?: readonly string[];
+  /** Keyword plans only: widen a seed that leads nowhere (keyword-finder.service.ts). The Finders never set it. */
+  widen_thin_seed?: boolean;
 }
 
 const NOT_CONFIGURED = {

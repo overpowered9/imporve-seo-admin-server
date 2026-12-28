@@ -14,7 +14,8 @@ import { ADS_DEFAULT_TIMEOUT_MS, createDataForSeoClient } from './dataforseo.cli
 import { createGeoService, type GeoService } from './keyword-geo.service.js';
 import { createKeywordFinderService } from './keyword-finder.service.js';
 import { createSerpSignalService } from './serp-signal.service.js';
-import { liveRelevanceCheck } from './keyword-relevance.default.js';
+import { liveRelevanceCheck, relevanceModel } from './keyword-relevance.default.js';
+import { createWordingSuggester } from './keyword-wordings.js';
 import { nearMeTermsFromEnv } from './keyword-near-me.js';
 
 const FINDER_TIMEOUT_MS = Math.max(ADS_DEFAULT_TIMEOUT_MS, 30_000);
@@ -70,6 +71,8 @@ export function getKeywordFinderService() {
     nearMeTerms: nearMeTermsFromEnv(),
     // Step 4: Google's own keyword ideas, asked where the business is.
     ideas: getClient(),
+    // Keyword plans: everyday wordings of a seed nobody searches (used only with widen_thin_seed).
+    wordings: createWordingSuggester({ model: relevanceModel() }),
   });
   return finderSingleton;
 }

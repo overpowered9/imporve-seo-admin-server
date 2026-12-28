@@ -414,6 +414,21 @@ describe('buildPlan', () => {
     assert.deepEqual(plan.pages[0].supporting, ['groomer']);
   });
 
+  test('a widened search: the page is built around the searched wording, the unsearched seed supports it', async () => {
+    const same = { has_local_pack: true, top: Array.from({ length: 10 }, (_, i) => site(`s${i}.com`, { page: `s${i}.com/same` })) };
+    const items = () => [
+      item('college admissions consulting', { intent: 'commercial', is_seed: true, national_volume: null, local_volume: null, volume_used: null, estimated_demand: null }),
+      item('college admissions counselor', { intent: 'commercial', national_volume: 1900, volume_used: 40, estimated_demand: 40 }),
+    ];
+    const widened = await buildPlan({ ...result(items()), widened: { usable_before: 1, phrases: ['college admissions counselor'], added: 1, cost_usd: 0.1 } }, AREA, { check: async (k) => signal(k, same), log: () => {} });
+    assert.equal(widened.pages.length, 1);
+    assert.equal(widened.pages[0].main_keyword, 'college admissions counselor');
+    assert.deepEqual(widened.pages[0].supporting, ['college admissions consulting']);
+    // Not widened: the seed stays the main, as before, whatever its figures.
+    const plain = await buildPlan(result(items()), AREA, { check: async (k) => signal(k, same), log: () => {} });
+    assert.equal(plain.pages[0].main_keyword, 'college admissions consulting');
+  });
+
   test('articles are kept when service pages would fill the plan', async () => {
     const services = Array.from({ length: PLAN_DEFAULTS.maxPages + 5 }, (_, i) => item(`roof service ${i}`, { intent: 'commercial', estimated_demand: 500 }));
     const questions = Array.from({ length: 8 }, (_, i) => item(`how to fix roof problem ${i}`, { estimated_demand: 10 }));

@@ -143,6 +143,8 @@ export async function planInputs(deps: Pick<KeywordPlanSiteDeps, 'geo' | 'nearMe
       serp_check: 'off',
       business: body.business,
       near_me_terms: deps.nearMeTerms?.(),
+      // A service named in words nobody searches is looked for again (plans only; the Finders never widen).
+      widen_thin_seed: true,
     },
     planArea: planAreaFor(body.country_iso, area, resolved.label, body.state_hint),
     ignoreWords: ignoreWordsFor(body.seed, body.business?.niche, body.business?.business_type),

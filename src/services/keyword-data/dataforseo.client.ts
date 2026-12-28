@@ -217,6 +217,15 @@ export interface RelatedKeywordsParams {
   depth?: number;
 }
 
+/** dataforseo_labs/google/keyword_suggestions/live: searches that contain the seed phrase. */
+export interface KeywordSuggestionsParams {
+  keyword: string;
+  location_code: number;
+  language_code: string;
+  /** Max keywords returned (DataForSEO caps at 1000). */
+  limit?: number;
+}
+
 export interface SearchIntentParams {
   keywords: string[];
   language_code: string;
@@ -226,6 +235,11 @@ export interface DataForSeoClient {
   keywordOverview(params: KeywordOverviewParams): Promise<DataForSeoCallResult<DfsKeywordOverviewResult>>;
   relatedKeywords(params: RelatedKeywordsParams): Promise<DataForSeoCallResult<DfsRelatedKeywordsResult>>;
   searchIntent(params: SearchIntentParams): Promise<DataForSeoCallResult<DfsSearchIntentResult>>;
+  /**
+   * Searches containing the seed phrase ("… reviews", "… near me"). Items have the overview shape.
+   * Optional: only keyword plans widen a thin search with it (keyword-finder.service.ts).
+   */
+  keywordSuggestions?(params: KeywordSuggestionsParams): Promise<DataForSeoCallResult<DfsKeywordOverviewResult>>;
 }
 
 // ---------- Google SERP (Content v3 search data lookup) ----------
@@ -363,6 +377,7 @@ export const LABS_ENDPOINTS = Object.freeze({
   keyword_overview: '/dataforseo_labs/google/keyword_overview/live',
   related_keywords: '/dataforseo_labs/google/related_keywords/live',
   search_intent: '/dataforseo_labs/google/search_intent/live',
+  keyword_suggestions: '/dataforseo_labs/google/keyword_suggestions/live',
 });
 
 export type LabsEndpointKey = keyof typeof LABS_ENDPOINTS;
@@ -707,6 +722,18 @@ export function createDataForSeoClient(
         include_serp_info: false,
         include_clickstream_data: false,
         order_by: ['keyword_data.keyword_info.search_volume,desc'],
+      });
+    },
+    keywordSuggestions(params) {
+      return call<DfsKeywordOverviewResult>('keyword_suggestions', {
+        keyword: params.keyword,
+        location_code: params.location_code,
+        language_code: params.language_code,
+        limit: params.limit ?? 100,
+        include_seed_keyword: false,
+        include_serp_info: false,
+        include_clickstream_data: false,
+        order_by: ['keyword_info.search_volume,desc'],
       });
     },
     searchIntent(params) {

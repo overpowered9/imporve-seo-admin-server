@@ -44125,10 +44125,103 @@
     "What breed of dog gets diabetes the most?"
    ],
    "ai_sources": []
+  },
+  "braided beef gullet": {
+   "keyword": "braided beef gullet",
+   "organic_count": 10,
+   "shopping_units": 1,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "jackandpup.com",
+     "title": "Braided Gullet - 6 Inch",
+     "is_ugc": false,
+     "page": "jackandpup.com"
+    },
+    {
+     "rank": 2,
+     "site": "rawdogchews.com",
+     "title": "10\" Braided Beef Gullet Sticks",
+     "is_ugc": false,
+     "page": "rawdogchews.com"
+    },
+    {
+     "rank": 3,
+     "site": "bestbullysticks.com",
+     "title": "6-Inch Standard Braided Gullet Sticks (25 Pack)",
+     "is_ugc": false,
+     "page": "bestbullysticks.com"
+    },
+    {
+     "rank": 4,
+     "site": "jrpetproducts.com",
+     "title": "Braided Beef Gullet",
+     "is_ugc": false,
+     "page": "jrpetproducts.com"
+    },
+    {
+     "rank": 5,
+     "site": "mikaandsammys.com",
+     "title": "Beef Gullet Braid",
+     "is_ugc": false,
+     "page": "mikaandsammys.com"
+    },
+    {
+     "rank": 6,
+     "site": "thenaturaldogcompany.com",
+     "title": "12\" Braided Beef Gullets - Tuesday's Natural Dog Company",
+     "is_ugc": false,
+     "page": "thenaturaldogcompany.com"
+    },
+    {
+     "rank": 7,
+     "site": "petfood.express",
+     "title": "Fog City Pet 6\" Beef Gullet Braid Dog Chew Treat",
+     "is_ugc": false,
+     "page": "petfood.express"
+    },
+    {
+     "rank": 8,
+     "site": "tuesdaysnaturaldogcompany.com",
+     "title": "6\" Braided Beef Gullets (Bulk) — WHOLESALE",
+     "is_ugc": false,
+     "page": "tuesdaysnaturaldogcompany.com"
+    },
+    {
+     "rank": 9,
+     "site": "kppetsupply.com",
+     "title": "6\" Braided Beef Gullets",
+     "is_ugc": false,
+     "page": "kppetsupply.com"
+    },
+    {
+     "rank": 10,
+     "site": "valuepetsupplies.com",
+     "title": "ValueBull Beef Jerky Gullet Braids for Dogs, Thick 6 Inch, 25 Count Bulk Pack",
+     "is_ugc": false,
+     "page": "valuepetsupplies.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Are beef gullet chews good for dogs?",
+    "What is a beef gullet?",
+    "Is beef gullet the same as bully stick?",
+    "Do people eat beef gullets?",
+    "What is a pork gullet?",
+    "Why do people eat beef tongue?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
   }
  },
  "cost_usd": {
   "search": 0.40008,
-  "checks": 0.26555
+  "checks": 0.2712
  }
 }

@@ -264,9 +264,17 @@ export function matchNumbered(sent: string[], answer: NumberedAnswer): { judged:
   return { judged, missing: sent.filter((k) => !judged.has(k)), ignored };
 }
 
+/**
+ * Services and description are part of the key when given (28 Dec 2026): a verdict made without
+ * them ("mba admissions consulting" is a fine search for an educational consultant) was served to a
+ * business that says it only helps high school students. A business without either keeps exactly
+ * the key it had, so its saved verdicts stay valid.
+ */
 export function relevanceCacheKey(ctx: BusinessContext, keyword: string, promptVersion: string): string {
   const n = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return createHash('sha256').update(JSON.stringify([n(ctx.niche), n(ctx.business_type), normalizeKeyword(keyword), promptVersion]), 'utf8').digest('hex');
+  const parts: string[] = [n(ctx.niche), n(ctx.business_type), normalizeKeyword(keyword), promptVersion];
+  if (n(ctx.services) || n(ctx.description)) parts.push(n(ctx.services), n(ctx.description));
+  return createHash('sha256').update(JSON.stringify(parts), 'utf8').digest('hex');
 }
 
 export function createMemoryRelevanceCache(): RelevanceCache {
