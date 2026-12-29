@@ -38,3 +38,26 @@ test('fixtures: no search data or research call; stage plan returns the plan wit
   assert.equal(plannerInputs.length, 1, 'fixed plan: the case study\'s Planner output, no call');
   assert.equal(fixed.plan.body_questions.length, 4);
 });
+
+test('plan_page: its searches and questions lead the Planner\'s search data, its local details reach the Writer', async () => {
+  const plannerInputs: any[] = [];
+  const generated: any[] = [];
+  const deps = {
+    searchData: async () => { throw new Error('no'); },
+    title: async () => { throw new Error('no'); },
+    research: async () => { throw new Error('no'); },
+    planner: async (input: any) => { plannerInputs.push(input); return { output: { ...CASE_STUDY_1.plan }, cost_usd: 0, messages: { system: 'S', user: 'P' }, prompt: { label: 'p' }, keyword_data: null } as any; },
+    generate: async (input: any) => { generated.push(input); return { messages: { system: 'S', user: 'U' } } as any; },
+  };
+  const plan_page = { supporting: ['chair yoga santa fe'], questions: ['Is chair yoga good for seniors?'], local_details: ['Name the area: Santa Fe, NM'] };
+  await runTestChain({ ...PARAMS, anything_else: 'Keep it short.', plan_page }, deps);
+  const sd = plannerInputs[0].search_data;
+  assert.deepEqual(sd.related_searches[0], { text: 'chair yoga santa fe', scope: 'local' });
+  assert.deepEqual(sd.people_also_ask[0], { text: 'Is chair yoga good for seniors?', scope: 'local' });
+  assert.ok(sd.people_also_ask.length > 1, 'the live questions stay after the plan\'s');
+  assert.equal(generated[0].anything_else, 'Local details to include where they fit naturally: Name the area: Santa Fe, NM.\nKeep it short.');
+  // Without a plan page nothing changes.
+  await runTestChain({ ...PARAMS, anything_else: 'Keep it short.' }, deps);
+  assert.equal(generated[1].anything_else, 'Keep it short.');
+  assert.notDeepEqual(plannerInputs[1].search_data.related_searches?.[0], { text: 'chair yoga santa fe', scope: 'local' });
+});

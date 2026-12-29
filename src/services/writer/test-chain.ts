@@ -30,6 +30,7 @@ import type { RankingHeadingsResult } from '../search-data/ranking-headings.js';
 import { CASE_STUDY_1 } from '../content-v3/benchmark/case-study-1.js';
 import type { ArticleV3Input, ArticleV3Result } from './article.js';
 import type { PointOfView } from './user-message.js';
+import { planPageInstruction, withPlanPage, type PlanPageBrief } from '../content-v3/plan-page.js';
 
 export interface TestChainParams {
   seed_keyword: string;
@@ -63,6 +64,11 @@ export interface TestChainParams {
   fixtures?: 'case-study-1';
   /** With fixtures: 'fixed' uses the case study's Planner output, 'live' runs the Planner. */
   plan_mode?: 'live' | 'fixed';
+  /**
+   * A keyword plan page (admin "Write this page"): its searches and questions lead the search data,
+   * its local details join anything_else. See content-v3/plan-page.ts.
+   */
+  plan_page?: PlanPageBrief;
 }
 
 export interface PlanState {
@@ -96,10 +102,11 @@ async function planPart(p: TestChainParams, deps: TestChainDeps, timings: Record
   const sdReq: SearchDataRequest = { seed_keyword: p.seed_keyword, language: p.language, reach: p.reach, target_town: town, not_about_location: p.reach === 'local' && !town };
 
   let s = t();
-  const sd: SearchDataResult = fx
+  const looked: SearchDataResult = fx
     ? { block: fx.search_data as SearchDataInput, meta: { mode: 'local', location_used: 'Santa Fe, NM', national_fallback: false, town_resolution: { status: 'not_needed' }, keyword_town: null, town_mismatch: null, calls: [], counts: { titles: 1, questions: 4, related: 4 }, local_domains: [...fx.local_domains], cost_usd: 0, ms: 0 } }
     : await deps.searchData(sdReq);
   timings.search_data = t() - s;
+  const sd: SearchDataResult = p.plan_page ? { ...looked, block: withPlanPage(looked.block, p.plan_page, p.reach === 'local' ? 'local' : 'national') } : looked;
 
   let title = (p.title ?? '').trim();
   let titleStep: TitleStepResult | null = null;
@@ -251,7 +258,7 @@ export async function runTestChain(p: TestChainParams, deps: TestChainDeps) {
     tone: p.tone,
     cta: p.cta,
     post_answers: p.post_answers?.filter((a) => a && a.answer?.trim()),
-    anything_else: p.anything_else,
+    anything_else: planPageInstruction(p.plan_page, p.anything_else),
     pins: p.pins,
     history: [],
     rng: p.seed !== undefined ? mulberry32(p.seed) : undefined,

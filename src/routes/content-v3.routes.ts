@@ -62,6 +62,7 @@ import {
   type BlueprintOverrides,
 } from '../services/content-blueprint.js';
 import { seedV3Prompts } from '../services/prompt-seed.v3.js';
+import { parsePlanPage } from '../services/content-v3/plan-page.js';
 import { requireAdmin } from '../middleware/adminAuth.middleware.js';
 import { sanitizeCustomInstruction } from '../services/generation-history.js';
 import keywordDataRoutes from './content-v3-keyword-data.routes.js';
@@ -476,6 +477,8 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
   if (error) return res.status(400).json({ success: false, error });
   const pins = parseBlueprintPins(req.body?.blueprint_pins);
   if (pins.error) return res.status(400).json({ success: false, error: pins.error });
+  // Keyword plans: the page this article is written for (its searches, questions, local details).
+  const planPage = parsePlanPage(req.body?.plan_page);
 
   const prof = params!.business_profile ?? {};
   const reach: 'local' | 'nationwide' = prof.is_local === false ? 'nationwide' : 'local';
@@ -527,6 +530,7 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
         anything_else: (typeof req.body?.anything_else === 'string' && req.body.anything_else.trim() ? req.body.anything_else.trim().slice(0, 1000) : params!.custom_instruction) || undefined,
         pins: pins.pins,
         seed,
+        plan_page: planPage,
       },
       {
         searchData: (q) => lookupSearchData(q, liveSearchDataDeps()),
@@ -606,7 +610,7 @@ router.post('/article/test', requireAdmin, async (req: Request, res: Response) =
           linked_sources: a.linked_sources,
         },
       },
-      metadata: { method: 'claude-v3', timings: { ...r.timings, ...a.timings }, cost: { ...a.cost, title: r.step_cost.title, planner: r.step_cost.planner, research: r.research.cost_usd }, prompt_version: a.prompt_version, model: a.model, totalTime: Date.now() - start },
+      metadata: { method: 'claude-v3', timings: { ...r.timings, ...a.timings }, cost: { ...a.cost, title: r.step_cost.title, planner: r.step_cost.planner, research: r.research.cost_usd }, prompt_version: a.prompt_version, model: a.model, totalTime: Date.now() - start, ...(planPage ? { plan_page: { supporting: planPage.supporting.length, questions: planPage.questions.length, local_details: planPage.local_details.length } } : {}) },
     });
   } catch (e) {
     console.error('❌ [v3] test chain error:', e);
