@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAN_PAGE_LIMITS, parsePlanPage, planPageInstruction, withPlanPage } from './plan-page.js';
+import { PLAN_PAGE_LIMITS, PLAN_PAGE_WRITER_SEARCHES, parsePlanPage, planPageCoverage, planPageFromItem, planPageInstruction, withPlanPage } from './plan-page.js';
+import { createMemoryPlanStore } from '../../models/keyword-plans.js';
 
 test('parsePlanPage: bounded, trimmed, drops plan-level advice; empty â†’ undefined', () => {
   assert.equal(parsePlanPage(undefined), undefined);
@@ -27,8 +28,41 @@ test('withPlanPage: plan items first, duplicates of live data dropped, no page â
   assert.deepEqual(none, { related_searches: [{ text: 'a', scope: 'national' }], people_also_ask: [] });
 });
 
-test('planPageInstruction: local details first, then the user\'s own text', () => {
+test('planPageInstruction: the page\'s searches, then local details, then the user\'s own text', () => {
   assert.equal(planPageInstruction(undefined, ' x '), 'x');
   assert.equal(planPageInstruction(undefined, ''), undefined);
   assert.equal(planPageInstruction({ supporting: [], questions: [], local_details: ['a', 'b'] }), 'Local details to include where they fit naturally: a; b.');
+  const full = planPageInstruction({ supporting: Array.from({ length: 20 }, (_, i) => `kw ${i}`), questions: ['q?'], local_details: ['Tampa'] }, 'Own text.')!.split('\n');
+  assert.equal(full.length, 3);
+  assert.match(full[0], /^This page is also the answer to these searches: kw 0; kw 1;.*kw 11\. Cover each one/);
+  assert.ok(!full[0].includes('kw 12'), `at most ${PLAN_PAGE_WRITER_SEARCHES} searches`);
+  assert.match(full[0], /Never list them as keywords/);
+  assert.equal(full[1], 'Local details to include where they fit naturally: Tampa.');
+  assert.equal(full[2], 'Own text.');
+});
+
+test('planPageCoverage: a search counts when its meaningful words are in the article (word forms folded)', () => {
+  assert.equal(planPageCoverage(undefined, '<p>x</p>'), null);
+  const page = { supporting: ['tankless water heater repair', 'water heaters near me', 'boiler installation cost'], questions: [], local_details: [] };
+  const c = planPageCoverage(page, '<h2>Repairing a tankless water heater</h2><p>Most water heater jobs&nbsp;take a day.</p>')!;
+  assert.equal(c.supporting, 3);
+  assert.equal(c.covered, 2);
+  assert.deepEqual(c.missing, ['boiler installation cost']);
+});
+
+test('planPageFromItem: a saved page as the brief (outline = its questions); only its owner can read it', async () => {
+  assert.equal(planPageFromItem(null), undefined);
+  assert.deepEqual(
+    planPageFromItem({ supporting: ['roof leak repair'], outline: ['How long does a roof last?'], local_details: ['Name the area: Tampa, FL', 'Link to this page from every article in the plan'] }),
+    { supporting: ['roof leak repair'], questions: ['How long does a roof last?'], local_details: ['Name the area: Tampa, FL'] },
+  );
+  const store = createMemoryPlanStore();
+  const id = await store.create({ user_id: 3, website_id: 7, seed: 'roof repair', country_iso: 'us', service_area: {}, area_label: 'Tampa, FL', business: null, credits_charged: 0, rank_location_code: null });
+  await store.saveItems(id, [{
+    page_type: 'service', main_keyword: 'roof repair', supporting: ['roof leak repair'], demand_label: 'Steady', demand: 50, demand_measured: true, chance: 0.5, score: 1,
+    score_parts: { demand: 50, intent: 1, chance: 0.5, customer_value: 1, adjustments: 1 }, outline: ['How long does a roof last?'], local_details: [], map_firms: [], ai_summary: false, checked: true,
+  }]);
+  const { items } = (await store.get(id, { user_id: 3 }))!;
+  assert.deepEqual(planPageFromItem(await store.itemForUser(items[0].id, 3))?.supporting, ['roof leak repair']);
+  assert.equal(await store.itemForUser(items[0].id, 4), null, 'another user\'s page is not read');
 });

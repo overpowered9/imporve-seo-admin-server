@@ -46,7 +46,7 @@ afterEach(async () => {
   await a?.close();
 });
 
-async function start(opts: { env?: NodeJS.ProcessEnv; titles?: Array<string | Error>; sd?: CachedSearchData } = {}) {
+async function start(opts: { env?: NodeJS.ProcessEnv; titles?: Array<string | Error>; sd?: CachedSearchData; planPage?: (userId: number, id: number) => Promise<any> } = {}) {
   const store = createMemoryContentV3Store();
   const inputs: TitleStepInput[] = [];
   const logs: string[] = [];
@@ -65,6 +65,7 @@ async function start(opts: { env?: NodeJS.ProcessEnv; titles?: Array<string | Er
     locations: staticLocationIndexProvider(INDEX),
     env: opts.env ?? ON,
     log: (l) => logs.push(l),
+    ...(opts.planPage ? { planPage: opts.planPage } : {}),
   });
   app = await startTestApp([['/api/v1/content-v3', router]]);
   return { app, store, inputs, logs };
@@ -197,7 +198,7 @@ const RESEARCH_OK: SessionResearch = {
   status: 'ok', attempts: 1, cost_usd: 0.03, ms: 1, prompt_version: 'r', request_meta: { domain_filter: [], user_location: null, effort: 'low', model: null, max_steps: null },
 };
 
-async function startApprove(opts: { planner?: Array<PlannerStepOutput | Error>; research?: SessionResearch; session?: Record<string, unknown>; headings?: any } = {}) {
+async function startApprove(opts: { planner?: Array<PlannerStepOutput | Error>; research?: SessionResearch; session?: Record<string, unknown>; headings?: any; planPage?: (userId: number, id: number) => Promise<any> } = {}) {
   const store = createMemoryContentV3Store();
   if (opts.session) await store.mergeSession(5, 9, KEY, opts.session);
   const plannerInputs: PlannerStepInput[] = [];
@@ -224,6 +225,7 @@ async function startApprove(opts: { planner?: Array<PlannerStepOutput | Error>; 
       return plannerResult(p);
     },
     ...(opts.headings ? { rankingHeadings: async () => opts.headings } : {}),
+    ...(opts.planPage ? { planPage: opts.planPage } : {}),
     locations: staticLocationIndexProvider(INDEX),
     env: ON,
     log: (l) => logs.push(l),
@@ -369,6 +371,45 @@ describe('POST /wizard/approve (W3, P1–P5, G2)', () => {
     assert.equal(bad.body.message, 'Please write or generate a title first.');
     const ok = await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, title: 'Roof care tips for spring' }, PLUGIN_HEADERS);
     assert.match(ok.body.data.title_notes[0], /does not use any words/);
+  });
+});
+
+describe('"Write this page" from a keyword plan', () => {
+  const PAGE = { supporting: ['water heater repair cost', 'tankless water heater repair'], questions: ['How long does a water heater last?'], local_details: ['Mention Española and Santa Fe'] };
+  const owner = async (userId: number, id: number) => (userId === 5 && id === 77 ? PAGE : undefined);
+
+  test('title: the page\'s supporting searches and questions come first in the search data; other users\' pages are not read', async () => {
+    const asked: Array<[number, number]> = [];
+    const { app, inputs, logs } = await start({ planPage: async (u, id) => { asked.push([u, id]); return owner(u, id); } });
+    const r = await app.post('/api/v1/content-v3/wizard/title', { ...BODY, plan_item_id: 77 }, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.deepEqual(asked, [[5, 77]], 'looked up for the signed-in user, by id only');
+    assert.deepEqual(inputs[0].search_data?.related_searches?.map((x) => x.text), PAGE.supporting);
+    assert.deepEqual(inputs[0].search_data?.people_also_ask?.map((x) => x.text), PAGE.questions);
+    assert.equal(inputs[0].search_data?.related_searches?.[0].scope, 'local');
+    assert.equal(inputs[0].search_data?.ranking_titles?.length, 1, 'the live data stays');
+    assert.match(logs.join('\n'), /plan_item=77 supporting=2 questions=1 local=1/);
+
+    const other = await app.post('/api/v1/content-v3/wizard/title', { ...BODY, plan_item_id: 78 }, PLUGIN_HEADERS);
+    assert.equal(other.status, 200);
+    assert.deepEqual(inputs[1].search_data?.related_searches, [], 'not this user\'s page: live data alone');
+  });
+
+  test('title: without a page id, or when the page cannot be read, the step runs as before', async () => {
+    const { app, inputs } = await start({ planPage: async () => { throw new Error('db down'); } });
+    assert.equal((await app.post('/api/v1/content-v3/wizard/title', { ...BODY, plan_item_id: 77 }, PLUGIN_HEADERS)).status, 200);
+    assert.equal((await app.post('/api/v1/content-v3/wizard/title', BODY, PLUGIN_HEADERS)).status, 200);
+    assert.deepEqual(inputs.map((i) => i.search_data?.related_searches), [[], []]);
+    assert.equal((await app.post('/api/v1/content-v3/wizard/title', { ...BODY, plan_item_id: -1 }, PLUGIN_HEADERS)).status, 400);
+  });
+
+  test('approve: Research is asked the page\'s questions too; the Planner gets the page\'s searches first', async () => {
+    const { app, plannerInputs, researchReqs } = await startApprove({ planPage: owner });
+    const r = await app.post('/api/v1/content-v3/wizard/approve', { ...APPROVE, plan_item_id: 77 }, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.deepEqual(researchReqs[0].people_also_ask.map((x: any) => x.text), ['How long does a water heater last?', 'How much is it?']);
+    assert.deepEqual(plannerInputs[0].search_data?.related_searches?.map((x) => x.text), PAGE.supporting);
+    assert.deepEqual(plannerInputs[0].search_data?.people_also_ask?.map((x) => x.text), ['How long does a water heater last?', 'How much is it?']);
   });
 });
 

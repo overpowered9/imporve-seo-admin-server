@@ -80,6 +80,8 @@ export interface PlanStore {
   markPublished(itemId: number, scope: { website_id: number }, url: string, rankTargetId: number | null): Promise<PlanItemRow | null>;
   /** Running plans older than this (a restart killed them). */
   stale(olderThanMs: number): Promise<PlanRow[]>;
+  /** One page of a plan this user owns (the article chain reads its searches); null when not theirs. */
+  itemForUser(itemId: number, userId: number): Promise<PlanItemRow | null>;
   /** The page an article was written for (the plugin knows the article, not the page). */
   itemByGeneration(generationId: number, scope: { website_id: number }): Promise<number | null>;
   /** The whole search behind the plan (migration 032): every keyword, ranked, and what was left out. */
@@ -239,6 +241,10 @@ export function createMemoryPlanStore(now: () => Date = () => new Date()): PlanS
       f.item.status = status;
       return true;
     },
+    async itemForUser(itemId, userId) {
+      const f = findItem(itemId);
+      return f && f.plan.user_id === userId ? { ...f.item } : null;
+    },
     async linkGeneration(itemId, userId, generationId) {
       const f = findItem(itemId);
       if (!f || f.plan.user_id !== userId) return false;
@@ -381,6 +387,12 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
         RETURNING i.*`;
       return rows.length ? itemFromRow(rows[0]) : null;
     },
+    async itemForUser(itemId, userId) {
+      const rows = await db`
+        SELECT i.* FROM keyword_plan_items i JOIN keyword_plans p ON p.id = i.plan_id
+        WHERE i.id = ${itemId} AND p.user_id = ${userId} LIMIT 1`;
+      return rows.length ? itemFromRow(rows[0]) : null;
+    },
     async itemByGeneration(generationId, scope) {
       const rows = await db`
         SELECT i.id FROM keyword_plan_items i JOIN keyword_plans p ON p.id = i.plan_id
@@ -450,7 +462,7 @@ export function createFallbackPlanStore(log: (l: string) => void = (l) => consol
     saveSearch, getSearch,
     create: wrap('create'), setStage: wrap('setStage'), saveItems: wrap('saveItems'), finish: wrap('finish'), markRefunded: wrap('markRefunded'),
     get: wrap('get'), list: wrap('list'), setItemStatus: wrap('setItemStatus'), linkGeneration: wrap('linkGeneration'),
-    markPublished: wrap('markPublished'), stale: wrap('stale'), itemByGeneration: wrap('itemByGeneration'),
+    markPublished: wrap('markPublished'), stale: wrap('stale'), itemByGeneration: wrap('itemByGeneration'), itemForUser: wrap('itemForUser'),
   };
 }
 

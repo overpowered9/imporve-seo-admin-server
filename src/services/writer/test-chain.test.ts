@@ -55,7 +55,8 @@ test('plan_page: its searches and questions lead the Planner\'s search data, its
   assert.deepEqual(sd.related_searches[0], { text: 'chair yoga santa fe', scope: 'local' });
   assert.deepEqual(sd.people_also_ask[0], { text: 'Is chair yoga good for seniors?', scope: 'local' });
   assert.ok(sd.people_also_ask.length > 1, 'the live questions stay after the plan\'s');
-  assert.equal(generated[0].anything_else, 'Local details to include where they fit naturally: Name the area: Santa Fe, NM.\nKeep it short.');
+  assert.match(generated[0].anything_else, /^This page is also the answer to these searches: chair yoga santa fe\. /);
+  assert.equal(generated[0].anything_else.split('\n').slice(1).join('\n'), 'Local details to include where they fit naturally: Name the area: Santa Fe, NM.\nKeep it short.');
   // Without a plan page nothing changes.
   await runTestChain({ ...PARAMS, anything_else: 'Keep it short.' }, deps);
   assert.equal(generated[1].anything_else, 'Keep it short.');

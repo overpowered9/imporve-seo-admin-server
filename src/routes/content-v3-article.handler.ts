@@ -18,6 +18,7 @@
  *
  * Pure handler with injected dependencies; content-v3.routes.ts does the live wiring.
  */
+import { planPageCoverage, planPageInstruction, type PlanPageBrief } from '../services/content-v3/plan-page.js';
 import { randomUUID } from 'node:crypto';
 import { Router, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
@@ -120,6 +121,8 @@ export interface ContentV3ArticleDeps {
   insertGeneration: (row: GenerationRow) => Promise<number | null>;
   /** Keyword plans: the article written for a plan page. Best-effort: a failure never touches the article. */
   linkPlanItem?: (userId: number, planItemId: number, generationId: number | null) => Promise<void>;
+  /** Keyword plans: the page this user owns, as the brief; its local details reach the Writer (plan-page.ts). */
+  planPage?: (userId: number, planItemId: number) => Promise<PlanPageBrief | undefined>;
   /** B-3: the run ledger (migration 024). Absent or unavailable → the in-process lock only. */
   runs?: RunsStore;
   /** B-3: the whole request's budget; below the plugin's 600 s timeout. Default 480 s. */
@@ -397,6 +400,8 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
 
         // C9: the blueprint keeps the last 20 posts of the article's type, so read enough rows to find them.
         const history = historyFor(await store.recentPosts(userId, websiteId ?? 0, 100));
+        // A plan page that cannot be read never stops the article: the Writer gets the user's text alone.
+        const planPage = b.plan_item_id && deps.planPage ? await deps.planPage(userId, b.plan_item_id).catch(() => undefined) : undefined;
         // Found 27 Nov: research is stored only when it succeeds, so after a title change whose
         // research failed the session still holds the OLD title's facts. Use research only when its
         // key is the approved title's.
@@ -434,7 +439,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             cta: { text: b.cta_text, url: b.cta_url || undefined, phone: b.cta_phone },
             post_answers: b.owner_answers?.filter((x) => x.answer),
             toc_pref: b.toc_pref,
-            anything_else: b.anything_else,
+            anything_else: planPageInstruction(planPage, b.anything_else),
             history,
             meta_on_approve: b.meta_on_approve,
           },
@@ -444,6 +449,9 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
         const r = await withDeadline(Promise.race([generation, stopped]), Math.max(1_000, deadlineAt - now()) + DEADLINE_GRACE_MS);
         shutdownHooks.delete(stop);
         const processing = now() - started;
+        // "Write this page": how many of the page's supporting searches the article covers (admin measure).
+        const coverage = planPageCoverage(planPage, r.content);
+        if (coverage) log(`[content-v3] article run=${b.session_key} plan_item=${b.plan_item_id} supporting covered=${coverage.covered}/${coverage.supporting}`);
 
         const generationId = await deps.insertGeneration({
           user_id: userId,
@@ -466,6 +474,7 @@ export function createContentV3ArticleRouter(deps: ContentV3ArticleDeps): Router
             repair: { ran: r.repair.ran, status: r.repair.status, kept: r.repair.kept, failures: r.repair.failures.map((f) => f.check), not_fixed: r.repair.not_fixed },
             owner_answers: r.owner_answers,
             billed: { action, variant, cost },
+            ...(coverage ? { plan_page: coverage } : {}),
           },
           processing_time_ms: processing,
           target_key: b.session_key,

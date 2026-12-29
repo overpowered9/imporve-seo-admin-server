@@ -62,7 +62,7 @@ import {
   type BlueprintOverrides,
 } from '../services/content-blueprint.js';
 import { seedV3Prompts } from '../services/prompt-seed.v3.js';
-import { parsePlanPage } from '../services/content-v3/plan-page.js';
+import { parsePlanPage, planPageFromItem, type PlanPageBrief } from '../services/content-v3/plan-page.js';
 import { requireAdmin } from '../middleware/adminAuth.middleware.js';
 import { sanitizeCustomInstruction } from '../services/generation-history.js';
 import keywordDataRoutes from './content-v3-keyword-data.routes.js';
@@ -120,6 +120,11 @@ const researchRequestSchema = z.object({
   /** Run the search data lookup first and feed its questions and local domains in. */
   run_search_data: z.boolean().optional(),
 });
+
+
+/** "Write this page" from a keyword plan: the page, if this user owns it, as the article chain's brief. */
+const livePlanPage = async (userId: number, planItemId: number): Promise<PlanPageBrief | undefined> =>
+  planPageFromItem(await livePlanStore().itemForUser(planItemId, userId));
 
 const router = Router();
 
@@ -229,6 +234,7 @@ router.use(
     linkPlanItem: async (userId, itemId, generationId) => {
       await livePlanStore().linkGeneration(itemId, userId, generationId);
     },
+    planPage: livePlanPage,
     disclaimerKeys: liveDisclaimerKeys,
     runs: lazyRuns,
     ready: v3TablesReady,
@@ -306,6 +312,7 @@ router.use(
     ready: v3TablesReady,
     titleDeadlineMs: contentV3Config().titleDeadlineMs,
     approveDeadlineMs: contentV3Config().approveDeadlineMs,
+    planPage: livePlanPage,
   }),
 );
 

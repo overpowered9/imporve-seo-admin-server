@@ -37,6 +37,7 @@ import type { RankingHeadingsResult } from '../services/search-data/ranking-head
 import { detectTownInKeyword, parseTown } from '../services/search-data/towns.js';
 import { isLocalPost } from '../services/search-data/search-data.service.js';
 import type { PlannerStepInput, PlannerStepOutput, PlannerStepResult } from '../services/content-v3-steps/planner.step.js';
+import { withPlanPage, type PlanPageBrief } from '../services/content-v3/plan-page.js';
 import type { ResearchRequest } from '../services/research/research.service.js';
 import { toResearchInput } from '../services/research/research.service.js';
 import type { SessionResearch } from '../services/research/research.default.js';
@@ -71,6 +72,8 @@ export const wizardTitleSchema = z.object({
   regenerate: z.boolean().optional(),
   /** Bulk sends the most items the CHOSEN size holds, so a title never needs a larger size. */
   max_list_items: z.number().int().min(1).max(MAX_LIST_ITEMS_CAP).optional(),
+  /** "Write this page" from a keyword plan: the page whose searches this article serves (031). */
+  plan_item_id: z.number().int().positive().optional(),
 });
 
 export type WizardTitleRequest = z.infer<typeof wizardTitleSchema>;
@@ -107,6 +110,8 @@ export const approveSchema = z.object({
     .optional(),
   /** Bulk: the project this article belongs to, stored with its post history row (B5). */
   bulk_batch: z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/).optional(),
+  /** "Write this page" from a keyword plan: the page whose searches this article serves (031). */
+  plan_item_id: z.number().int().positive().optional(),
 });
 
 type Ids = { userId: number; websiteId: number; sessionKey: string | null };
@@ -134,6 +139,12 @@ export interface ContentV3WizardDeps {
   /** B-3: request budgets below the plugin's waits (240 s title, 420 s approve). */
   titleDeadlineMs?: number;
   approveDeadlineMs?: number;
+  /**
+   * A keyword plan page this user owns, as the chain's brief (plan-page.ts). Its supporting searches
+   * and questions go first into the search data the Title, Research and Planner steps read.
+   * Unset, not theirs, or empty: the steps run as before.
+   */
+  planPage?: (userId: number, planItemId: number) => Promise<PlanPageBrief | undefined>;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
   now?: () => number;
@@ -168,6 +179,18 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
   router.use(runContext);
   const pass: RequestHandler = (_req, _res, next) => next();
   const allowance = (step: 'title' | 'town_check' | 'approve') => (deps.freeStepGuard ? deps.freeStepGuard(step) : pass);
+  // A plan page that cannot be read never stops the article: the steps run on the live data alone.
+  const pageFor = async (userId: number, planItemId: number | undefined, label: string): Promise<PlanPageBrief | undefined> => {
+    if (!planItemId || !deps.planPage) return undefined;
+    try {
+      const page = await deps.planPage(userId, planItemId);
+      log(`[content-v3] ${label} plan_item=${planItemId} ${page ? `supporting=${page.supporting.length} questions=${page.questions.length} local=${page.local_details.length}` : 'not found or empty'}`);
+      return page;
+    } catch (err) {
+      log(`[content-v3] ${label} plan_item=${planItemId} could not be read: ${err instanceof Error ? err.message.slice(0, 160) : String(err)}`);
+      return undefined;
+    }
+  };
 
   router.post('/wizard/title', deps.auth, requireV3, deps.rateLimit, allowance('title'), async (req: AuthenticatedRequest, res: Response) => {
     const parsed = wizardTitleSchema.safeParse(req.body);
@@ -193,6 +216,8 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         state_hint: b.state_hint,
       });
 
+      const planPage = await pageFor(userId, b.plan_item_id, `title run=${b.session_key}`);
+      const block = withPlanPage(sd.block, planPage, local ? 'local' : 'national');
       const session = (await store.getSession(userId, websiteId, b.session_key)) ?? {};
       const kw = normKey(b.seed_keyword);
       const titlesState = session.titles as { keyword?: string; list?: string[] } | undefined;
@@ -211,7 +236,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         // posts name no place unless the keyword does (the prompt's LOCATION rules).
         target_town: local ? parseTown(b.target_town ?? '').town || undefined : undefined,
         featured_service: b.featured_service,
-        search_data: sd.block ?? undefined,
+        search_data: block ?? undefined,
         max_list_items: b.max_list_items ?? MAX_LIST_ITEMS,
         previous_titles,
         use_keyword_data: b.use_keyword_data,
@@ -356,6 +381,8 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         state_hint: b.state_hint,
       });
       cost = addCost(cost, 'search_data', sd.cached ? 0 : sd.meta.cost_usd);
+      const planPage = await pageFor(userId, b.plan_item_id, `approve run=${b.session_key}`);
+      const block = withPlanPage(sd.block, planPage, local ? 'local' : 'national');
 
       // 2.1: the ranking headings run beside Research (no extra wait); the Planner gets both.
       const headingsP = deps.rankingHeadings
@@ -370,7 +397,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         featured_service: b.featured_service,
         reach: b.reach,
         target_town: town,
-        people_also_ask: sd.block?.people_also_ask ?? [],
+        people_also_ask: block?.people_also_ask ?? [],
         local_domains: sd.meta.local_domains,
         state_hint: b.state_hint,
       }, { deadlineAt: researchDeadlineAt });
@@ -393,7 +420,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         business_description: b.business_description,
         stand_out: b.stand_out,
         proof: b.proof,
-        search_data: sd.block ?? undefined,
+        search_data: block ?? undefined,
         ranking_headings: headings?.pages,
         research: researchInput,
         size_options: DEFAULT_SIZE_OPTIONS,
@@ -416,7 +443,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         // P4: the article can still be generated. R7: the failed attempts' spend still counts.
         cost = addCost(cost, 'planner', err.cost_usd);
         fallback = true;
-        plan = fallbackPlan({ seedKeyword: b.seed_keyword, title: check.title, minimumSize: minimum_size, searchData: sd.block });
+        plan = fallbackPlan({ seedKeyword: b.seed_keyword, title: check.title, minimumSize: minimum_size, searchData: block });
         log(`[content-v3] planner fallback run=${b.session_key} attempts=${err.attempts.length} type=${plan.article_type} size=${plan.post_size}`);
       }
 

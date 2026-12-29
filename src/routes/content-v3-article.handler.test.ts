@@ -44,7 +44,7 @@ afterEach(async () => {
   await a?.close();
 });
 
-async function start(opts: { env?: NodeJS.ProcessEnv; session?: Record<string, unknown> | null; generate?: (i: ArticleV3Input) => Promise<ArticleV3Result>; regen?: boolean; reserveOk?: boolean; disclaimerKeys?: string[]; runs?: RunsStore; deadlineMs?: number; refundFails?: boolean; quota?: QuotaStore; rateLimit?: RequestHandler; ready?: () => Promise<boolean>; generateMeta?: (seed: string, html: string, o: { runId: string }) => Promise<MetaResult> } = {}) {
+async function start(opts: { env?: NodeJS.ProcessEnv; session?: Record<string, unknown> | null; generate?: (i: ArticleV3Input) => Promise<ArticleV3Result>; regen?: boolean; reserveOk?: boolean; disclaimerKeys?: string[]; runs?: RunsStore; deadlineMs?: number; refundFails?: boolean; quota?: QuotaStore; rateLimit?: RequestHandler; ready?: () => Promise<boolean>; generateMeta?: (seed: string, html: string, o: { runId: string }) => Promise<MetaResult>; planPage?: (userId: number, id: number) => Promise<any>; linked?: Array<[number, number, number | null]> } = {}) {
   const store = createMemoryContentV3Store();
   if (opts.session !== null) await store.mergeSession(7, 3, KEY, opts.session ?? SESSION);
   const events: string[] = [];
@@ -86,6 +86,8 @@ async function start(opts: { env?: NodeJS.ProcessEnv; session?: Record<string, u
     rateLimit: opts.rateLimit,
     ready: opts.ready,
     generateMeta: opts.generateMeta,
+    ...(opts.planPage ? { planPage: opts.planPage } : {}),
+    ...(opts.linked ? { linkPlanItem: async (u: number, i: number, g: number | null) => { opts.linked!.push([u, i, g]); } } : {}),
   });
   app = await startTestApp([['/api/v1/content-v3', router]]);
   return { app, store, events, rows, inputs, logs };
@@ -113,6 +115,25 @@ describe('POST /content-v3/article', () => {
     assert.equal(posts[0].fingerprint, 'abc123');
     assert.deepEqual(posts[0].headings, ['H1', 'H2']);
     assert.match(logs.join('\n'), /\[content-v3\] cost run=iseo_tk_\w+ search_data=0\.0043 title=0\.0150 planner=0\.0350 writer=0\.2100 cleanup=0\.0500 repair=0\.0000 meta=0\.0100 total=0\.3243/);
+  });
+
+  test('"Write this page": the plan page\'s local details reach the Writer beside the user\'s text; the article is linked to the page', async () => {
+    const linked: Array<[number, number, number | null]> = [];
+    const page = { supporting: ['a'], questions: [], local_details: ['Mention Española and Santa Fe'] };
+    const { app, inputs, rows } = await start({ linked, planPage: async (u, id) => (u === 7 && id === 77 ? page : undefined) });
+    const r = await app.post('/api/v1/content-v3/article', { ...BODY, plan_item_id: 77 }, PLUGIN_HEADERS);
+    assert.equal(r.status, 200);
+    assert.equal(inputs[0].anything_else.split('\n')[0].startsWith('This page is also the answer to these searches: a.'), true);
+    assert.equal(inputs[0].anything_else.split('\n').slice(1).join('\n'), 'Local details to include where they fit naturally: Mention Española and Santa Fe.\nMention same-day service.');
+    assert.deepEqual(rows[0].metadata.plan_page, { supporting: 1, covered: 0, missing: ['a'] });
+    assert.equal(rows[0].custom_instruction, 'Mention same-day service.', 'the stored instruction stays the user\'s own');
+    assert.deepEqual(linked, [[7, 77, 555]]);
+  });
+
+  test('"Write this page": a plan page that cannot be read leaves the user\'s text alone', async () => {
+    const again = await start({ planPage: async () => { throw new Error('db down'); } });
+    assert.equal((await again.app.post('/api/v1/content-v3/article', { ...BODY, plan_item_id: 77 }, PLUGIN_HEADERS)).status, 200);
+    assert.equal(again.inputs[0].anything_else, 'Mention same-day service.');
   });
 
   test('RO7: the single wizard asks for meta on Approve Content; POST /meta writes it on the finished article, a few times per article', async () => {

@@ -61,6 +61,16 @@ function merge(first: string[], rest: ScopedItem[] | undefined, scope: Scope, ma
   return out;
 }
 
+/**
+ * A saved plan page (keyword_plan_items) as the article chain's brief: its supporting searches, its
+ * outline questions ("Questions to answer" on the card) and its local details. The plugin sends
+ * only the page id; the server reads the page itself, so a request cannot invent its keywords.
+ */
+export function planPageFromItem(item: { supporting?: unknown; outline?: unknown; local_details?: unknown } | null | undefined): PlanPageBrief | undefined {
+  if (!item) return undefined;
+  return parsePlanPage({ supporting: item.supporting, questions: item.outline, local_details: item.local_details });
+}
+
 /** The search data block with the plan page's searches and questions first. */
 export function withPlanPage(block: SearchDataInput | null, page: PlanPageBrief | undefined, scope: Scope): SearchDataInput | null {
   if (!page || (!page.supporting.length && !page.questions.length)) return block;
@@ -71,10 +81,44 @@ export function withPlanPage(block: SearchDataInput | null, page: PlanPageBrief 
   };
 }
 
-/** The Writer's extra instruction: the page's local details, then the user's own text. */
+/** Supporting searches named to the Writer: enough to shape the article, few enough never to read as a keyword list. */
+export const PLAN_PAGE_WRITER_SEARCHES = 12;
+
+/**
+ * The Writer's extra instruction (29 Dec 2026, plugin "Write this page"): the page's supporting
+ * searches, then its local details, then the user's own text. The searches already reach the
+ * Title, Research and Planner as search data; here the Writer is told they are this page's own,
+ * so the article answers them in the searcher's words, where they fit, never as a list.
+ */
 export function planPageInstruction(page: PlanPageBrief | undefined, anythingElse?: string): string | undefined {
   const own = anythingElse?.trim();
-  if (!page?.local_details.length) return own || undefined;
-  const line = `Local details to include where they fit naturally: ${page.local_details.join('; ')}.`;
-  return own ? `${line}\n${own}` : line;
+  const lines: string[] = [];
+  const searches = page?.supporting.slice(0, PLAN_PAGE_WRITER_SEARCHES) ?? [];
+  if (searches.length) {
+    lines.push(`This page is also the answer to these searches: ${searches.join('; ')}. Cover each one the article can honestly answer, in the searcher's own words where they read naturally (a heading or a sentence). Never list them as keywords, and skip any that do not fit.`);
+  }
+  if (page?.local_details.length) lines.push(`Local details to include where they fit naturally: ${page.local_details.join('; ')}.`);
+  if (own) lines.push(own);
+  return lines.length ? lines.join('\n') : undefined;
+}
+
+const STOP = new Set(['a', 'an', 'the', 'for', 'of', 'in', 'on', 'to', 'and', 'or', 'my', 'your', 'is', 'are', 'do', 'does', 'how', 'what', 'near', 'me', 'with', 'at', 'by']);
+const words = (s: string) => s.toLowerCase().replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ').replace(/[^a-z0-9$]+/g, ' ').split(' ').filter(Boolean);
+const stem = (w: string) => w.replace(/(ies|es|s|ing|ed)$/, '');
+
+/**
+ * How many of the page's supporting searches the article covers: every meaningful word of the
+ * search (word forms folded) appears in the article. A measure for the admin, not a gate.
+ */
+export function planPageCoverage(page: PlanPageBrief | undefined, html: string): { supporting: number; covered: number; missing: string[] } | null {
+  if (!page?.supporting.length) return null;
+  const have = new Set(words(html).map(stem));
+  const missing: string[] = [];
+  let covered = 0;
+  for (const k of page.supporting) {
+    const need = words(k).filter((w) => !STOP.has(w)).map(stem);
+    if (need.length && need.every((w) => have.has(w))) covered += 1;
+    else missing.push(k);
+  }
+  return { supporting: page.supporting.length, covered, missing: missing.slice(0, 15) };
 }
