@@ -14,9 +14,12 @@ import {
   readPageOne,
   scorePage,
   PLAN_DEFAULTS,
+  BUYING_STAGE_WEIGHT,
+  START_HERE,
+  buyingStage,
+  startHere,
   type PlanArea,
 } from './keyword-plan.js';
-import { STAGE_WEIGHT } from './keyword-relevance.js';
 import { readGroupingAnswer, buildGroupingMessage, jsonObjects } from './keyword-plan-grouping.js';
 import { runPlan, sweepStalePlans, planView, NO_PAGES_MESSAGE, FAILED_MESSAGE } from './keyword-plan.runner.js';
 import { createMemoryPlanStore } from '../../models/keyword-plans.js';
@@ -197,12 +200,12 @@ describe('grouping', () => {
 });
 
 describe('score and label', () => {
-  test('demand × intent × chance × customer value × adjustments', () => {
+  test('demand × buying stage × chance × customer value × map', () => {
     const main = item('roof repair tampa', { intent: 'commercial', estimated_demand: 300, cpc: 20 });
     const p = scorePage(main, [item('roof repair brandon', { estimated_demand: 100, cpc: 10 })], signal('roof repair tampa', { has_local_pack: true }), AREA, 20, {});
     assert.equal(p.page_type, 'service');
     const { page_one, ...figures } = p.score_parts;
-    assert.deepEqual(figures, { demand: 400, intent: 1, chance: 0.5, customer_value: 1, adjustments: 1.2 });
+    assert.deepEqual(figures, { demand: 400, intent: 1, chance: 0.5, customer_value: 1, adjustments: 1.2, buying_stage: 'hire' });
     // Admin evidence: why the chance is what it is, one entry per result.
     assert.equal(page_one?.keyword, 'roof repair tampa');
     assert.equal(page_one?.map_pack, true);
@@ -215,9 +218,10 @@ describe('score and label', () => {
     assert.ok(p.local_details.some((d) => /Florida/.test(d)));
   });
 
-  test('an AI summary halves a simple question; a low bid floors customer value at 0.2', () => {
+  test('an AI summary costs a question nothing (30 Dec 2026); a low bid floors customer value at 0.2', () => {
     const p = scorePage(item('how long does a roof last', { cpc: 0, volume_used: 40, estimated_demand: undefined }), [], signal('x', { has_ai_overview: true }), AREA, 20, {});
-    assert.equal(p.score_parts.adjustments, 0.5);
+    assert.equal(p.score_parts.adjustments, 1);
+    assert.equal(p.ai_summary, true, 'still shown on the card');
     assert.equal(p.score_parts.customer_value, 0.2);
     assert.equal(p.page_type, 'wider_article');
   });
@@ -234,6 +238,64 @@ describe('score and label', () => {
   test('outline: Google\'s questions first, then the page\'s question keywords', () => {
     const p = scorePage(item('roof repair cost'), [item('how much does roof repair cost')], signal('x', { questions: ['Is roof repair covered by insurance?'] }), AREA, 5, {});
     assert.deepEqual(p.outline, ['Is roof repair covered by insurance?', 'How much does roof repair cost?']);
+  });
+});
+
+describe('page type by what the searcher wants (30 Dec 2026)', () => {
+  const hireStage = { customer_search: true, reason: '', source: 'model', stage: 'bottom' } as unknown as FinderItem['relevance'];
+  const stageOf = (stage: string) => ({ customer_search: true, reason: '', source: 'model', stage }) as unknown as FinderItem['relevance'];
+
+  test('a hire search is a service page with or without the map', () => {
+    const noMap = scorePage(item('plumber santa fe', { intent: 'commercial' }), [], signal('plumber santa fe'), AREA, 5, {});
+    assert.equal(noMap.page_type, 'service');
+    assert.equal(scorePage(item('water heater repair', { relevance: hireStage }), [], signal('w'), AREA, 5, {}).page_type, 'service', 'the bottom of the funnel is a hire search');
+    assert.equal(scorePage(item('plumber near me', { intent: null as never }), [], null, AREA, 5, {}).page_type, 'service', 'near me, unchecked');
+  });
+
+  test('the map supports an unclear search, never a question, a comparison or the wider topic', () => {
+    const map = (k: string) => signal(k, { has_local_pack: true });
+    assert.equal(scorePage(item('drain cleaning'), [], map('drain cleaning'), AREA, 5, {}).page_type, 'service');
+    assert.equal(scorePage(item('how to unclog a drain'), [], map('how'), AREA, 5, {}).page_type, 'wider_article');
+    assert.equal(scorePage(item('how much does a plumber cost', { intent: 'commercial' }), [], map('how'), AREA, 5, {}).page_type, 'wider_article', 'a question is never a hire search');
+    assert.equal(scorePage(item('tankless vs tank water heater', { relevance: stageOf('middle') }), [], map('t'), AREA, 5, {}).page_type, 'wider_article');
+    assert.equal(scorePage(item('plumbing apprenticeship', { intent: 'commercial', relevance: stageOf('top') }), [], map('p'), AREA, 5, {}).page_type, 'wider_article');
+    assert.equal(scorePage(item('pipe fittings', { intent: 'commercial' }), [], signal('p', { shopping_units: 2, has_local_pack: true }), AREA, 5, {}).page_type, 'skip', 'products still skip');
+  });
+
+  test('one intent weight: hire 1, weighing it up 0.5, learning 0.2; a way of working not offered is ranked last, not penalised', () => {
+    assert.deepEqual(BUYING_STAGE_WEIGHT, { hire: 1, compare: 0.5, learn: 0.2 });
+    assert.equal(buyingStage('service', 'bottom'), 'hire');
+    assert.equal(buyingStage('wider_article', 'middle'), 'compare');
+    assert.equal(buyingStage('local_article', undefined), 'compare');
+    assert.equal(buyingStage('wider_article', 'top'), 'learn');
+    const top = scorePage(item('dog training tips', { estimated_demand: 100, relevance: stageOf('top') }), [], signal('d'), AREA, 5, {});
+    assert.equal(top.score_parts.intent, 0.2, 'one weight, not 0.2 × 0.15');
+    const salon = { niche: 'Pet Services', business_type: 'Pet grooming', services: 'dog grooming', description: 'Salon.' };
+    const mobile = scorePage(item('mobile dog grooming', { intent: 'commercial', estimated_demand: 100 }), [], signal('m', { has_local_pack: true }), AREA, 5, {}, salon);
+    assert.deepEqual([mobile.score_parts.intent, mobile.score_parts.adjustments, mobile.score_parts.not_offered], [1, 1.2, ['mobile']]);
+  });
+
+  test('"Start here": 3–5 checked pages, by buying stage, then chance, then customer value; volume only breaks ties', () => {
+    const page = (main_keyword: string, o: { type?: 'service' | 'local_article' | 'wider_article' | 'skip'; chance?: number; cv?: number; demand?: number; checked?: boolean; not_offered?: string[] }) => ({
+      page_type: o.type ?? 'service', main_keyword, supporting: [], demand_label: 'Steady', demand: o.demand ?? 50, demand_measured: true, chance: o.chance ?? 0.5, score: 1,
+      score_parts: { demand: 50, intent: 1, chance: o.chance ?? 0.5, customer_value: o.cv ?? 1, adjustments: 1, ...(o.not_offered ? { not_offered: o.not_offered } : {}) },
+      outline: [], local_details: [], map_firms: [], ai_summary: false, checked: o.checked ?? true,
+    }) as never;
+    const pages = [
+      page('article big', { type: 'wider_article', chance: 0.9, demand: 5000 }),
+      page('service low chance', { chance: 0.3, demand: 900 }),
+      page('service high chance', { chance: 0.7, demand: 40 }),
+      page('service same, more searches', { chance: 0.7, demand: 60 }),
+      page('service unchecked', { chance: 0.9, checked: false }),
+      page('service not offered', { chance: 0.9, not_offered: ['mobile'] }),
+      page('service nobody searches', { chance: 1, demand: 2 }),
+      page('skipped', { type: 'skip', chance: 1 }),
+      page('local article', { type: 'local_article', chance: 0.8 }),
+    ];
+    assert.deepEqual(startHere(pages), ['service same, more searches', 'service high chance', 'service low chance', 'local article', 'article big']);
+    assert.deepEqual(startHere(pages.slice(5, 7)), ['service nobody searches'], 'too few: a page nobody searches fills the list; still never one not offered');
+    assert.deepEqual(startHere([pages[4]]), [], 'never a page not checked on Google');
+    assert.equal(START_HERE.max, 5);
   });
 });
 
@@ -437,7 +499,8 @@ describe('buildPlan', () => {
     const middle = scorePage(item('yoga classes', { relevance: at('middle') }), [], map, AREA, 5, {});
     const top = scorePage(item('gyms', { relevance: at('top') }), [], map, AREA, 5, {});
     assert.equal(bottom.score_parts.funnel_stage, 'bottom');
-    assert.equal(middle.score, Number((bottom.score * STAGE_WEIGHT.middle).toFixed(4)));
+    assert.equal(middle.page_type, 'wider_article', 'weighing it up: an article, map or not');
+    assert.equal(middle.score, Number((bottom.score * BUYING_STAGE_WEIGHT.compare).toFixed(4)));
     assert.equal(top.page_type, 'wider_article', 'a gym page for a yoga studio is never a service page');
     assert.equal(scorePage(item('yoga classes'), [], map, AREA, 5, {}).score_parts.funnel_stage, undefined, 'a keep/drop verdict: no stage, score as before');
     // Unchecked: "ready to hire" counts as hire intent.

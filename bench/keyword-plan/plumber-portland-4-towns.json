@@ -41304,10 +41304,301 @@
     "Is there a lawsuit against Rheem water heaters?"
    ],
    "ai_sources": []
+  },
+  "water heater anode replacement": {
+   "keyword": "water heater anode replacement",
+   "organic_count": 10,
+   "shopping_units": 1,
+   "has_ai_overview": true,
+   "ugc_results": 6,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "reddit",
+     "title": "How risky is it to replace my own anode rod? : r/askaplumber",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "anodefactory.com",
+     "title": "Anodes for hot water heaters | Experts since 1989 — AnodeFactory",
+     "is_ugc": false,
+     "page": "anodefactory.com"
+    },
+    {
+     "rank": 3,
+     "site": "structuretech.com",
+     "title": "How to Replace a Water Heater Anode Rod (and Why It Matters)",
+     "is_ugc": false,
+     "page": "structuretech.com"
+    },
+    {
+     "rank": 4,
+     "site": "facebook",
+     "title": "Replace Your Water Heater Anode Rod To Extend Lifespan And Prevent ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 5,
+     "site": "homedepot.com",
+     "title": "Water Heater Anode Rods",
+     "is_ugc": false,
+     "page": "homedepot.com"
+    },
+    {
+     "rank": 6,
+     "site": "amazon.com",
+     "title": "Anode Rods For Water Heaters",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 7,
+     "site": "youtube",
+     "title": "Water Heater - Anode Rod Replacement",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "youtube",
+     "title": "CORRECT Way to Replace ANODE ROD on WATER HEATER: 2-Minute ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "youtube",
+     "title": "Correctly Replace Anode Rod Gas Water Heater Prevents Smelly Hot ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "youtube",
+     "title": "How to Replace a Water Heater Anode Rod | Ask This Old House",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Can I replace an anode rod myself?",
+    "How often should you change the anode on a water heater?",
+    "How much do plumbers charge to change an anode rod?",
+    "How do I know if my hot water heater anode is bad?",
+    "Can I replace an anode rod without draining the water heater?",
+    "How long does a hot water tank anode typically last?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "electric water heater repair cost": {
+   "keyword": "electric water heater repair cost",
+   "organic_count": 10,
+   "shopping_units": 1,
+   "has_ai_overview": true,
+   "ugc_results": 3,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "homedepot.com",
+     "title": "Water Heater Replacement Cost Guide",
+     "is_ugc": false,
+     "page": "homedepot.com"
+    },
+    {
+     "rank": 2,
+     "site": "angi.com",
+     "title": "Cost to Repair a Hot Water Heater [2026 Data]",
+     "is_ugc": false,
+     "page": "angi.com"
+    },
+    {
+     "rank": 3,
+     "site": "reddit",
+     "title": "Roughly how much should it cost to have a water heater replaced?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 4,
+     "site": "youtube",
+     "title": "How Much Does Water Heater Repair Cost? What to Expect",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 5,
+     "site": "homewyse.com",
+     "title": "Cost to Install Electric Water Heater - 2026 Cost Calculator (Customizable)",
+     "is_ugc": false,
+     "page": "homewyse.com"
+    },
+    {
+     "rank": 6,
+     "site": "callhomerangers.com",
+     "title": "How Much Does Water Heater Repair Cost? 2026 Guide",
+     "is_ugc": false,
+     "page": "callhomerangers.com"
+    },
+    {
+     "rank": 7,
+     "site": "lendedu.com",
+     "title": "How Much Does It Cost to Fix or Replace a Broken Water Heater?",
+     "is_ugc": false,
+     "page": "lendedu.com"
+    },
+    {
+     "rank": 8,
+     "site": "thumbtack.com",
+     "title": "2026 Water Heater Replacement Cost in Seattle",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    },
+    {
+     "rank": 9,
+     "site": "facebook",
+     "title": "How Much Does It Cost to Install a Water Heater? (Master Plumber)",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "charlesandhudson.com",
+     "title": "Water Heater Repair Cost in 2026: Complete Pricing Guide",
+     "is_ugc": false,
+     "page": "charlesandhudson.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "D&F Plumbing, Heating and Cooling",
+     "rating": 4.5,
+     "reviews": 2300
+    },
+    {
+     "name": "Joe Water Heater, LLC",
+     "rating": 4.7,
+     "reviews": 91
+    },
+    {
+     "name": "Cornel's Plumbing, Heating & Air Conditioning",
+     "rating": 4.9,
+     "reviews": 1300
+    }
+   ],
+   "questions": [
+    "How much does it cost to repair an electric hot water heater?",
+    "What is the average lifespan of an electric hot water heater?",
+    "Is it cheaper to fix a water heater or replace it?",
+    "Is it worth it to repair a hot water heater?",
+    "What is the most common problem with electric water heaters?",
+    "How much should a plumber charge to replace a water heater?"
+   ],
+   "ai_sources": []
+  },
+  "rheem water heater manual": {
+   "keyword": "rheem water heater manual",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "media.rheem.com",
+     "title": "Water Heaters",
+     "is_ugc": false,
+     "page": "media.rheem.com"
+    },
+    {
+     "rank": 2,
+     "site": "rheem.com",
+     "title": "Residential water heating",
+     "is_ugc": false,
+     "page": "rheem.com"
+    },
+    {
+     "rank": 3,
+     "site": "rheem.com",
+     "title": "Products",
+     "is_ugc": false,
+     "page": "rheem.com"
+    },
+    {
+     "rank": 4,
+     "site": "files.rheem.com",
+     "title": "Water Heater",
+     "is_ugc": false,
+     "page": "files.rheem.com"
+    },
+    {
+     "rank": 5,
+     "site": "files.myrheem.com",
+     "title": "Gas Water Heaters",
+     "is_ugc": false,
+     "page": "files.myrheem.com"
+    },
+    {
+     "rank": 6,
+     "site": "bsesc.energy.gov",
+     "title": "Rheem Electric Residential Hybrid Water Heater – Use and Care Manual",
+     "is_ugc": false,
+     "page": "bsesc.energy.gov"
+    },
+    {
+     "rank": 7,
+     "site": "files.rheem.com",
+     "title": "USE & CARE MANUAL",
+     "is_ugc": false,
+     "page": "files.rheem.com"
+    },
+    {
+     "rank": 8,
+     "site": "media.rheem-mea.com",
+     "title": "Use & Care Manual",
+     "is_ugc": false,
+     "page": "media.rheem-mea.com"
+    },
+    {
+     "rank": 9,
+     "site": "rheem.com",
+     "title": "Complete Rheem Guide",
+     "is_ugc": false,
+     "page": "rheem.com"
+    },
+    {
+     "rank": 10,
+     "site": "files.myrheem.com",
+     "title": "Use and Care Manual",
+     "is_ugc": false,
+     "page": "files.myrheem.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "How do I work my Rheem water heater?",
+    "What is the most common problem with Rheem water heaters?",
+    "How do I reset my Rheem hot water heater?",
+    "Do Rheem water heaters need to be drained?",
+    "Where is the drain on a Rheem water heater?",
+    "What happens if I never drain my water heater?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0.66636,
-  "checks": 0.29365
+  "checks": 0.3106
  }
 }

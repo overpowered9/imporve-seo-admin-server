@@ -8,10 +8,11 @@
  *      shared words. Pages asking for the same need are merged; the rest of the check budget goes
  *      to the plan's top pages, and pages Google answers with the same results are merged.
  *      Benchmark: keyword-plan-bench.ts.
- *   5. Page one per page: mobile, from the business city. Page type from what Google shows
- *      (map → service page; 3+ results about the area → local article; else wider article;
- *      product carousels → skip, except one beside the map: sellsProducts). Chance = beatable results ÷ 10.
- *   6. Score = demand × intent × chance × customer value × adjustments.
+ *   5. Page one per page: mobile, from the business city. Page type by what the searcher wants
+ *      (pageTypeFor: a hire search → service page, map or not; the map supports unclear searches;
+ *      3+ results about the area → local article; else wider article; product carousels → skip,
+ *      except one beside the map: sellsProducts). Chance = beatable results ÷ 10.
+ *   6. Score = demand × buying stage × chance × customer value × map. "Start here": 3–5 checked pages (startHere).
  *   7. The plan: page type, main and supporting keywords, Local demand label, outline from
  *      "People also ask", local details to include, the map firms for the Google Business to-do.
  *
@@ -24,7 +25,7 @@ import type { FinderItem, FinderResult } from './keyword-finder.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
 import { createCompetitorMatcher, createPlaceFilter, placesInKeyword, variantKey, type PlaceFilterArea } from './keyword-clean.js';
 import { normalizePlace } from '../search-data/towns.js';
-import { stageWeight, type BusinessContext, type RelevanceStage } from './keyword-relevance.js';
+import type { BusinessContext, RelevanceStage } from './keyword-relevance.js';
 
 // ---------- start values ----------
 
@@ -58,8 +59,19 @@ export const PLAN_DEFAULTS = Object.freeze({
   longTailDemand: 5,
 });
 
-export const INTENT_WEIGHT = Object.freeze({ service: 1.0, local_article: 0.5, wider_article: 0.2, skip: 0 });
-export const ADJUST = Object.freeze({ map: 1.2, aiAnsweredQuestion: 0.5, notOffered: 0.25 });
+/**
+ * How close the searcher is to hiring: the one intent weight in the score (30 Dec 2026). It
+ * replaces three that stacked (page type × funnel stage × "a way of working not offered"), which
+ * counted one thing two or three times: a wider-topic article ended at 0.2 × 0.15 = 3%. A way of
+ * working the business does not offer, and the top of the funnel, are still ranked after the rest
+ * (rank()), so they need no score penalty of their own.
+ */
+export type BuyingStage = 'hire' | 'compare' | 'learn';
+export const BUYING_STAGE_WEIGHT = Object.freeze({ hire: 1.0, compare: 0.5, learn: 0.2 });
+/** The map is a supporting signal: people near the business pick from it. No penalty for an AI summary (removed 30 Dec 2026). */
+export const ADJUST = Object.freeze({ map: 1.2 });
+/** "Start here": the first pages to write, all checked on Google (startHere). */
+export const START_HERE = Object.freeze({ min: 3, max: 5, minDemand: 10 });
 /** Customer value never goes below this: a keyword nobody bids on is still a customer. */
 export const MIN_CUSTOMER_VALUE = 0.2;
 
@@ -364,6 +376,10 @@ export interface PlanPage {
     demand: number; intent: number; chance: number; customer_value: number; adjustments: number; page_one?: PageOneEvidence | null; not_offered?: string[];
     /** Where the main keyword sits in the customer funnel (relevance V6). Absent with a keep/drop prompt. */
     funnel_stage?: RelevanceStage;
+    /** How close the searcher is to hiring: the score's one intent weight (BUYING_STAGE_WEIGHT). */
+    buying_stage?: BuyingStage;
+    /** 1–5: this page's place in the plan's "Start here" list (startHere). Absent: not in it. */
+    start_here?: number;
   };
   outline: string[];
   local_details: string[];
@@ -426,6 +442,77 @@ function concurrency<T, R>(xs: T[], n: number, fn: (x: T) => Promise<R>): Promis
   return Promise.all(Array.from({ length: Math.min(n, xs.length) }, worker)).then(() => out);
 }
 
+const NEAR_ME_RE = /\bnear me\b/i;
+
+/**
+ * A search by someone ready to hire: Google's commercial or transactional intent, the relevance
+ * check's bottom of the funnel, or "near me". Never a question: "how much does a plumber cost" is
+ * answered by an article that links to the service page.
+ */
+export function isHireSearch(i: Pick<FinderItem, 'keyword' | 'intent' | 'relevance'>): boolean {
+  if (QUESTION_RE.test(i.keyword)) return false;
+  return (!!i.intent && HIRE_INTENTS.has(i.intent)) || i.relevance?.stage === 'bottom' || NEAR_ME_RE.test(i.keyword);
+}
+
+/**
+ * The page type, by what the searcher wants (30 Dec 2026). A hire search is a service page with or
+ * without Google's map: small towns and some trades show none, and the searcher still wants to hire.
+ * The map supports a search whose words do not settle it (not a question, not "weighing it up", not
+ * the wider topic). Products on page one still mean skip (sellsProducts); the wider topic is never a
+ * service page. Articles: local when 3+ results are about the area (checked) or a place is named (unchecked).
+ */
+export function pageTypeFor(
+  main: FinderItem,
+  all: FinderItem[],
+  signal: SerpSignal | null,
+  google: PageType | null,
+  localResults: number | null,
+): PageType {
+  if (google === 'skip') return 'skip';
+  const stage = main.relevance?.stage;
+  const top = stage === 'top';
+  const asks = QUESTION_RE.test(main.keyword);
+  // The main decides; a main Google gave no intent for is read from its page's other searches.
+  const hire = !top && (isHireSearch(main) || (!main.intent && !asks && all.some(isHireSearch)));
+  if (hire) return 'service';
+  if (signal?.has_local_pack && !asks && !top && stage !== 'middle') return 'service';
+  const local = localResults !== null ? localResults >= PLAN_DEFAULTS.localResults : all.some((i) => placesInKeyword(i.keyword).length > 0);
+  return local ? 'local_article' : 'wider_article';
+}
+
+/** How close the page's reader is to hiring (the score's one intent weight). */
+export function buyingStage(page_type: PageType, funnel: RelevanceStage | undefined): BuyingStage {
+  if (page_type === 'service') return 'hire';
+  if (funnel === 'top') return 'learn';
+  if (funnel === 'middle' || funnel === 'bottom' || page_type === 'local_article') return 'compare';
+  return 'learn';
+}
+
+const STAGE_ORDER: Readonly<Record<BuyingStage, number>> = Object.freeze({ hire: 0, compare: 1, learn: 2 });
+const tenth = (x: number | null | undefined) => Math.round((x ?? 0) * 10);
+
+/**
+ * "Start here" (30 Dec 2026): the 3–5 pages to write first. Only pages checked on Google, never a
+ * skipped page or a way of working the business does not offer. Ranked by buying stage, then chance,
+ * then customer value (each to one decimal, so near-equal figures tie), and search volume only on a
+ * tie. A page searched fewer than START_HERE.minDemand times a month joins only when fewer than
+ * START_HERE.min pages pass, so an easy page nobody searches never leads the list.
+ * Returns the chosen pages' main keywords, first to write first.
+ */
+export function startHere(pages: PlanPage[]): string[] {
+  const eligible = pages.filter((p) => p.checked && p.page_type !== 'skip' && !p.score_parts.not_offered?.length);
+  const stage = (p: PlanPage) => STAGE_ORDER[p.score_parts.buying_stage ?? buyingStage(p.page_type, p.score_parts.funnel_stage)];
+  const ordered = [...eligible].sort(
+    (a, b) => stage(a) - stage(b) || tenth(b.chance) - tenth(a.chance) || tenth(b.score_parts.customer_value) - tenth(a.score_parts.customer_value) || b.demand - a.demand,
+  );
+  const pick = ordered.filter((p) => p.demand >= START_HERE.minDemand).slice(0, START_HERE.max);
+  for (const p of ordered) {
+    if (pick.length >= START_HERE.min) break;
+    if (!pick.includes(p)) pick.push(p);
+  }
+  return pick.map((p) => p.main_keyword);
+}
+
 /** Pure scoring of one page from its keywords and (when checked) its page one. */
 export function scorePage(
   main: FinderItem,
@@ -446,13 +533,15 @@ export function scorePage(
   const otherPlace = (text: string) => !!placeFilter && placeFilter(text, 'commercial').drop;
 
   const all = [main, ...members];
-  let page_type: PageType;
   let chance: number | null = null;
   let page_one: PageOneEvidence | null = null;
+  let localResults: number | null = null;
+  let google: PageType | null = null;
   if (signal) {
     const p = readPageOne(signal, inArea, otherPlace);
-    page_type = p.page_type;
+    google = p.page_type;
     chance = p.chance;
+    localResults = p.local_results;
     page_one = {
       keyword: main.keyword,
       map_pack: !!signal.has_local_pack,
@@ -463,13 +552,9 @@ export function scorePage(
       hard: p.hard,
       top: p.top,
     };
-  } else {
-    // Not checked: judged from the keywords. Hire intent → service page; a place named → local.
-    // The relevance check's "bottom of the funnel" (ready to hire) counts as hire intent too.
-    const hire = all.some((i) => i.intent && HIRE_INTENTS.has(i.intent)) || main.relevance?.stage === 'bottom';
-    const local = all.some((i) => placesInKeyword(i.keyword).length > 0);
-    page_type = hire ? 'service' : local ? 'local_article' : 'wider_article';
   }
+  const funnel_stage = main.relevance?.stage;
+  const page_type = pageTypeFor(main, all, signal, google, localResults);
 
   const demandRaw = all.reduce((s, i) => s + demandOf(i), 0);
   const measured = all.some((i) => (i.volume_used ?? 0) > 20 || (i.demand_source === 'town' && (i.estimated_demand ?? 0) > 20));
@@ -478,16 +563,10 @@ export function scorePage(
   const customer_value = cpcMax > 0 ? Math.max(MIN_CUSTOMER_VALUE, cpc / cpcMax) : 1;
   let adjustments = 1;
   if (signal?.has_local_pack) adjustments *= ADJUST.map;
-  if (signal?.has_ai_overview && QUESTION_RE.test(main.keyword)) adjustments *= ADJUST.aiAnsweredQuestion;
-  // "mobile grooming" for a salon: kept in the plan, below the services the business does offer.
+  // "mobile grooming" for a salon: kept in the plan, ranked after the services the business does offer (rank()).
   const not_offered = modesNotOffered(main.keyword, business);
-  if (not_offered.length) adjustments *= ADJUST.notOffered;
-  // The funnel: a page for people ready to hire counts fully; one for the wider topic stays, lower.
-  const funnel_stage = main.relevance?.stage;
-  adjustments *= stageWeight(funnel_stage);
-  // A top-of-funnel page (the wider topic, another kind of provider) is an article, never a service page.
-  if (funnel_stage === 'top' && page_type === 'service') page_type = 'wider_article';
-  const intent = INTENT_WEIGHT[page_type];
+  const buying_stage = buyingStage(page_type, funnel_stage);
+  const intent = page_type === 'skip' ? 0 : BUYING_STAGE_WEIGHT[buying_stage];
   // Unchecked pages: a cautious middle chance, so they never outrank a checked page that looks open.
   const chanceUsed = chance ?? 0.3;
   const score = Number((demand * intent * chanceUsed * customer_value * adjustments).toFixed(4));
@@ -528,7 +607,7 @@ export function scorePage(
     demand_measured: measured,
     chance,
     score,
-    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments: Number(adjustments.toFixed(4)), page_one, ...(not_offered.length ? { not_offered } : {}), ...(funnel_stage ? { funnel_stage } : {}) },
+    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments: Number(adjustments.toFixed(4)), page_one, ...(not_offered.length ? { not_offered } : {}), ...(funnel_stage ? { funnel_stage } : {}), buying_stage },
     outline,
     local_details,
     map_firms: page_type === 'service' ? (signal?.local_pack ?? []).slice(0, 3) : [],
@@ -763,9 +842,14 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
   }
 
   const pages = rank(groups).map((b) => b.page);
+  const first = startHere(pages);
+  for (const p of pages) {
+    const at = first.indexOf(p.main_keyword);
+    if (at >= 0) p.score_parts.start_here = at + 1;
+  }
 
   if (deps.onProgress) await deps.onProgress(pages, 'done');
-  log(`[keyword-plan] pages=${pages.length} checks=${checks} failed=${failures} grouping=${grouping} competitor_drops=${competitorDrops.size}`);
+  log(`[keyword-plan] pages=${pages.length} checks=${checks} failed=${failures} grouping=${grouping} competitor_drops=${competitorDrops.size} start_here=${first.length}`);
   return {
     pages, checks, check_failures: failures, grouping, ai_cost_usd: aiCost,
     competitor_drops: [...competitorDrops].map(([keyword, firm]) => ({ keyword, firm })),

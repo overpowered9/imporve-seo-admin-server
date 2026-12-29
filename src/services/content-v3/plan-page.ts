@@ -11,11 +11,17 @@
  */
 import type { Scope, ScopedItem, SearchDataInput } from '../content-v3-steps/types.js';
 
+export type PlanPageType = 'service' | 'local_article' | 'wider_article';
+
 export interface PlanPageBrief {
   supporting: string[];
   questions: string[];
   local_details: string[];
+  /** The card's page type (30 Dec 2026): what kind of page the Writer is writing. */
+  page_type?: PlanPageType;
 }
+
+const PAGE_TYPES: ReadonlySet<string> = new Set(['service', 'local_article', 'wider_article']);
 
 export const PLAN_PAGE_LIMITS = Object.freeze({ supporting: 30, questions: 10, local_details: 8, text: 160, related: 30, paa: 15 });
 
@@ -42,8 +48,9 @@ export function parsePlanPage(raw: unknown): PlanPageBrief | undefined {
     supporting: list(r.supporting, PLAN_PAGE_LIMITS.supporting),
     questions: list(r.questions, PLAN_PAGE_LIMITS.questions),
     local_details: list(r.local_details, PLAN_PAGE_LIMITS.local_details).filter((d) => !NOT_FOR_WRITER.test(d)),
+    ...(typeof r.page_type === 'string' && PAGE_TYPES.has(r.page_type) ? { page_type: r.page_type as PlanPageType } : {}),
   };
-  return page.supporting.length || page.questions.length || page.local_details.length ? page : undefined;
+  return page.supporting.length || page.questions.length || page.local_details.length || page.page_type ? page : undefined;
 }
 
 const key = (s: string) => s.toLowerCase().replace(/[?.!]+$/, '').replace(/\s+/g, ' ').trim();
@@ -66,9 +73,9 @@ function merge(first: string[], rest: ScopedItem[] | undefined, scope: Scope, ma
  * outline questions ("Questions to answer" on the card) and its local details. The plugin sends
  * only the page id; the server reads the page itself, so a request cannot invent its keywords.
  */
-export function planPageFromItem(item: { supporting?: unknown; outline?: unknown; local_details?: unknown } | null | undefined): PlanPageBrief | undefined {
+export function planPageFromItem(item: { supporting?: unknown; outline?: unknown; local_details?: unknown; page_type?: unknown } | null | undefined): PlanPageBrief | undefined {
   if (!item) return undefined;
-  return parsePlanPage({ supporting: item.supporting, questions: item.outline, local_details: item.local_details });
+  return parsePlanPage({ supporting: item.supporting, questions: item.outline, local_details: item.local_details, page_type: item.page_type });
 }
 
 /** The search data block with the plan page's searches and questions first. */
@@ -85,14 +92,29 @@ export function withPlanPage(block: SearchDataInput | null, page: PlanPageBrief 
 export const PLAN_PAGE_WRITER_SEARCHES = 12;
 
 /**
- * The Writer's extra instruction (29 Dec 2026, plugin "Write this page"): the page's supporting
- * searches, then its local details, then the user's own text. The searches already reach the
+ * The Writer's extra instruction (29 Dec 2026, plugin "Write this page"): the page type (30 Dec),
+ * the page's supporting searches, then its local details, then the user's own text. The searches already reach the
  * Title, Research and Planner as search data; here the Writer is told they are this page's own,
  * so the article answers them in the searcher's words, where they fit, never as a list.
  */
+/**
+ * What each page type asks of the article (30 Dec 2026). A service page is for someone ready to
+ * hire; an article is for someone still weighing it up or learning, and hands a reader who is
+ * ready over to the business.
+ */
+export const PAGE_TYPE_INSTRUCTIONS: Readonly<Record<PlanPageType, string>> = Object.freeze({
+  service:
+    "This is the business's service page, for people ready to hire. Say early and plainly what the business does and where, then what the job involves, what changes the price, how long it takes, and why to choose this business. End with a clear way to get in touch. Keep background teaching short.",
+  local_article:
+    'This is a local article, for people in the area weighing the job up. Answer their questions with local detail. Where a reader would be ready to act, say plainly that the business does this work in the area.',
+  wider_article:
+    'This is an article, for people learning about the topic. Answer it fully and helpfully, as a guide, not a sales page. Mention the business only where it truly helps the reader, and say plainly that it can do the work for a reader who would rather hire.',
+});
+
 export function planPageInstruction(page: PlanPageBrief | undefined, anythingElse?: string): string | undefined {
   const own = anythingElse?.trim();
   const lines: string[] = [];
+  if (page?.page_type) lines.push(PAGE_TYPE_INSTRUCTIONS[page.page_type]);
   const searches = page?.supporting.slice(0, PLAN_PAGE_WRITER_SEARCHES) ?? [];
   if (searches.length) {
     lines.push(`This page is also the answer to these searches: ${searches.join('; ')}. Cover each one the article can honestly answer, in the searcher's own words where they read naturally (a heading or a sentence). Never list them as keywords, and skip any that do not fit.`);

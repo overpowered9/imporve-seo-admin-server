@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAN_PAGE_LIMITS, PLAN_PAGE_WRITER_SEARCHES, parsePlanPage, planPageCoverage, planPageFromItem, planPageInstruction, withPlanPage } from './plan-page.js';
+import { PAGE_TYPE_INSTRUCTIONS, PLAN_PAGE_LIMITS, PLAN_PAGE_WRITER_SEARCHES, parsePlanPage, planPageCoverage, planPageFromItem, planPageInstruction, withPlanPage } from './plan-page.js';
 import { createMemoryPlanStore } from '../../models/keyword-plans.js';
 
 test('parsePlanPage: bounded, trimmed, drops plan-level advice; empty → undefined', () => {
@@ -64,5 +64,18 @@ test('planPageFromItem: a saved page as the brief (outline = its questions); onl
   }]);
   const { items } = (await store.get(id, { user_id: 3 }))!;
   assert.deepEqual(planPageFromItem(await store.itemForUser(items[0].id, 3))?.supporting, ['roof leak repair']);
+  assert.equal(planPageFromItem(await store.itemForUser(items[0].id, 3))?.page_type, 'service', 'the card\'s page type reaches the writer');
   assert.equal(await store.itemForUser(items[0].id, 4), null, 'another user\'s page is not read');
+});
+
+test('the page type reaches the Writer first (30 Dec 2026); an unknown type is ignored', () => {
+  const page = parsePlanPage({ supporting: ['roof leak repair'], questions: [], local_details: ['Tampa'], page_type: 'service' })!;
+  const lines = planPageInstruction(page, 'Own text.')!.split('\n');
+  assert.equal(lines[0], PAGE_TYPE_INSTRUCTIONS.service);
+  assert.match(lines[0], /ready to hire/);
+  assert.match(lines[1], /^This page is also the answer to these searches: roof leak repair\./);
+  assert.equal(lines[3], 'Own text.');
+  assert.equal(parsePlanPage({ page_type: 'wider_article' })!.page_type, 'wider_article', 'a type alone is a brief');
+  assert.equal(parsePlanPage({ supporting: ['a'], page_type: 'skip' })!.page_type, undefined);
+  assert.match(planPageInstruction({ supporting: [], questions: [], local_details: [], page_type: 'wider_article' })!, /not a sales page/);
 });

@@ -21623,10 +21623,117 @@
     "Is a $5 dollar tip good for a dog groomer?"
    ],
    "ai_sources": []
+  },
+  "pet nail clipping near me": {
+   "keyword": "pet nail clipping near me",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "stores.petsmart.com",
+     "title": "PetSmart Pet Grooming Locations - Tampa, Florida",
+     "is_ugc": false,
+     "page": "stores.petsmart.com"
+    },
+    {
+     "rank": 2,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Dog Nail Clipping in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "tampahealthmutt.com",
+     "title": "Walk-In Nail Trimming - Tampa, FL",
+     "is_ugc": false,
+     "page": "tampahealthmutt.com"
+    },
+    {
+     "rank": 4,
+     "site": "stores.petco.com",
+     "title": "Petco Dog Grooming in Westshore, FL - Tampa",
+     "is_ugc": false,
+     "page": "stores.petco.com"
+    },
+    {
+     "rank": 5,
+     "site": "pawspettampa.com",
+     "title": "Paws Pet Grooming: Home",
+     "is_ugc": false,
+     "page": "pawspettampa.com"
+    },
+    {
+     "rank": 6,
+     "site": "newtampapet.com",
+     "title": "Dog and Cat Grooming - Tampa",
+     "is_ugc": false,
+     "page": "newtampapet.com"
+    },
+    {
+     "rank": 7,
+     "site": "dognailcareprofessionals.com",
+     "title": "D.O.G Nail Care Professionals | Mobile Nail Trims for Dogs | Tampa",
+     "is_ugc": false,
+     "page": "dognailcareprofessionals.com"
+    },
+    {
+     "rank": 8,
+     "site": "pet-wize.com",
+     "title": "Dog Grooming | Call to Schedule | Tampa, FL",
+     "is_ugc": false,
+     "page": "pet-wize.com"
+    },
+    {
+     "rank": 9,
+     "site": "dappertailsmobile.com",
+     "title": "Mobile Pet Grooming in North Tampa, FL | Dappertails Mobile",
+     "is_ugc": false,
+     "page": "dappertailsmobile.com"
+    },
+    {
+     "rank": 10,
+     "site": "thumbtack.com",
+     "title": "The Best Pet Grooming in Tampa, FL",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Pawphoria Grooming and Pet Market",
+     "rating": 5,
+     "reviews": 301
+    },
+    {
+     "name": "Health Mutt",
+     "rating": 4.8,
+     "reviews": 1000
+    }
+   ],
+   "questions": [
+    "How much does it usually cost to get your dog's nails trimmed?",
+    "Will Petsmart just clip nails?",
+    "How much should it cost to get a dog's nails clipped?",
+    "Why do groomers squeeze glands?",
+    "Can I empty my dog's glands myself?",
+    "What comes out when dog glands are expressed?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0,
-  "checks": 0.2254
+  "checks": 0.23105
  }
 }

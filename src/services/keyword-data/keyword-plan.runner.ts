@@ -167,6 +167,8 @@ export interface PlanItemView {
   written: boolean;
   published_url: string | null;
   can_write: boolean;
+  /** 1–5: the page's place in "Start here" (the first pages to write); null when not in it. */
+  start_here: number | null;
 }
 
 export interface PlanView {
@@ -182,6 +184,8 @@ export interface PlanView {
   error: string | null;
   /** A plain-words note on how the plan was found, when there is something to say (planNote). */
   note: string | null;
+  /** The "Start here" pages' ids, first to write first (3–5 pages, all checked on Google). */
+  start_here: number[];
   items: PlanItemView[];
 }
 
@@ -226,6 +230,7 @@ export function planItemView(i: PlanItemRow): PlanItemView {
     written: i.generation_id !== null,
     published_url: i.published_url,
     can_write: i.status !== 'dismissed',
+    start_here: typeof i.score_parts?.start_here === 'number' ? i.score_parts.start_here : null,
   };
 }
 
@@ -242,6 +247,10 @@ export function planView(plan: PlanRow, items: PlanItemRow[]): PlanView {
     credits_refunded: plan.credits_refunded,
     error: plan.error,
     note: planNote(plan),
+    start_here: items
+      .filter((i) => typeof i.score_parts?.start_here === 'number' && i.status !== 'dismissed')
+      .sort((a, b) => (a.score_parts!.start_here ?? 0) - (b.score_parts!.start_here ?? 0))
+      .map((i) => i.id),
     items: items.map(planItemView),
   };
 }

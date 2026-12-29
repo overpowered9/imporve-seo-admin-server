@@ -29202,10 +29202,196 @@
     "Do solar-powered calculators actually work?"
    ],
    "ai_sources": []
+  },
+  "jinko solar panel price": {
+   "keyword": "jinko solar panel price",
+   "organic_count": 10,
+   "shopping_units": 2,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "a1solarstore.com",
+     "title": "Jinko Solar Panels for Sale",
+     "is_ugc": false,
+     "page": "a1solarstore.com"
+    },
+    {
+     "rank": 2,
+     "site": "thesolarstore.com",
+     "title": "Shop Jinko Solar Panel Online",
+     "is_ugc": false,
+     "page": "thesolarstore.com"
+    },
+    {
+     "rank": 3,
+     "site": "solarreviews.com",
+     "title": "Jinko Solar Panels: An In-Depth Review",
+     "is_ugc": false,
+     "page": "solarreviews.com"
+    },
+    {
+     "rank": 4,
+     "site": "jinkosolar.com",
+     "title": "Jinko Solar-Tiger Neo 5.0",
+     "is_ugc": false,
+     "page": "jinkosolar.com"
+    },
+    {
+     "rank": 5,
+     "site": "alibaba.com",
+     "title": "jinko solar panel (6220)",
+     "is_ugc": false,
+     "page": "alibaba.com"
+    },
+    {
+     "rank": 6,
+     "site": "w11stop.com",
+     "title": "Jinko Solar Panel Price in Pakistan Updated December 2026",
+     "is_ugc": false,
+     "page": "w11stop.com"
+    },
+    {
+     "rank": 7,
+     "site": "sunsolar.pk",
+     "title": "Jinko Solar Panel",
+     "is_ugc": false,
+     "page": "sunsolar.pk"
+    },
+    {
+     "rank": 8,
+     "site": "made-in-china.com",
+     "title": "Jinko Solar Panel Price Suppliers",
+     "is_ugc": false,
+     "page": "made-in-china.com"
+    },
+    {
+     "rank": 9,
+     "site": "facebook.com",
+     "title": "Jinko Solar Panel Prices",
+     "is_ugc": true,
+     "page": "facebook.com"
+    },
+    {
+     "rank": 10,
+     "site": "sunwatts.com",
+     "title": "Jinko Solar Kits",
+     "is_ugc": false,
+     "page": "sunwatts.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Are Jinko Solar panels of good quality?",
+    "How much does a Jinko Solar panel cost?",
+    "How much would solar panels cost for a 2000 sq ft home?",
+    "How much is a 650W Jinko panel?",
+    "What are common problems with Jinko panels?",
+    "What are the top 5 solar panels?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "adding solar to home": {
+   "keyword": "adding solar to home",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "energy.gov",
+     "title": "Homeowner's Guide to Solar",
+     "is_ugc": false,
+     "page": "energy.gov"
+    },
+    {
+     "rank": 2,
+     "site": "reddit",
+     "title": "What do you wish you'd known before you installed solar panels on your ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "homedepot.com",
+     "title": "A Pro Guide to Installing Solar Panels",
+     "is_ugc": false,
+     "page": "homedepot.com"
+    },
+    {
+     "rank": 4,
+     "site": "energysage.com",
+     "title": "Your Guide To Home Solar In 2026",
+     "is_ugc": false,
+     "page": "energysage.com"
+    },
+    {
+     "rank": 5,
+     "site": "lifehacker.com",
+     "title": "How I Installed DIY Solar Power and Started Running My House on ...",
+     "is_ugc": false,
+     "page": "lifehacker.com"
+    },
+    {
+     "rank": 6,
+     "site": "solarreviews.com",
+     "title": "Solar Panels For Home: A Beginners Guide to Residential ...",
+     "is_ugc": false,
+     "page": "solarreviews.com"
+    },
+    {
+     "rank": 7,
+     "site": "youtube",
+     "title": "Do It Yourself Solar Power? - Easy DIY Solar Panel Installation!",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "youtube",
+     "title": "Converting Your Home to Solar Is So Easy....It's Almost Embarrassing",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "diysolarforum.com",
+     "title": "Purchasing a new house, want to diy solar install.",
+     "is_ugc": false,
+     "page": "diysolarforum.com"
+    },
+    {
+     "rank": 10,
+     "site": "youtube",
+     "title": "DIY Home Solar System Install STEP by STEP",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "How much does solar cost for a 2000 sq ft house?",
+    "Is it a good idea to put solar panels on your house?",
+    "What is the 33% rule for solar?",
+    "Will my homeowners insurance go up if I add solar panels?",
+    "What is the biggest disadvantage of solar panels?",
+    "Why is it hard to sell a house with solar panels?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
   }
  },
  "cost_usd": {
   "search": 0.35964,
-  "checks": 0.2373
+  "checks": 0.2486
  }
 }
