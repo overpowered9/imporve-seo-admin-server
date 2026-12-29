@@ -39,6 +39,8 @@ export interface PlannerStepInput {
   ideal_client?: string;
   target_town?: string;
   featured_service?: string;
+  /** A keyword plan page's type, in words (content-v3/plan-page.ts PAGE_TYPE_BRIEFS). */
+  page_type?: string;
   business_description?: string;
   stand_out?: string;
   proof?: string;
@@ -132,6 +134,7 @@ export function buildPlannerUserMessage(
     tag('ideal_client', input.ideal_client),
     tag('target_town', input.target_town),
     tag('featured_service', input.featured_service),
+    tag('page_type', input.page_type),
     tag('business_description', input.business_description),
     tag('stand_out', input.stand_out),
     tag('proof', input.proof),

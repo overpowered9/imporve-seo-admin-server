@@ -30,6 +30,8 @@ export interface TitleStepInput {
   ideal_client?: string;
   target_town?: string;
   featured_service?: string;
+  /** A keyword plan page's type, in words (content-v3/plan-page.ts PAGE_TYPE_BRIEFS). */
+  page_type?: string;
   search_data?: SearchDataInput;
   max_list_items?: number;
   previous_titles?: string[];
@@ -70,6 +72,7 @@ export function buildTitleUserMessage(input: TitleStepInput, keywordDataBlock: s
     tag('ideal_client', input.ideal_client),
     tag('target_town', input.target_town),
     tag('featured_service', input.featured_service),
+    tag('page_type', input.page_type),
     searchDataBlock(input.search_data),
     tag('max_list_items', input.max_list_items),
     listTag('previous_titles', (input.previous_titles ?? []).map((t) => `<title>${inline(t)}</title>`)),

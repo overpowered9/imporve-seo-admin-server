@@ -111,6 +111,19 @@ export const PAGE_TYPE_INSTRUCTIONS: Readonly<Record<PlanPageType, string>> = Ob
     'This is an article, for people learning about the topic. Answer it fully and helpfully, as a guide, not a sales page. Mention the business only where it truly helps the reader, and say plainly that it can do the work for a reader who would rather hire.',
 });
 
+/**
+ * The page type for the Title and Planner steps (31 Dec 2026), as <page_type>: so a service page
+ * gets a service title and plan, not a how-to guide that the Writer is then told to sell from.
+ */
+export const PAGE_TYPE_BRIEFS: Readonly<Record<PlanPageType, string>> = Object.freeze({
+  service: "The business's service page, for people ready to hire: what the business does and where, what changes the price, how long it takes, why choose it. Not a how-to guide for doing the job yourself.",
+  local_article: 'A local article, for people in the area weighing the job up: their questions, answered with local detail.',
+  wider_article: 'An article, for people learning about the topic: a helpful guide, not a sales page.',
+});
+
+/** The <page_type> text for a plan page, or undefined. */
+export const pageTypeBrief = (page: PlanPageBrief | undefined): string | undefined => (page?.page_type ? PAGE_TYPE_BRIEFS[page.page_type] : undefined);
+
 export function planPageInstruction(page: PlanPageBrief | undefined, anythingElse?: string): string | undefined {
   const own = anythingElse?.trim();
   const lines: string[] = [];

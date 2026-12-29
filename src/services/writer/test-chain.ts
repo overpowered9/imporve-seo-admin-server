@@ -30,7 +30,7 @@ import type { RankingHeadingsResult } from '../search-data/ranking-headings.js';
 import { CASE_STUDY_1 } from '../content-v3/benchmark/case-study-1.js';
 import type { ArticleV3Input, ArticleV3Result } from './article.js';
 import type { PointOfView } from './user-message.js';
-import { planPageInstruction, withPlanPage, type PlanPageBrief } from '../content-v3/plan-page.js';
+import { pageTypeBrief, planPageInstruction, withPlanPage, type PlanPageBrief } from '../content-v3/plan-page.js';
 
 export interface TestChainParams {
   seed_keyword: string;
@@ -112,7 +112,7 @@ async function planPart(p: TestChainParams, deps: TestChainDeps, timings: Record
   let titleStep: TitleStepResult | null = null;
   if (!title) {
     s = t();
-    titleStep = await deps.title({ seed_keyword: p.seed_keyword, language: p.language, niche: p.niche, reach: p.reach, proof_level: p.proof_level, ideal_client: p.ideal_client, target_town: town, featured_service: p.featured_service, search_data: sd.block ?? undefined, max_list_items: 15, previous_titles: [], use_keyword_data: p.use_keyword_data });
+    titleStep = await deps.title({ seed_keyword: p.seed_keyword, language: p.language, niche: p.niche, reach: p.reach, proof_level: p.proof_level, ideal_client: p.ideal_client, target_town: town, featured_service: p.featured_service, page_type: pageTypeBrief(p.plan_page), search_data: sd.block ?? undefined, max_list_items: 15, previous_titles: [], use_keyword_data: p.use_keyword_data });
     title = titleStep.output.title;
     timings.title = t() - s;
   }
@@ -152,6 +152,7 @@ async function planPart(p: TestChainParams, deps: TestChainDeps, timings: Record
         ideal_client: p.ideal_client,
         target_town: town,
         featured_service: p.featured_service,
+        page_type: pageTypeBrief(p.plan_page),
         business_description: p.business_description,
         stand_out: p.stand_out,
         proof: p.proof,

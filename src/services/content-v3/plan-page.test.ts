@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PAGE_TYPE_INSTRUCTIONS, PLAN_PAGE_LIMITS, PLAN_PAGE_WRITER_SEARCHES, parsePlanPage, planPageCoverage, planPageFromItem, planPageInstruction, withPlanPage } from './plan-page.js';
+import { PAGE_TYPE_BRIEFS, PAGE_TYPE_INSTRUCTIONS, pageTypeBrief, PLAN_PAGE_LIMITS, PLAN_PAGE_WRITER_SEARCHES, parsePlanPage, planPageCoverage, planPageFromItem, planPageInstruction, withPlanPage } from './plan-page.js';
 import { createMemoryPlanStore } from '../../models/keyword-plans.js';
 
 test('parsePlanPage: bounded, trimmed, drops plan-level advice; empty → undefined', () => {
@@ -78,4 +78,15 @@ test('the page type reaches the Writer first (30 Dec 2026); an unknown type is i
   assert.equal(parsePlanPage({ page_type: 'wider_article' })!.page_type, 'wider_article', 'a type alone is a brief');
   assert.equal(parsePlanPage({ supporting: ['a'], page_type: 'skip' })!.page_type, undefined);
   assert.match(planPageInstruction({ supporting: [], questions: [], local_details: [], page_type: 'wider_article' })!, /not a sales page/);
+});
+
+test('page type reaches the Title and Planner as <page_type> (31 Dec 2026)', async () => {
+  const { buildTitleUserMessage } = await import('../content-v3-steps/title.step.js');
+  const { buildPlannerUserMessage } = await import('../content-v3-steps/planner.step.js');
+  const page = parsePlanPage({ page_type: 'service' });
+  assert.equal(pageTypeBrief(page), PAGE_TYPE_BRIEFS.service);
+  assert.equal(pageTypeBrief(undefined), undefined);
+  assert.match(buildTitleUserMessage({ seed_keyword: 'water heater replacement', page_type: pageTypeBrief(page) }, null), /<page_type>The business's service page[^<]*Not a how-to guide/);
+  assert.doesNotMatch(buildTitleUserMessage({ seed_keyword: 'x' }, null), /page_type/, 'no plan page: no tag');
+  assert.match(buildPlannerUserMessage({ title: 'T', seed_keyword: 'x', page_type: PAGE_TYPE_BRIEFS.wider_article }, null, []), /<page_type>An article[^<]*not a sales page/);
 });

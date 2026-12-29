@@ -37,7 +37,7 @@ import type { RankingHeadingsResult } from '../services/search-data/ranking-head
 import { detectTownInKeyword, parseTown } from '../services/search-data/towns.js';
 import { isLocalPost } from '../services/search-data/search-data.service.js';
 import type { PlannerStepInput, PlannerStepOutput, PlannerStepResult } from '../services/content-v3-steps/planner.step.js';
-import { withPlanPage, type PlanPageBrief } from '../services/content-v3/plan-page.js';
+import { pageTypeBrief, withPlanPage, type PlanPageBrief } from '../services/content-v3/plan-page.js';
 import type { ResearchRequest } from '../services/research/research.service.js';
 import { toResearchInput } from '../services/research/research.service.js';
 import type { SessionResearch } from '../services/research/research.default.js';
@@ -184,7 +184,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
     if (!planItemId || !deps.planPage) return undefined;
     try {
       const page = await deps.planPage(userId, planItemId);
-      log(`[content-v3] ${label} plan_item=${planItemId} ${page ? `supporting=${page.supporting.length} questions=${page.questions.length} local=${page.local_details.length}` : 'not found or empty'}`);
+      log(`[content-v3] ${label} plan_item=${planItemId} ${page ? `type=${page.page_type ?? '-'} supporting=${page.supporting.length} questions=${page.questions.length} local=${page.local_details.length}` : 'not found or empty'}`);
       return page;
     } catch (err) {
       log(`[content-v3] ${label} plan_item=${planItemId} could not be read: ${err instanceof Error ? err.message.slice(0, 160) : String(err)}`);
@@ -236,6 +236,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         // posts name no place unless the keyword does (the prompt's LOCATION rules).
         target_town: local ? parseTown(b.target_town ?? '').town || undefined : undefined,
         featured_service: b.featured_service,
+        page_type: pageTypeBrief(planPage),
         search_data: block ?? undefined,
         max_list_items: b.max_list_items ?? MAX_LIST_ITEMS,
         previous_titles,
@@ -417,6 +418,7 @@ export function createContentV3WizardRouter(deps: ContentV3WizardDeps): Router {
         ideal_client: b.ideal_client,
         target_town: town,
         featured_service: b.featured_service,
+        page_type: pageTypeBrief(planPage),
         business_description: b.business_description,
         stand_out: b.stand_out,
         proof: b.proof,

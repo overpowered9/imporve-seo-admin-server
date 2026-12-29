@@ -17,6 +17,8 @@
 import type { FinderResult } from './keyword-finder.service.js';
 import { buildPlan, type BuildPlanDeps, type PlanArea, type PlanPage } from './keyword-plan.js';
 import type { PlanItemRow, PlanRow, PlanStore } from '../../models/keyword-plans.js';
+import { placesInKeyword } from './keyword-clean.js';
+import { normalizePlace } from '../search-data/towns.js';
 
 export const PLAN_STALE_AFTER_MS = 20 * 60_000;
 export const NO_PAGES_MESSAGE = 'No pages worth writing were found for this search. Your credits were returned.';
@@ -171,6 +173,9 @@ export interface PlanItemView {
   can_write: boolean;
   /** 1–5: the page's place in "Start here" (the first pages to write); null when not in it. */
   start_here: number | null;
+  /** "Write this page": the wizard's Target town, preselected (postTown). */
+  post_town: string | null;
+  post_not_about_location: boolean;
 }
 
 export interface PlanView {
@@ -226,7 +231,26 @@ export function planNote(plan: Pick<PlanRow, 'status' | 'seed' | 'stats'>): stri
 
 const titleCase = (t: string) => t.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
-export function planItemView(i: PlanItemRow): PlanItemView {
+/**
+ * The Target town to preselect when the wizard opens for a page (31 Dec 2026), from a towns area:
+ *   - the main keyword names one of the area's towns → that town;
+ *   - it names another town (one with local proof) → none, the user chooses;
+ *   - an article for a wider topic → "Not about a specific location";
+ *   - otherwise the business city (the area's first town).
+ * Returned exactly as the area lists it, which is the wizard's own town list.
+ */
+export function postTown(area: unknown, item: Pick<PlanItemRow, 'main_keyword' | 'page_type'>): { town: string | null; not_about_location: boolean } {
+  const a = (area && typeof area === 'object' ? area : {}) as { kind?: unknown; towns?: unknown };
+  const towns = a.kind === 'towns' && Array.isArray(a.towns) ? a.towns.filter((t): t is string => typeof t === 'string' && t.trim() !== '') : [];
+  if (!towns.length) return { town: null, not_about_location: false };
+  const named = placesInKeyword(item.main_keyword).filter((m) => m.kind === 'town').map((m) => m.text);
+  if (named.length) return { town: towns.find((t) => named.includes(normalizePlace(t.split(',')[0]))) ?? null, not_about_location: false };
+  if (item.page_type === 'wider_article') return { town: null, not_about_location: true };
+  return { town: towns[0], not_about_location: false };
+}
+
+export function planItemView(i: PlanItemRow, area?: unknown): PlanItemView {
+  const where = postTown(area, i);
   return {
     id: i.id,
     position: i.position,
@@ -243,6 +267,8 @@ export function planItemView(i: PlanItemRow): PlanItemView {
     published_url: i.published_url,
     can_write: i.status !== 'dismissed',
     start_here: typeof i.score_parts?.start_here === 'number' ? i.score_parts.start_here : null,
+    post_town: where.town,
+    post_not_about_location: where.not_about_location,
   };
 }
 
@@ -263,6 +289,6 @@ export function planView(plan: PlanRow, items: PlanItemRow[]): PlanView {
       .filter((i) => typeof i.score_parts?.start_here === 'number' && i.status !== 'dismissed')
       .sort((a, b) => (a.score_parts!.start_here ?? 0) - (b.score_parts!.start_here ?? 0))
       .map((i) => i.id),
-    items: items.map(planItemView),
+    items: items.map((i) => planItemView(i, plan.service_area)),
   };
 }

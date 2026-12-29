@@ -388,7 +388,7 @@ describe('"Write this page" from a keyword plan', () => {
     assert.deepEqual(inputs[0].search_data?.people_also_ask?.map((x) => x.text), PAGE.questions);
     assert.equal(inputs[0].search_data?.related_searches?.[0].scope, 'local');
     assert.equal(inputs[0].search_data?.ranking_titles?.length, 1, 'the live data stays');
-    assert.match(logs.join('\n'), /plan_item=77 supporting=2 questions=1 local=1/);
+    assert.match(logs.join('\n'), /plan_item=77 type=- supporting=2 questions=1 local=1/);
 
     const other = await app.post('/api/v1/content-v3/wizard/title', { ...BODY, plan_item_id: 78 }, PLUGIN_HEADERS);
     assert.equal(other.status, 200);

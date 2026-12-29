@@ -21,7 +21,7 @@ import {
   type PlanArea,
 } from './keyword-plan.js';
 import { readGroupingAnswer, buildGroupingMessage, jsonObjects } from './keyword-plan-grouping.js';
-import { runPlan, sweepStalePlans, planView, NO_PAGES_MESSAGE, FAILED_MESSAGE } from './keyword-plan.runner.js';
+import { runPlan, sweepStalePlans, planView, postTown, NO_PAGES_MESSAGE, FAILED_MESSAGE } from './keyword-plan.runner.js';
 import { createMemoryPlanStore } from '../../models/keyword-plans.js';
 import { createCachedCheck, createMemorySerpCache } from './keyword-serp-cache.js';
 import type { FinderItem, FinderResult } from './keyword-finder.service.js';
@@ -671,5 +671,22 @@ describe('the cached page-one check', () => {
     assert.equal(calls[2].location_coordinate, undefined);
     assert.equal(calls[2].location_code, 1015214);
     assert.equal(c.spent(), 0.007);
+  });
+});
+
+describe('the Target town preselected for "Write this page" (31 Dec 2026)', () => {
+  const area = { kind: 'towns', towns: ['Portland, OR', 'Beaverton, OR', 'Hillsboro, OR'], states: [] };
+  test('the town the main keyword names, as the area lists it', () => {
+    assert.deepEqual(postTown(area, { main_keyword: 'water heater replacement beaverton', page_type: 'service' }), { town: 'Beaverton, OR', not_about_location: false });
+    assert.deepEqual(postTown(area, { main_keyword: 'hillsboro oregon tankless water heater', page_type: 'local_article' }), { town: 'Hillsboro, OR', not_about_location: false });
+  });
+  test('no town named: the business city; a wider article: not about a location', () => {
+    assert.deepEqual(postTown(area, { main_keyword: 'water heater replacement', page_type: 'service' }), { town: 'Portland, OR', not_about_location: false });
+    assert.deepEqual(postTown(area, { main_keyword: 'how long does a water heater last', page_type: 'wider_article' }), { town: null, not_about_location: true });
+  });
+  test('a town outside the list, or no towns area: the user chooses', () => {
+    assert.deepEqual(postTown(area, { main_keyword: 'water heater replacement gresham', page_type: 'service' }), { town: null, not_about_location: false });
+    assert.deepEqual(postTown({ kind: 'nationwide', towns: ['Portland, OR'], states: [] }, { main_keyword: 'water heater replacement', page_type: 'service' }), { town: null, not_about_location: false });
+    assert.deepEqual(postTown(null, { main_keyword: 'x', page_type: 'service' }), { town: null, not_about_location: false });
   });
 });
