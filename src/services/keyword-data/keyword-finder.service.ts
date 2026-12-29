@@ -33,7 +33,7 @@ import {
 } from './keyword-scoring.js';
 import { GEO_SUFFICIENCY, type GeoService, type GeoStep } from './keyword-geo.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
-import { hasBusinessContext, type BusinessContext, type RelevanceRun } from './keyword-relevance.js';
+import { hasBusinessContext, stageWeight, type BusinessContext, type RelevanceRun, type RelevanceStage } from './keyword-relevance.js';
 import { nearMeMatcher, NEAR_ME_TERMS_DEFAULT } from './keyword-near-me.js';
 import { knownVolume } from './keyword-scoring.js';
 import type { SuggestWordings } from './keyword-wordings.js';
@@ -152,7 +152,7 @@ export interface FinderItem {
    */
   long_tail: boolean;
   /** Change 1: the relevance check's judgement for this kept row (null when the check did not run). */
-  relevance: { customer_search: boolean | null; reason: string; source: string } | null;
+  relevance: { customer_search: boolean | null; reason: string; source: string; stage?: RelevanceStage } | null;
   /**
    * Searches a month across the whole service area, estimated (Nathan's rule, decided 21 Dec 2026).
    * Orders the list only: never shown to users as a number. Undefined when no estimate was asked for.
@@ -271,7 +271,11 @@ export interface FinderResult {
   cost_breakdown: FinderCostBreakdown;
   rules: ScoringRules;
   /** Change 1: what the relevance check did. ran=false when no business was given or no check is wired. */
-  relevance: { ran: boolean; prompt_version: string | null; kept: number; dropped: number; unchecked: number; cached: number; cost_usd: number | null };
+  relevance: {
+    ran: boolean; prompt_version: string | null; kept: number; dropped: number; unchecked: number; cached: number; cost_usd: number | null;
+    /** Kept keywords by funnel stage (relevance V6). Absent when the prompt does not give stages. */
+    stages?: Record<RelevanceStage, number>;
+  };
   /** Change 1: dropped and unchecked keywords, for the admin view only. */
   excluded: ExcludedItem[];
   /** Step 3: what the free cleaning did (the drops are in `excluded`). */
@@ -837,7 +841,9 @@ export function createKeywordFinderService(deps: FinderDeps) {
         light: scored.light,
         serp: null as SerpSignal | null,
         long_tail: volumeUsed === null,
-        relevance: relevanceRun ? (() => { const v = relevanceRun!.verdicts.get(keyword)!; return { customer_search: v.customer_search, reason: v.reason, source: v.source }; })() : null,
+        relevance: relevanceRun
+          ? (() => { const v = relevanceRun!.verdicts.get(keyword)!; return { customer_search: v.customer_search, reason: v.reason, source: v.source, ...(v.stage ? { stage: v.stage } : {}) }; })()
+          : null,
       };
 
       const row: FinderItem = { ...partial, light_label: TRAFFIC_LIGHT_LABELS[scored.light], reason: reasonFor(partial, levelName) };
@@ -877,28 +883,37 @@ export function createKeywordFinderService(deps: FinderDeps) {
         );
       }
     }
+    // The funnel (relevance V6): ready-to-hire searches count fully, top-of-funnel ones less. Only
+    // the order changes; the score shown stays the measured one.
+    const w = (row: FinderItem) => stageWeight(row.relevance?.stage);
+    const weighted = (row: FinderItem, x: number | null) => (x === null ? null : x * w(row));
     const byOrderScore = (a: FinderItem, b: FinderItem): number => {
-      const as = orderScore.get(a) ?? null;
-      const bs = orderScore.get(b) ?? null;
+      const as = weighted(a, orderScore.get(a) ?? null);
+      const bs = weighted(b, orderScore.get(b) ?? null);
       if (as === bs) return 0;
       if (as === null) return 1;
       if (bs === null) return -1;
       return bs - as;
     };
+    // Top of the funnel (the wider topic, other kinds of provider) comes after the searches for this
+    // business's own service, however many people make it: "gyms near me" never leads a yoga list.
+    const isTop = (row: FinderItem) => row.relevance?.stage === 'top';
     items.sort((a, b) => {
       if (a.long_tail !== b.long_tail) return a.long_tail ? 1 : -1;
+      if (isTop(a) !== isTop(b)) return isTop(a) ? 1 : -1;
       if (estimating) {
         const d = byOrderScore(a, b);
         if (d !== 0) return d;
       }
       if (a.long_tail) {
+        if (w(a) !== w(b)) return w(b) - w(a);
         if (lightRank[a.light] !== lightRank[b.light]) return lightRank[a.light] - lightRank[b.light];
         return (a.keyword_difficulty ?? 101) - (b.keyword_difficulty ?? 101);
       }
       if (a.opportunity_score === null && b.opportunity_score === null) return 0;
       if (a.opportunity_score === null) return 1;
       if (b.opportunity_score === null) return -1;
-      return b.opportunity_score - a.opportunity_score;
+      return b.opportunity_score * w(b) - a.opportunity_score * w(a);
     });
 
     // ---- 3b. Change 4: "near me" keywords leave the post ideas for the Business Profile tip. ----
@@ -985,6 +1000,13 @@ export function createKeywordFinderService(deps: FinderDeps) {
         unchecked: excluded.filter((e) => e.dropped_by === 'relevance' && e.relevance.customer_search === null).length,
         cached: relevanceRun?.cached ?? 0,
         cost_usd: relevanceRun ? aiCost : 0,
+        ...(() => {
+          const kept = relevanceRun ? [...relevanceRun.verdicts.values()].filter((v) => v.customer_search === true) : [];
+          if (!kept.some((v) => v.stage)) return {};
+          const stages: Record<RelevanceStage, number> = { bottom: 0, middle: 0, top: 0 };
+          for (const v of kept) if (v.stage) stages[v.stage] += 1;
+          return { stages };
+        })(),
       },
       excluded,
       cleaned,

@@ -5,9 +5,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_SYSTEM_V5, RELEVANCE_DIY_RULE, RELEVANCE_NAMED_FIRM_RULE, RELEVANCE_COMPETITOR_RULE, RELEVANCE_COMPANY_EXCEPTION, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, RELEVANCE_PARALLEL, buildRelevanceUserMessage, checkRelevance,
+  RELEVANCE_SYSTEM_V1, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_SYSTEM_V5, RELEVANCE_SYSTEM_V6, RELEVANCE_DIY_RULE, RELEVANCE_NAMED_FIRM_RULE, RELEVANCE_COMPETITOR_RULE, RELEVANCE_COMPANY_EXCEPTION, RELEVANCE_DATA_TEMPLATE_V1, RELEVANCE_BATCH_SIZE, RELEVANCE_PARALLEL, buildRelevanceUserMessage, checkRelevance,
   createMemoryRelevanceCache, matchAnswer, matchNumbered, parseNumberedAnswer, parseRelevanceAnswer, relevanceCacheKey, relevanceFormat,
-  isReadableRelevancePrompt, __resetTemperatureMemory,
+  isReadableRelevancePrompt, __resetTemperatureMemory, matchFunnel, parseFunnelAnswer, cacheReason, fromCache, STAGE_WEIGHT, stageWeight, RELEVANCE_UNEDITED_DEFAULTS,
 } from './keyword-relevance.js';
 import type { ProviderCall } from '../model-call.js';
 
@@ -26,9 +26,14 @@ function scripted(answer: (sent: string[], n: number) => string) {
   return { call, calls };
 }
 const judge = (k: string) => !/career|salary|school|website|marketing|software/.test(k);
-/** The numbered answer (V2, the default): `skip` leaves keywords out of the answer. */
+/** The funnel answer (V6, the default): kept keywords at the bottom; `skip` leaves keywords out of the answer. */
 const json = (sent: string[], skip: string[] = []) => {
   const all = sent.map((k, i) => ({ k, n: i + 1 })).filter((x) => !skip.includes(x.k));
+  return JSON.stringify({ bottom: all.filter((x) => judge(x.k)).map((x) => x.n), middle: [], top: [], drop: all.filter((x) => !judge(x.k)).map((x) => ({ n: x.n, why: 'not a customer' })) });
+};
+/** The keep/drop numbered answer (V2 to V5, or an edit of one in the panel). */
+const jsonKeep = (sent: string[]) => {
+  const all = sent.map((k, i) => ({ k, n: i + 1 }));
   return JSON.stringify({ keep: all.filter((x) => judge(x.k)).map((x) => x.n), drop: all.filter((x) => !judge(x.k)).map((x) => ({ n: x.n, why: 'not a customer' })) });
 };
 /** The per-keyword answer (V1, or an edit of it in the panel). */
@@ -147,7 +152,7 @@ describe('checkRelevance', () => {
     const r = await checkRelevance(keywords, CTX, { model: 'm', call: s.call, log: () => {} });
     assert.equal(s.calls.length, 3);
     assert.deepEqual(s.calls.map((c) => c.sent.length), [RELEVANCE_BATCH_SIZE, RELEVANCE_BATCH_SIZE, 5]);
-    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V5));
+    assert.ok(s.calls.every((c) => c.temperature === 0 && c.system === RELEVANCE_SYSTEM_V6));
     assert.equal(r.verdicts.get('dentist career path 0')!.customer_search, false);
     assert.equal(r.verdicts.get('dentist cost 1')!.customer_search, true);
     assert.equal(r.unchecked, 0);
@@ -241,8 +246,9 @@ describe('checkRelevance', () => {
       createHash('sha256').update(JSON.stringify(['education', 'educational consultant', 'x', 'v1']), 'utf8').digest('hex'),
       'a business without services or description keeps its saved verdicts',
     );
-    await checkRelevance(['dentist cost'], CTX, { model: 'm', call: s.call, cache, log: () => {}, resolvePrompt: async () => ({ text: `${RELEVANCE_SYSTEM_V2} `, source: 'db', dbVersion: 2 }) });
-    assert.equal(s.calls.length, 2, 'an edited prompt starts a fresh cache');
+    const edited = scripted((sent) => jsonKeep(sent));
+    await checkRelevance(['dentist cost'], CTX, { model: 'm', call: edited.call, cache, log: () => {}, resolvePrompt: async () => ({ text: `${RELEVANCE_SYSTEM_V2} `, source: 'db', dbVersion: 2 }) });
+    assert.equal(edited.calls.length, 1, 'an edited prompt starts a fresh cache');
   });
 
   test('a prompt edited in the panel that still asks for the per-keyword format works as before', async () => {
@@ -259,6 +265,57 @@ describe('checkRelevance', () => {
     const r = await checkRelevance(['a'], { services: 'x' }, { model: 'm', call: s.call, log: () => {} });
     assert.equal(r.ran, false);
     assert.equal(s.calls.length, 0);
+  });
+});
+
+describe('the funnel (V6)', () => {
+  test('V6 is the default; it keeps titles, neighbouring services and old years, and drops only clear non-customers', () => {
+    assert.equal(relevanceFormat(RELEVANCE_SYSTEM_V6), 'funnel');
+    assert.ok(isReadableRelevancePrompt(RELEVANCE_SYSTEM_V6));
+    assert.ok(RELEVANCE_UNEDITED_DEFAULTS.includes(RELEVANCE_SYSTEM_V5), 'a registry copy of V5 is not a choice: V6 is used');
+    assert.ok(!RELEVANCE_UNEDITED_DEFAULTS.includes(RELEVANCE_SYSTEM_V6));
+    assert.match(RELEVANCE_SYSTEM_V6, /"college admissions counselor".*bottom, not a job seeker/);
+    assert.match(RELEVANCE_SYSTEM_V6, /MBA, law school or medical school admissions help/);
+    assert.match(RELEVANCE_SYSTEM_V6, /A year in the search .* is not a reason to drop it/);
+    assert.match(RELEVANCE_SYSTEM_V6, /When unsure between top and drop, choose top\./);
+    assert.ok(RELEVANCE_SYSTEM_V6.includes(RELEVANCE_COMPANY_EXCEPTION));
+    assert.ok(!/dentist/i.test(RELEVANCE_SYSTEM_V6), 'no dentist examples, so the dentist tests stay a fair check');
+    assert.equal(buildRelevanceUserMessage({ business_type: 'Dentist' }, ['a', 'b'], 'funnel'), '<business_type>Dentist</business_type>\n<keywords>\n1. a\n2. b\n</keywords>\n\nCheck each keyword.');
+  });
+
+  test('stages are read by number; a number in two places is asked again; numbers not sent are ignored', () => {
+    const sent = ['a', 'b', 'c', 'd', 'e'];
+    const m = matchFunnel(sent, parseFunnelAnswer('{"bottom":[1],"middle":[2,4],"top":[3,4],"drop":[{"n":5,"why":"job seeker"},{"n":9,"why":"x"}]}'));
+    assert.deepEqual(m.judged.get('a'), { customer_search: true, reason: '', stage: 'bottom' });
+    assert.deepEqual(m.judged.get('b'), { customer_search: true, reason: '', stage: 'middle' });
+    assert.deepEqual(m.judged.get('c'), { customer_search: true, reason: '', stage: 'top' });
+    assert.deepEqual(m.judged.get('e'), { customer_search: false, reason: 'job seeker' });
+    assert.deepEqual(m.missing, ['d']);
+    assert.deepEqual(m.ignored, ['#9']);
+    // A model that answers twice stands by the last answer; an empty stage may be left out.
+    const twice = parseFunnelAnswer('{"bottom":[1],"drop":[]} wait {"bottom":[2],"top":[1]}');
+    assert.deepEqual(twice, { bottom: [2], middle: [], top: [1], drop: [] });
+  });
+
+  test('a stage survives the cache; a stage weight orders, never removes', async () => {
+    assert.equal(cacheReason({ customer_search: true, reason: '', stage: 'top' }), 'stage:top');
+    assert.equal(cacheReason({ customer_search: false, reason: 'job seeker' }), 'job seeker');
+    assert.deepEqual(fromCache({ customer_search: true, reason: 'stage:middle' }), { customer_search: true, reason: '', stage: 'middle' });
+    assert.deepEqual(fromCache({ customer_search: true, reason: '' }), { customer_search: true, reason: '' }, 'a keep/drop row has no stage');
+    assert.deepEqual(fromCache({ customer_search: false, reason: 'stage:top' }), { customer_search: false, reason: 'stage:top' });
+    assert.ok(STAGE_WEIGHT.bottom > STAGE_WEIGHT.middle && STAGE_WEIGHT.middle > STAGE_WEIGHT.top && STAGE_WEIGHT.top > 0);
+    assert.equal(stageWeight(undefined), 1, 'a keep/drop verdict counts as before');
+
+    const cache = createMemoryRelevanceCache();
+    const s = scripted((sent) => JSON.stringify({ bottom: [1], middle: [2], top: [3], drop: [{ n: 4, why: 'job seeker' }] }));
+    const kws = ['admissions counselor', 'mba admissions consulting', 'sat changes 2018', 'admissions counselor salary'];
+    const first = await checkRelevance(kws, CTX, { model: 'm', call: s.call, cache, log: () => {} });
+    assert.deepEqual(kws.map((k) => first.verdicts.get(k)!.stage ?? null), ['bottom', 'middle', 'top', null]);
+    const again = await checkRelevance(kws, CTX, { model: 'm', call: s.call, cache, log: () => {} });
+    assert.equal(s.calls.length, 1);
+    assert.deepEqual(kws.map((k) => again.verdicts.get(k)!.stage ?? null), ['bottom', 'middle', 'top', null]);
+    assert.equal(again.verdicts.get('admissions counselor salary')!.reason, 'job seeker');
+    assert.equal(again.verdicts.get('sat changes 2018')!.reason, '', 'the stage marker is never shown as a reason');
   });
 });
 

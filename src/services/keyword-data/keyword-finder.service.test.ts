@@ -537,6 +537,25 @@ describe('change 4: near-me keywords (Nathan, 23 Nov 2026)', () => {
     assert.deepEqual(r.excluded.map((e) => e.keyword), ['dental school near me']);
   });
 
+  test('the funnel: stages order the list (bottom first, top of funnel last) and are counted; nothing is removed', async () => {
+    const stageOf = (k: string) => (k === 'dentist' ? 'top' : k === 'dentist cost' ? 'middle' : 'bottom');
+    const funnel = async (keywords: string[]) => ({
+      ran: true,
+      verdicts: new Map(keywords.map((k) => [k, { keyword: k, customer_search: true, reason: '', source: 'model', stage: stageOf(k) }])) as any,
+      prompt_version: 'p', cost_usd: 0.002, model_calls: 1, cached: 0, unchecked: 0,
+    });
+    const finder = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), relevance: funnel, log: () => {} });
+    const r = await finder.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, near_me_terms: [], business: { niche: 'Dental', business_type: 'Dentist' } });
+    assert.equal(r.items.length, ROWS.length + 1, 'every kept keyword stays');
+    assert.equal(r.items[r.items.length - 1].keyword, 'dentist', 'a million searches, but the top of the funnel: last');
+    assert.equal(r.items.find((i) => i.keyword === 'dentist cost')!.relevance!.stage, 'middle');
+    assert.deepEqual(r.relevance.stages, { bottom: 3, middle: 1, top: 1 });
+    // A keep/drop prompt gives no stages: no counts, the order as before.
+    const plain = await createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), relevance, log: () => {} })
+      .discover({ seed: 'dentist', country_iso: 'us', country_location_code: US, near_me_terms: [], business: { niche: 'Dental', business_type: 'Dentist' } });
+    assert.equal(plain.relevance.stages, undefined);
+  });
+
   test('the word list comes from the call, then the service, then the default; an empty list keeps everything as ideas', async () => {
     const svc = createKeywordFinderService({ labs: labsFor(DENTIST, ROWS), nearMeTerms: ['cost'], log: () => {} });
     const a = await svc.discover({ seed: 'dentist', country_iso: 'us', country_location_code: US });

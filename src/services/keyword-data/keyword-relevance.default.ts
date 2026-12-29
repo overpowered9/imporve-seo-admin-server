@@ -62,7 +62,7 @@ export function liveRelevanceCache(env: NodeJS.ProcessEnv = process.env): Releva
 export async function liveRelevancePrompt(svc: PromptManagementService = new PromptManagementService()): Promise<{ text: string; source: 'db' | 'fallback'; dbVersion?: number | null }> {
   try {
     const v = await svc.getPromptWithVersion(RELEVANCE_PROMPT_DEF.templateType);
-    // An unedited copy of an earlier in-code text (V1 to V4) is not a choice anyone made: the current
+    // An unedited copy of an earlier in-code text (V1 to V5) is not a choice anyone made: the current
     // in-code text (V5: V3 plus the competitor case and the company paragraph) is used instead. Any real edit is used as written,
     // whichever answer format it asks for.
     const unedited = RELEVANCE_UNEDITED_DEFAULTS.some((d) => v.text?.trim() === d.trim());

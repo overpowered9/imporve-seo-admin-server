@@ -29020,10 +29020,192 @@
     "Why is it hard to sell a house with solar panels?"
    ],
    "ai_sources": []
+  },
+  "cheap off-grid power systems": {
+   "keyword": "cheap off-grid power systems",
+   "organic_count": 10,
+   "shopping_units": 2,
+   "has_ai_overview": true,
+   "ugc_results": 3,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "signaturesolar.com",
+     "title": "Off-Grid Solar Kits",
+     "is_ugc": false,
+     "page": "signaturesolar.com"
+    },
+    {
+     "rank": 2,
+     "site": "amazon.com",
+     "title": "Off Grid Solar Power Systems",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 3,
+     "site": "goalzero.com",
+     "title": "Best Off-Grid Solar Systems for Reliable Power Anywhere",
+     "is_ugc": false,
+     "page": "goalzero.com"
+    },
+    {
+     "rank": 4,
+     "site": "sungoldpower.com",
+     "title": "Off Grid Solar Kit",
+     "is_ugc": false,
+     "page": "sungoldpower.com"
+    },
+    {
+     "rank": 5,
+     "site": "reddit",
+     "title": "Calling all OFF-Grid folks - how to accomplish this affordably and ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "youtube",
+     "title": "Super Simple, Affordable Off Grid Power With EcoWorthy Solar Kits",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "solartown.com",
+     "title": "Large Off-Grid Solar Kits | Whole Home & Farm Systems",
+     "is_ugc": false,
+     "page": "solartown.com"
+    },
+    {
+     "rank": 8,
+     "site": "youtube",
+     "title": "My $600 Off-Grid Power System - Just Copy Me",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "renogy.com",
+     "title": "Off-Grid Solar Kits & Solution",
+     "is_ugc": false,
+     "page": "renogy.com"
+    },
+    {
+     "rank": 10,
+     "site": "gogreensolar.com",
+     "title": "Off-Grid Solar Kits for Sale",
+     "is_ugc": false,
+     "page": "gogreensolar.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is the cheapest off-grid power source?",
+    "Can you legally live off-grid in the USA?",
+    "What is the cheapest 3000 watt power station?",
+    "What can a 3000 watt solar system run?",
+    "How long will a 12V battery last with a 3000W inverter?",
+    "Can a 300W solar panel run a fridge 24/7?"
+   ],
+   "ai_sources": []
+  },
+  "pvwatts calculator": {
+   "keyword": "pvwatts calculator",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "pvwatts.nlr.gov",
+     "title": "PVWatts Calculator",
+     "is_ugc": false,
+     "page": "pvwatts.nlr.gov"
+    },
+    {
+     "rank": 2,
+     "site": "cmix.openei.org",
+     "title": "NREL's PVWatts Calculator - C-MIX - OpenEI",
+     "is_ugc": false,
+     "page": "cmix.openei.org"
+    },
+    {
+     "rank": 3,
+     "site": "catalog.data.gov",
+     "title": "Department of Energy - PVWatts Calculator",
+     "is_ugc": false,
+     "page": "catalog.data.gov"
+    },
+    {
+     "rank": 4,
+     "site": "les.com",
+     "title": "HOW TO USE NREL'S PVWATTS® CALCULATOR TO ASSESS SOLAR ...",
+     "is_ugc": false,
+     "page": "les.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "02 - Getting Started with NREL's PVWatts® Calculator (10:50)",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "cityrenewables.org",
+     "title": "PVWatts Calculator",
+     "is_ugc": false,
+     "page": "cityrenewables.org"
+    },
+    {
+     "rank": 7,
+     "site": "payaca.com",
+     "title": "Free PVWatts solar calculator: kWh output by zip code",
+     "is_ugc": false,
+     "page": "payaca.com"
+    },
+    {
+     "rank": 8,
+     "site": "openei.org",
+     "title": "PVWatts | Open Energy Information",
+     "is_ugc": false,
+     "page": "openei.org"
+    },
+    {
+     "rank": 9,
+     "site": "alaskarenewableenergy.org",
+     "title": "PVWatts Calculator : REAP",
+     "is_ugc": false,
+     "page": "alaskarenewableenergy.org"
+    },
+    {
+     "rank": 10,
+     "site": "docs.nlr.gov",
+     "title": "PVWatts Calculator",
+     "is_ugc": false,
+     "page": "docs.nlr.gov"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Is the PVWatts calculator free?",
+    "What is a PV watts calculator?",
+    "How do you calculate how many solar panels you need?",
+    "How accurate is PV watts?",
+    "Is 20kW solar enough to run a house?",
+    "Do solar-powered calculators actually work?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0.35964,
-  "checks": 0.226
+  "checks": 0.2373
  }
 }

@@ -16,6 +16,7 @@ import {
   PLAN_DEFAULTS,
   type PlanArea,
 } from './keyword-plan.js';
+import { STAGE_WEIGHT } from './keyword-relevance.js';
 import { readGroupingAnswer, buildGroupingMessage, jsonObjects } from './keyword-plan-grouping.js';
 import { runPlan, sweepStalePlans, planView, NO_PAGES_MESSAGE, FAILED_MESSAGE } from './keyword-plan.runner.js';
 import { createMemoryPlanStore } from '../../models/keyword-plans.js';
@@ -427,6 +428,30 @@ describe('buildPlan', () => {
     // Not widened: the seed stays the main, as before, whatever its figures.
     const plain = await buildPlan(result(items()), AREA, { check: async (k) => signal(k, same), log: () => {} });
     assert.equal(plain.pages[0].main_keyword, 'college admissions consulting');
+  });
+
+  test('the funnel: a stage weights the score; a top-of-funnel page is an article, after the business\'s own pages', async () => {
+    const at = (stage: 'bottom' | 'middle' | 'top') => ({ customer_search: true, reason: '', source: 'model', stage });
+    const map = signal('x', { has_local_pack: true });
+    const bottom = scorePage(item('yoga classes', { relevance: at('bottom') }), [], map, AREA, 5, {});
+    const middle = scorePage(item('yoga classes', { relevance: at('middle') }), [], map, AREA, 5, {});
+    const top = scorePage(item('gyms', { relevance: at('top') }), [], map, AREA, 5, {});
+    assert.equal(bottom.score_parts.funnel_stage, 'bottom');
+    assert.equal(middle.score, Number((bottom.score * STAGE_WEIGHT.middle).toFixed(4)));
+    assert.equal(top.page_type, 'wider_article', 'a gym page for a yoga studio is never a service page');
+    assert.equal(scorePage(item('yoga classes'), [], map, AREA, 5, {}).score_parts.funnel_stage, undefined, 'a keep/drop verdict: no stage, score as before');
+    // Unchecked: "ready to hire" counts as hire intent.
+    assert.equal(scorePage(item('admissions counselor', { relevance: at('bottom') }), [], null, AREA, 5, {}).page_type, 'service');
+
+    // Many more searches never lift a top-of-funnel page over the business's own.
+    const plan = await buildPlan(result([
+      item('yoga classes tampa', { intent: 'commercial', estimated_demand: 50, relevance: at('bottom') }),
+      item('gyms near tampa', { intent: 'commercial', estimated_demand: 100000, relevance: at('top') }),
+      item('how to start yoga', { estimated_demand: 40, relevance: at('middle') }),
+    ]), AREA, { check: async (k) => signal(k, { has_local_pack: /tampa/.test(k), top: [site(`${k.replace(/\s+/g, '')}.com`)] }), log: () => {} });
+    const mains = plan.pages.map((p) => p.main_keyword);
+    assert.ok(mains.includes('gyms near tampa'), 'kept: a funnel, not a filter');
+    assert.equal(mains[mains.length - 1], 'gyms near tampa');
   });
 
   test('articles are kept when service pages would fill the plan', async () => {

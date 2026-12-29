@@ -41111,10 +41111,203 @@
     "Is a 40 gallon water heater enough for a family of 5?"
    ],
    "ai_sources": []
+  },
+  "tankless water heater replacement": {
+   "keyword": "tankless water heater replacement",
+   "organic_count": 10,
+   "shopping_units": 2,
+   "has_ai_overview": false,
+   "ugc_results": 3,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "homedepot.com",
+     "title": "Tankless Water Heaters",
+     "is_ugc": false,
+     "page": "homedepot.com"
+    },
+    {
+     "rank": 2,
+     "site": "youtube",
+     "title": "How to install a tankless water heater",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Tankless Water Heater Installation in Portland, OR",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 4,
+     "site": "hotwater.com",
+     "title": "Tankless Water Heater Installation Guide",
+     "is_ugc": false,
+     "page": "hotwater.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "I Saved $2675 Installing My Own Tankless Water Heater",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "crplumbingdfw.com",
+     "title": "Tankless Water Heater Costs: Price, Installation & Replacement Guide",
+     "is_ugc": false,
+     "page": "crplumbingdfw.com"
+    },
+    {
+     "rank": 7,
+     "site": "reddit",
+     "title": "What do I need to know before switching from a tank to tankless ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "angi.com",
+     "title": "How Much Does a Tankless Water Heater Cost in Portland, OR?",
+     "is_ugc": false,
+     "page": "angi.com"
+    },
+    {
+     "rank": 9,
+     "site": "lowes.com",
+     "title": "Water Heater Installation & Replacement Services",
+     "is_ugc": false,
+     "page": "lowes.com"
+    },
+    {
+     "rank": 10,
+     "site": "consumeraffairs.com",
+     "title": "How Much Does a Tankless Water Heater Installation Cost?",
+     "is_ugc": false,
+     "page": "consumeraffairs.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Henco Plumbing Services",
+     "rating": 4.8,
+     "reviews": 959
+    },
+    {
+     "name": "Cornel's Plumbing, Heating & Air Conditioning",
+     "rating": 4.9,
+     "reviews": 1300
+    }
+   ],
+   "questions": [
+    "How much does it cost to replace an existing tankless water heater?",
+    "Why do plumbers not recommend tankless water heaters?",
+    "How often does a tankless water heater need to be replaced?",
+    "Is it worth switching to a tankless water heater in 2026?",
+    "What are the downsides of tankless water heaters?",
+    "Is there a tax credit for tankless water heaters in 2026?"
+   ],
+   "ai_sources": []
+  },
+  "rheem wv8840c1406": {
+   "keyword": "rheem wv8840c1406",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "supplyhouse.com",
+     "title": "Honeywell WV8840C1406 - Natural Gas Control Thermostat",
+     "is_ugc": false,
+     "page": "supplyhouse.com"
+    },
+    {
+     "rank": 2,
+     "site": "amazon.com",
+     "title": "WV8840C1406 - OEM Upgraded Replacement for Honeywell Water",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 3,
+     "site": "parts.rheem.com",
+     "title": "Gas valves & Controls",
+     "is_ugc": false,
+     "page": "parts.rheem.com"
+    },
+    {
+     "rank": 4,
+     "site": "jacksonsystems.com",
+     "title": "Honeywell WT8840C1000 Rheem Water Heater Gas Valve Replacement",
+     "is_ugc": false,
+     "page": "jacksonsystems.com"
+    },
+    {
+     "rank": 5,
+     "site": "justanswer.com",
+     "title": "2 yo rhoeem water heater with honeywell gas valve WV8840c1406 ...",
+     "is_ugc": false,
+     "page": "justanswer.com"
+    },
+    {
+     "rank": 6,
+     "site": "youtube",
+     "title": "HOW TO REPLACE HONEYWELL GAS CONTROL VALVE ON ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "manuals.plus",
+     "title": "OEM Upgraded Replacement for Honeywell Water Heater Natural ...",
+     "is_ugc": false,
+     "page": "manuals.plus"
+    },
+    {
+     "rank": 8,
+     "site": "ebay.com",
+     "title": "Water Heater Gas Control Valve # WV8840C1406 (40 Gallon Tall)",
+     "is_ugc": false,
+     "page": "ebay.com"
+    },
+    {
+     "rank": 9,
+     "site": "walmart.com",
+     "title": "Water Heater Gas Control Valve Model # WV8840C1406 (Rheem 40 Gas Tall)",
+     "is_ugc": false,
+     "page": "walmart.com"
+    },
+    {
+     "rank": 10,
+     "site": "youtube",
+     "title": "Replace Control Board on a Honeywell Gas Valve | Water Heater",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is the typical lifespan of a Rheem hot water heater?",
+    "How to know if the gas control valve is bad?",
+    "How much does a plumber charge to replace a gas valve?",
+    "What are some common problems with Rheem water heaters?",
+    "Are Rheem water heaters junk?",
+    "Is there a lawsuit against Rheem water heaters?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0.66636,
-  "checks": 0.28235
+  "checks": 0.29365
  }
 }

@@ -20012,10 +20012,1621 @@
    "ai_sources": [
     "google.com"
    ]
+  },
+  "dog spaw": {
+   "keyword": "dog spaw",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "thedoggiespaw.com",
+     "title": "The Doggie Spaw, Inc",
+     "is_ugc": false,
+     "page": "thedoggiespaw.com"
+    },
+    {
+     "rank": 2,
+     "site": "81pinkdogs.com",
+     "title": "The dogSpaw",
+     "is_ugc": false,
+     "page": "81pinkdogs.com"
+    },
+    {
+     "rank": 3,
+     "site": "yelp.com",
+     "title": "Best Dog Groomers near 3800 W Spruce St, Tampa, FL",
+     "is_ugc": false,
+     "page": "yelp.com"
+    },
+    {
+     "rank": 4,
+     "site": "mydogspaw.com",
+     "title": "My Dog Spaw – Pet grooming service, spa and wellness center ...",
+     "is_ugc": false,
+     "page": "mydogspaw.com"
+    },
+    {
+     "rank": 5,
+     "site": "dog-spaw.com",
+     "title": "Dog Spaw",
+     "is_ugc": false,
+     "page": "dog-spaw.com"
+    },
+    {
+     "rank": 6,
+     "site": "facebook",
+     "title": "TheDog'SPAw Grooming Salon LLC | Mobile AL",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "mapquest.com",
+     "title": "Paw Spaw, 3817 S Dale Mabry Hwy, Tampa, FL 33611, US",
+     "is_ugc": false,
+     "page": "mapquest.com"
+    },
+    {
+     "rank": 8,
+     "site": "pawspettampa.com",
+     "title": "Paws Pet Grooming: Home",
+     "is_ugc": false,
+     "page": "pawspettampa.com"
+    },
+    {
+     "rank": 9,
+     "site": "spawandplay.com",
+     "title": "Spaw & Play",
+     "is_ugc": false,
+     "page": "spawandplay.com"
+    },
+    {
+     "rank": 10,
+     "site": "thedogspawgroomingsalon.daysmartpetwebsites.com",
+     "title": "thedogspawgroomingsalon ...",
+     "is_ugc": false,
+     "page": "thedogspawgroomingsalon.daysmartpetwebsites.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Spoil Me Dog Spa",
+     "rating": 4.9,
+     "reviews": 193
+    },
+    {
+     "name": "Spaw & Play",
+     "rating": 5,
+     "reviews": 2
+    }
+   ],
+   "questions": [
+    "How much do you tip a $70 dog groomer?",
+    "How to do a dog spa at home?",
+    "What does FFF mean in dog grooming?",
+    "How much do you tip a $100 dog groomer?",
+    "Is it rude to not tip a dog groomer?",
+    "Is a $5 dollar tip good for a dog groomer?"
+   ],
+   "ai_sources": []
+  },
+  "grooming spa": {
+   "keyword": "grooming spa",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "spoilmedogspa.com",
+     "title": "Spoil Me Dog Spa: South Tampa's best grooming",
+     "is_ugc": false,
+     "page": "spoilmedogspa.com"
+    },
+    {
+     "rank": 2,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Dog Grooming Services in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "petglamspa.com",
+     "title": "Pet Glam Spa Tampa Heights | Dog & Cat Grooming, Tampa FL",
+     "is_ugc": false,
+     "page": "petglamspa.com"
+    },
+    {
+     "rank": 4,
+     "site": "zoomingroomin.com",
+     "title": "Mobile Dog Salon & Pet Spa | Cuts & Styling | Greater Tampa Bay FL",
+     "is_ugc": false,
+     "page": "zoomingroomin.com"
+    },
+    {
+     "rank": 5,
+     "site": "pawspettampa.com",
+     "title": "Paws Pet Grooming: Home",
+     "is_ugc": false,
+     "page": "pawspettampa.com"
+    },
+    {
+     "rank": 6,
+     "site": "specialpawsgrooming.com",
+     "title": "Special Paws Grooming | Pet Spa | Tampa, FL, USA",
+     "is_ugc": false,
+     "page": "specialpawsgrooming.com"
+    },
+    {
+     "rank": 7,
+     "site": "facebook",
+     "title": "Mobile dog groomer recommendations in Cape Coral?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "shampoochidayspa.com",
+     "title": "Shampoochi Day Spa Mobile Grooming",
+     "is_ugc": false,
+     "page": "shampoochidayspa.com"
+    },
+    {
+     "rank": 9,
+     "site": "woofgangsouthtampa.com",
+     "title": "Pet Grooming Salon - Cat & Dog Grooming Service Shop In Tampa At ...",
+     "is_ugc": false,
+     "page": "woofgangsouthtampa.com"
+    },
+    {
+     "rank": 10,
+     "site": "book.heygoldie.com",
+     "title": "Sunshine Pet Grooming Spa",
+     "is_ugc": false,
+     "page": "book.heygoldie.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Pawphoria Grooming and Pet Market",
+     "rating": 5,
+     "reviews": 301
+    },
+    {
+     "name": "Spoil Me Dog Spa",
+     "rating": 4.9,
+     "reviews": 193
+    }
+   ],
+   "questions": [
+    "How much do you tip a $70 dog groomer?",
+    "What is a teddy bear cut on dogs?",
+    "What is the average cost for grooming?",
+    "How much do you tip a $100 dog groomer?",
+    "Is it rude to not tip a dog groomer?",
+    "Is a $5 dollar tip good for a dog groomer?"
+   ],
+   "ai_sources": []
+  },
+  "yorkie puppy cut": {
+   "keyword": "yorkie puppy cut",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 5,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "pinterest.com",
+     "title": "86 Best yorkie haircuts ideas",
+     "is_ugc": true,
+     "page": "pinterest.com"
+    },
+    {
+     "rank": 2,
+     "site": "youtube",
+     "title": "How to Groom A Yorkie (Puppy Cut) Yorkshire Terrier - Do-It-Yourself ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "istockphoto.com",
+     "title": "550+ Puppy Cut For Yorkie Stock Photos and Royalty-Free Pictures",
+     "is_ugc": false,
+     "page": "istockphoto.com"
+    },
+    {
+     "rank": 4,
+     "site": "designerpawssalon.com",
+     "title": "Yorkie Grooming Guide: Haircut Styles, Topknot Care & Coat Tips",
+     "is_ugc": false,
+     "page": "designerpawssalon.com"
+    },
+    {
+     "rank": 5,
+     "site": "facebook",
+     "title": "What are cute puppy cut styles for a Yorkie?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "barkymountain.com",
+     "title": "Yorkie haircuts: puppy cut, teddy bear cut, and show coat",
+     "is_ugc": false,
+     "page": "barkymountain.com"
+    },
+    {
+     "rank": 7,
+     "site": "pinterest",
+     "title": "5 Best Yorkie Haircuts 2026 – Teddy Bear, Puppy Cut & More 🐾",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "groomboard.com",
+     "title": "Yorkie Haircuts: 7 Best Styles for 2026 (Groomer's Guide)",
+     "is_ugc": false,
+     "page": "groomboard.com"
+    },
+    {
+     "rank": 9,
+     "site": "youtube",
+     "title": "How to Groom a Yorkie in a Puppy Cut - Simply Teacups",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "dailypaws.com",
+     "title": "Try One of These Adorable Yorkie Haircuts Next Time Your Pooch Goes ...",
+     "is_ugc": false,
+     "page": "dailypaws.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is a puppy cut on a Yorkie?",
+    "What's the difference between a puppy cut and a teddy bear cut on a Yorkie?",
+    "What is a teddy bear cut for Yorkies?",
+    "What is the best first haircut for a Yorkie puppy?",
+    "Should Yorkies sleep with you?",
+    "At what age should a Yorkie puppy be groomed?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "sedating a dog for nail cutting": {
+   "keyword": "sedating a dog for nail cutting",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 3,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "vcahospitals.com",
+     "title": "Taking the Stress out of Nail Trimming for Dogs",
+     "is_ugc": false,
+     "page": "vcahospitals.com"
+    },
+    {
+     "rank": 2,
+     "site": "reddit",
+     "title": "Am I a terrible owner for considering full sedation for nail trims? : r/reactivedogs",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "petco.com",
+     "title": "Vet answers: My dog is scared of nail trims. What at-home meds can help?",
+     "is_ugc": false,
+     "page": "petco.com"
+    },
+    {
+     "rank": 4,
+     "site": "facebook",
+     "title": "Sedation for dog nail clipping?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 5,
+     "site": "justanswer.com",
+     "title": "How often is it safe to sedate dogs for nail trimming?",
+     "is_ugc": false,
+     "page": "justanswer.com"
+    },
+    {
+     "rank": 6,
+     "site": "amazon.com",
+     "title": "Dog Sedation For Nail Trimming",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 7,
+     "site": "apollovetsinsurrey.com",
+     "title": "Sedated Nail Trims for Dogs: When They Are the Right Call",
+     "is_ugc": false,
+     "page": "apollovetsinsurrey.com"
+    },
+    {
+     "rank": 8,
+     "site": "dogkindtraining.com",
+     "title": "Nail Care for Fearful Dogs who Can't be Touched",
+     "is_ugc": false,
+     "page": "dogkindtraining.com"
+    },
+    {
+     "rank": 9,
+     "site": "healingpawsah.com",
+     "title": "Nail Trim Nightmare",
+     "is_ugc": false,
+     "page": "healingpawsah.com"
+    },
+    {
+     "rank": 10,
+     "site": "tiktok",
+     "title": "Sedated nail trim. #nailtrim",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What can I give my dog to sedate him while I cut his nails?",
+    "How to immobilize a dog for nail trimming?",
+    "How much trazodone to give a dog for nail trimming?",
+    "What to do if a dog won't let you cut nails?",
+    "Can I give my dog Benadryl to calm him down to cut his nails?",
+    "What can I give my dog so he will let me cut his nails?"
+   ],
+   "ai_sources": []
+  },
+  "shampooch grooming": {
+   "keyword": "shampooch grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "shampoochgahanna.com",
+     "title": "Dog Grooming | Shampooch | Gahanna, OH",
+     "is_ugc": false,
+     "page": "shampoochgahanna.com"
+    },
+    {
+     "rank": 2,
+     "site": "facebook",
+     "title": "Shampooch | Clermont FL",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "idealshampooch.com",
+     "title": "Ideal Shampooch in St. Petersburg, Fl",
+     "is_ugc": false,
+     "page": "idealshampooch.com"
+    },
+    {
+     "rank": 4,
+     "site": "shampoochpetgroomingsalon.com",
+     "title": "Shampooch Pet Grooming Salon",
+     "is_ugc": false,
+     "page": "shampoochpetgroomingsalon.com"
+    },
+    {
+     "rank": 5,
+     "site": "shampoochgrooming.groomore.com",
+     "title": "Online booking by GrooMore",
+     "is_ugc": false,
+     "page": "shampoochgrooming.groomore.com"
+    },
+    {
+     "rank": 6,
+     "site": "m.yelp.com",
+     "title": "Shampooch - Brooklyn, NY",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 7,
+     "site": "facebook",
+     "title": "Shampooch Grooming",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "shampoochftl.com",
+     "title": "Shampooch Pet Wash & Grooming Boutique | dog wash | 819 North ...",
+     "is_ugc": false,
+     "page": "shampoochftl.com"
+    },
+    {
+     "rank": 9,
+     "site": "shampoochgahanna.com",
+     "title": "Contact Shampooch | Gahanna, OH",
+     "is_ugc": false,
+     "page": "shampoochgahanna.com"
+    },
+    {
+     "rank": 10,
+     "site": "shampooch-pet-salon.wheree.com",
+     "title": "SHAMPOOCH PET SALON - Reviews, Photos & Phone Number ...",
+     "is_ugc": false,
+     "page": "shampooch-pet-salon.wheree.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Shampooches",
+     "rating": 4.8,
+     "reviews": 194
+    },
+    {
+     "name": "Shampooch Mobile Dog Grooming",
+     "rating": 4.6,
+     "reviews": 10
+    },
+    {
+     "name": "Shampooch Pet Salon",
+     "rating": 4.7,
+     "reviews": 169
+    }
+   ],
+   "questions": [
+    "How much do you tip a $70 dog groomer?",
+    "What is the hardest breed of dog to groom?",
+    "What not to say to a groomer?",
+    "How much should a full dog groom cost?",
+    "Is it rude to not tip a dog groomer?",
+    "What are the red flags for dog grooming?"
+   ],
+   "ai_sources": []
+  },
+  "fluffy dog grooming": {
+   "keyword": "fluffy dog grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "fluffysdoggrooming.com",
+     "title": "Exceptional Dog Grooming at Fluffy's",
+     "is_ugc": false,
+     "page": "fluffysdoggrooming.com"
+    },
+    {
+     "rank": 2,
+     "site": "tampahealthmutt.com",
+     "title": "Pet Grooming Service - Tampa, FL",
+     "is_ugc": false,
+     "page": "tampahealthmutt.com"
+    },
+    {
+     "rank": 3,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Mobile Dog Grooming in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 4,
+     "site": "fluffypuppiesofpinellas.net",
+     "title": "Fluffy Puppies of Pinellas",
+     "is_ugc": false,
+     "page": "fluffypuppiesofpinellas.net"
+    },
+    {
+     "rank": 5,
+     "site": "fluffypetgrooming.com",
+     "title": "Fluffy Pet Grooming",
+     "is_ugc": false,
+     "page": "fluffypetgrooming.com"
+    },
+    {
+     "rank": 6,
+     "site": "facebook",
+     "title": "Fluffy Puppies Mobile Dog Grooming | Winter Haven FL",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "fluffydg.com",
+     "title": "Fluffy Dog Grooming | Mobile Dog Grooming Katy TX",
+     "is_ugc": false,
+     "page": "fluffydg.com"
+    },
+    {
+     "rank": 8,
+     "site": "fluffypuppygrooming.com",
+     "title": "FLUFFY PUPPY GROOMING",
+     "is_ugc": false,
+     "page": "fluffypuppygrooming.com"
+    },
+    {
+     "rank": 9,
+     "site": "fluffypuppymobilesalon.com",
+     "title": "Fluffy Puppy Mobile Salon",
+     "is_ugc": false,
+     "page": "fluffypuppymobilesalon.com"
+    },
+    {
+     "rank": 10,
+     "site": "instagram",
+     "title": "FURRY LITTLE PAWS (@furrylittlepawsg)",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Fluffy Puppy Grooming",
+     "rating": 5,
+     "reviews": 16
+    },
+    {
+     "name": "Fluffy Doggies Grooming Salon",
+     "rating": 5,
+     "reviews": 23
+    },
+    {
+     "name": "Fluffy Puppies of Pinellas Inc.",
+     "rating": 4.5,
+     "reviews": 183
+    }
+   ],
+   "questions": [],
+   "ai_sources": []
+  },
+  "grooming a husky": {
+   "keyword": "grooming a husky",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "reddit",
+     "title": "r/husky - Grooming advice!",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "huskyhalfwayhouse.org",
+     "title": "Husky Grooming",
+     "is_ugc": false,
+     "page": "huskyhalfwayhouse.org"
+    },
+    {
+     "rank": 3,
+     "site": "youtube",
+     "title": "The Most Incredible Grooming Transformation of My ENTIRE Career!",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 4,
+     "site": "rover.com",
+     "title": "Our Best Grooming Tips for Your Siberian Husky",
+     "is_ugc": false,
+     "page": "rover.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "Maria Bjorn: How to groom a husky",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "pawradisepet.co",
+     "title": "Siberian Husky Grooming Guide: Schedule & Home Bath",
+     "is_ugc": false,
+     "page": "pawradisepet.co"
+    },
+    {
+     "rank": 7,
+     "site": "foreverhusky.org",
+     "title": "How to Groom Your Dog at Home",
+     "is_ugc": false,
+     "page": "foreverhusky.org"
+    },
+    {
+     "rank": 8,
+     "site": "huskyliferescue.org",
+     "title": "Grooming tips",
+     "is_ugc": false,
+     "page": "huskyliferescue.org"
+    },
+    {
+     "rank": 9,
+     "site": "youtube",
+     "title": "The Most Unexpected Husky Grooming Performance Ever",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "artero.com",
+     "title": "Care for the Siberian Husky, brushing, bathing, and grooming",
+     "is_ugc": false,
+     "page": "artero.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Is it worth taking a Husky to a groomer?",
+    "What not to do to a Husky?",
+    "Are Huskies supposed to get groomed?",
+    "Is it okay to cut a Husky's hair?",
+    "How do I groom my Siberian Husky at home?",
+    "What is the main cause of death in Huskies?"
+   ],
+   "ai_sources": []
+  },
+  "cavalier grooming": {
+   "keyword": "cavalier grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "reddit",
+     "title": "Grooming tips : r/cavaliers",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 2,
+     "site": "youtube",
+     "title": "Perfectly GROOM your KING CHARLES CAVALIER SPANIEL at ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "akc.org",
+     "title": "How to Groom a Cavalier King Charles Spaniel",
+     "is_ugc": false,
+     "page": "akc.org"
+    },
+    {
+     "rank": 4,
+     "site": "designerpawssalon.com",
+     "title": "Cavalier King Charles Grooming Guide: Coat, Ears & Trims",
+     "is_ugc": false,
+     "page": "designerpawssalon.com"
+    },
+    {
+     "rank": 5,
+     "site": "cavrescuefl.org",
+     "title": "How Should a Cavalier be Groomed?",
+     "is_ugc": false,
+     "page": "cavrescuefl.org"
+    },
+    {
+     "rank": 6,
+     "site": "youtube",
+     "title": "Cavalier King Charles Spaniel | Grooming Feet & Pads Tutorial",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "rover.com",
+     "title": "Cavalier King Charles Spaniel Grooming: The Essential Guide",
+     "is_ugc": false,
+     "page": "rover.com"
+    },
+    {
+     "rank": 8,
+     "site": "pawradisepet.co",
+     "title": "Cavalier King Charles Spaniel Grooming Guide: How Often to Bathe ...",
+     "is_ugc": false,
+     "page": "pawradisepet.co"
+    },
+    {
+     "rank": 9,
+     "site": "christiesdirect.com",
+     "title": "How to groom a Cavalier king charles spaniel",
+     "is_ugc": false,
+     "page": "christiesdirect.com"
+    },
+    {
+     "rank": 10,
+     "site": "facebook",
+     "title": "What is the best way to groom a Cavalier King Charles Spaniel?",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Should you cut the hair on a Cavalier King Charles Spaniel?",
+    "How much does it cost to groom a Cavalier?",
+    "How often should my Cavalier be groomed?",
+    "Are cavalier king charles spaniels hard to groom?",
+    "Do Cavaliers pick one person?",
+    "Which color Cavalier is most expensive?"
+   ],
+   "ai_sources": []
+  },
+  "cocker spaniel puppy cut": {
+   "keyword": "cocker spaniel puppy cut",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 5,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "pinterest.com",
+     "title": "240 American Cocker Spaniel Haircuts ideas",
+     "is_ugc": true,
+     "page": "pinterest.com"
+    },
+    {
+     "rank": 2,
+     "site": "trustedhousesitters.com",
+     "title": "9 Top Cocker Spaniel Haircuts",
+     "is_ugc": false,
+     "page": "trustedhousesitters.com"
+    },
+    {
+     "rank": 3,
+     "site": "furlyo.com",
+     "title": "English Cocker Spaniel Haircut Styles: Field and Home - Furlyo",
+     "is_ugc": false,
+     "page": "furlyo.com"
+    },
+    {
+     "rank": 4,
+     "site": "facebook",
+     "title": "American Cocker Spaniel before and after haircut pictures and grooming ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 5,
+     "site": "istockphoto.com",
+     "title": "120+ Cocker Spaniel Puppy Cut Stock Photos and Royalty-Free Pictures",
+     "is_ugc": false,
+     "page": "istockphoto.com"
+    },
+    {
+     "rank": 6,
+     "site": "reddit",
+     "title": "My two Cocker Spaniels are almost a year and about to get their first haircut! ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "rover.com",
+     "title": "Cocker Spaniel Grooming: The Essential Guide with Pictures of ...",
+     "is_ugc": false,
+     "page": "rover.com"
+    },
+    {
+     "rank": 8,
+     "site": "youtube",
+     "title": "Grooming an English Cocker Spaniel Puppy",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "groomboard.com",
+     "title": "Cocker Spaniel Haircuts: 8 Styles from Breed Clip to Bob",
+     "is_ugc": false,
+     "page": "groomboard.com"
+    },
+    {
+     "rank": 10,
+     "site": "tiktok",
+     "title": "Cocker Spaniel Haircut: One‑Length Pet Cut on Louis",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is the best cut for a Cocker Spaniel?",
+    "What's the difference between a puppy cut and a teddy bear cut?",
+    "What does a puppy cut include?",
+    "When should a Cocker Spaniel puppy be groomed?",
+    "Are cocker spaniels difficult to groom?",
+    "What happens if you cut puppy fur too early?"
+   ],
+   "ai_sources": []
+  },
+  "japanese dog grooming": {
+   "keyword": "japanese dog grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 3,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "boredpanda.com",
+     "title": "7 Dogs Before And After Japanese Grooming (New Pics)",
+     "is_ugc": false,
+     "page": "boredpanda.com"
+    },
+    {
+     "rank": 2,
+     "site": "dogguspaw.com",
+     "title": "Doggu Spaw | Dog Grooming and House Call Services in Los Angeles",
+     "is_ugc": false,
+     "page": "dogguspaw.com"
+    },
+    {
+     "rank": 3,
+     "site": "youtube",
+     "title": "A Nervous Toy Poodle Is Completely Relaxed by a Japanese Female ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 4,
+     "site": "japan-forward.com",
+     "title": "The Luxurious Life of Dogs in Japan: Dog Grooming",
+     "is_ugc": false,
+     "page": "japan-forward.com"
+    },
+    {
+     "rank": 5,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Japanese Dog Grooming in Los Angeles, CA",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 6,
+     "site": "youtube",
+     "title": "Japanese Cube Dog Grooming - Trendbusters",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "amazon.com",
+     "title": "Puppy Styled: Japanese Dog Grooming: Before & After",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 8,
+     "site": "petedge.com",
+     "title": "Pink Pucci and the Art of Japanese Grooming",
+     "is_ugc": false,
+     "page": "petedge.com"
+    },
+    {
+     "rank": 9,
+     "site": "pinterest.com",
+     "title": "180 Best Japanese dog grooming ideas in 2026 | asian style dog haircut ...",
+     "is_ugc": true,
+     "page": "pinterest.com"
+    },
+    {
+     "rank": 10,
+     "site": "elitetrimgrooming.com",
+     "title": "Japanese Dog Grooming Styles: Asian Fusion Sub-Style Guide",
+     "is_ugc": false,
+     "page": "elitetrimgrooming.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "How much do you tip a $70 dog groomer pet?",
+    "What are the red flags for dog grooming?",
+    "What is a teddy bear cut on dogs?",
+    "What's the hardest dog to groom?",
+    "What's the naughtiest breed of dog?",
+    "What is the kindest dog ever?"
+   ],
+   "ai_sources": []
+  },
+  "dog clipping near me": {
+   "keyword": "dog clipping near me",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "stores.petsmart.com",
+     "title": "PetSmart Pet Grooming Locations - Tampa, Florida",
+     "is_ugc": false,
+     "page": "stores.petsmart.com"
+    },
+    {
+     "rank": 2,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Dog Grooming Services in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "luckydogmobilegroomers.com",
+     "title": "Mobile Pet Grooming In Tampa, FL",
+     "is_ugc": false,
+     "page": "luckydogmobilegroomers.com"
+    },
+    {
+     "rank": 4,
+     "site": "roverdoneover.net",
+     "title": "Mobile Pet Grooming Tampa Bay | Rover Done Over — You Bark, We ...",
+     "is_ugc": false,
+     "page": "roverdoneover.net"
+    },
+    {
+     "rank": 5,
+     "site": "tampahealthmutt.com",
+     "title": "Pet Grooming Service - Tampa, FL",
+     "is_ugc": false,
+     "page": "tampahealthmutt.com"
+    },
+    {
+     "rank": 6,
+     "site": "woofgangsouthtampa.com",
+     "title": "Pet Grooming Salon - Cat & Dog Grooming Service Shop In Tampa At ...",
+     "is_ugc": false,
+     "page": "woofgangsouthtampa.com"
+    },
+    {
+     "rank": 7,
+     "site": "barkandmane.com",
+     "title": "Mobile Pet Grooming in Tampa Bay, FL",
+     "is_ugc": false,
+     "page": "barkandmane.com"
+    },
+    {
+     "rank": 8,
+     "site": "thumbtack.com",
+     "title": "The Best Pet Grooming in Tampa, FL",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    },
+    {
+     "rank": 9,
+     "site": "barksuds.com",
+     "title": "South Tampa",
+     "is_ugc": false,
+     "page": "barksuds.com"
+    },
+    {
+     "rank": 10,
+     "site": "newtampapet.com",
+     "title": "Dog and Cat Grooming - Tampa",
+     "is_ugc": false,
+     "page": "newtampapet.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Paws 'n' Rec - Lemon",
+     "rating": 4.7,
+     "reviews": 303
+    },
+    {
+     "name": "Paws 'n' Rec - Grace",
+     "rating": 4.9,
+     "reviews": 131
+    }
+   ],
+   "questions": [
+    "How much does it cost to get your dog clipped?",
+    "What is the cleanest house dog?",
+    "How much should it cost to get a dog's nails clipped?",
+    "What is a teddy bear cut on dogs?",
+    "What is the hardest dog breed to groom?",
+    "What breeds of dogs don't need haircuts?"
+   ],
+   "ai_sources": []
+  },
+  "spaw grooming": {
+   "keyword": "spaw grooming",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "petgroomingspaw.com",
+     "title": "Home » Pet Grooming Spaw",
+     "is_ugc": false,
+     "page": "petgroomingspaw.com"
+    },
+    {
+     "rank": 2,
+     "site": "m.yelp.com",
+     "title": "PAWSH ULTIMUTT MOBILE PET SPAW - Updated December 2026",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "nextdoor.com",
+     "title": "Spaw & Play",
+     "is_ugc": true,
+     "page": "nextdoor.com"
+    },
+    {
+     "rank": 4,
+     "site": "spaaws.com",
+     "title": "Spaaws | LUXURY PET GROOMING & SPA? – LUXURY PET ...",
+     "is_ugc": false,
+     "page": "spaaws.com"
+    },
+    {
+     "rank": 5,
+     "site": "mapquest.com",
+     "title": "Paw Spaw, 3817 S Dale Mabry Hwy, Tampa, FL 33611, US",
+     "is_ugc": false,
+     "page": "mapquest.com"
+    },
+    {
+     "rank": 6,
+     "site": "book.squareup.com",
+     "title": "Spaw & Play Grooming and Resort | Book Appointments | Tampa, FL",
+     "is_ugc": false,
+     "page": "book.squareup.com"
+    },
+    {
+     "rank": 7,
+     "site": "pawspettampa.com",
+     "title": "Paws Pet Grooming: Home",
+     "is_ugc": false,
+     "page": "pawspettampa.com"
+    },
+    {
+     "rank": 8,
+     "site": "spawandplay.com",
+     "title": "Spaw & Play",
+     "is_ugc": false,
+     "page": "spawandplay.com"
+    },
+    {
+     "rank": 9,
+     "site": "spawnpawprofessionalgrooming.com",
+     "title": "Spaw N Paw Professional Grooming",
+     "is_ugc": false,
+     "page": "spawnpawprofessionalgrooming.com"
+    },
+    {
+     "rank": 10,
+     "site": "facebook",
+     "title": "Spaw & Play | Terrace Park FL",
+     "is_ugc": true,
+     "page": null
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "SPAAWS Pet Spa & Mobile Grooming",
+     "rating": 4.7,
+     "reviews": 527
+    },
+    {
+     "name": "Spaw & Play Grooming Resort",
+     "rating": 5,
+     "reviews": 1
+    },
+    {
+     "name": "Spaw & Play",
+     "rating": 5,
+     "reviews": 2
+    }
+   ],
+   "questions": [
+    "How much do you tip a $70 dog groomer pet?",
+    "What does FFF mean in dog grooming?",
+    "What is the hardest dog breed to groom?",
+    "What is the average price to get your dog groomed?",
+    "Is it rude to not tip a dog groomer?",
+    "What are the red flags for dog grooming?"
+   ],
+   "ai_sources": []
+  },
+  "dog grooming near me": {
+   "keyword": "dog grooming near me",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Dog Grooming Services in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 2,
+     "site": "stores.petsmart.com",
+     "title": "PetSmart Pet Grooming Locations - Tampa, Florida",
+     "is_ugc": false,
+     "page": "stores.petsmart.com"
+    },
+    {
+     "rank": 3,
+     "site": "tampahealthmutt.com",
+     "title": "Pet Grooming Service - Tampa, FL",
+     "is_ugc": false,
+     "page": "tampahealthmutt.com"
+    },
+    {
+     "rank": 4,
+     "site": "barkandmane.com",
+     "title": "Mobile Pet Grooming in Tampa Bay, FL",
+     "is_ugc": false,
+     "page": "barkandmane.com"
+    },
+    {
+     "rank": 5,
+     "site": "barksuds.com",
+     "title": "South Tampa",
+     "is_ugc": false,
+     "page": "barksuds.com"
+    },
+    {
+     "rank": 6,
+     "site": "pawspettampa.com",
+     "title": "Paws Pet Grooming: Home",
+     "is_ugc": false,
+     "page": "pawspettampa.com"
+    },
+    {
+     "rank": 7,
+     "site": "roverdoneover.net",
+     "title": "Mobile Pet Grooming Tampa Bay | Rover Done Over — You Bark, We ...",
+     "is_ugc": false,
+     "page": "roverdoneover.net"
+    },
+    {
+     "rank": 8,
+     "site": "stores.petco.com",
+     "title": "Petco Dog Grooming in Westshore, FL - Tampa",
+     "is_ugc": false,
+     "page": "stores.petco.com"
+    },
+    {
+     "rank": 9,
+     "site": "woofgangsouthtampa.com",
+     "title": "Pet Grooming Salon - Cat & Dog Grooming Service Shop In Tampa At ...",
+     "is_ugc": false,
+     "page": "woofgangsouthtampa.com"
+    },
+    {
+     "rank": 10,
+     "site": "thumbtack.com",
+     "title": "The Best Pet Grooming in Tampa, FL",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pawphoria Grooming and Pet Market",
+     "rating": 5,
+     "reviews": 301
+    },
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Island Dog Pet Grooming Co.",
+     "rating": 4.8,
+     "reviews": 261
+    }
+   ],
+   "questions": [
+    "What's the average cost to get a dog groomed?",
+    "How much do you tip a $70 dog groomer pet?",
+    "How much should a full dog groom cost?",
+    "What is a teddy bear cut on dogs?",
+    "What is the hardest dog breed to groom?",
+    "What two dog breeds make a teddy bear?"
+   ],
+   "ai_sources": []
+  },
+  "dog hair grooming near me": {
+   "keyword": "dog hair grooming near me",
+   "organic_count": 10,
+   "shopping_units": 1,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "stores.petsmart.com",
+     "title": "PetSmart Pet Grooming Locations - Tampa, Florida",
+     "is_ugc": false,
+     "page": "stores.petsmart.com"
+    },
+    {
+     "rank": 2,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Dog Grooming Services in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "roverdoneover.net",
+     "title": "Mobile Pet Grooming Tampa Bay | Rover Done Over — You Bark, We ...",
+     "is_ugc": false,
+     "page": "roverdoneover.net"
+    },
+    {
+     "rank": 4,
+     "site": "pawspettampa.com",
+     "title": "Paws Pet Grooming: Home",
+     "is_ugc": false,
+     "page": "pawspettampa.com"
+    },
+    {
+     "rank": 5,
+     "site": "tampahealthmutt.com",
+     "title": "Health Mutt: Pet Supply Store - Tampa, FL",
+     "is_ugc": false,
+     "page": "tampahealthmutt.com"
+    },
+    {
+     "rank": 6,
+     "site": "newtampapet.com",
+     "title": "Dog and Cat Grooming - Tampa",
+     "is_ugc": false,
+     "page": "newtampapet.com"
+    },
+    {
+     "rank": 7,
+     "site": "woofgangsouthtampa.com",
+     "title": "Pet Grooming Salon - Cat & Dog Grooming Service Shop In Tampa At ...",
+     "is_ugc": false,
+     "page": "woofgangsouthtampa.com"
+    },
+    {
+     "rank": 8,
+     "site": "thumbtack.com",
+     "title": "The Best Pet Grooming in Tampa, FL",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    },
+    {
+     "rank": 9,
+     "site": "pet-wize.com",
+     "title": "Dog Grooming | Call to Schedule | Tampa, FL",
+     "is_ugc": false,
+     "page": "pet-wize.com"
+    },
+    {
+     "rank": 10,
+     "site": "stores.petco.com",
+     "title": "Petco Dog Grooming in Westshore, FL - Tampa",
+     "is_ugc": false,
+     "page": "stores.petco.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Paws 'n' Rec - Grace",
+     "rating": 4.9,
+     "reviews": 131
+    },
+    {
+     "name": "Paws 'n' Rec - Lemon",
+     "rating": 4.7,
+     "reviews": 303
+    }
+   ],
+   "questions": [
+    "What is the average cost of getting your dog groomed?",
+    "What is the average price to get your dog groomed?",
+    "What is a teddy bear cut on dogs?",
+    "How much do you tip a $100 dog groomer?",
+    "Is it rude to not tip a dog groomer?",
+    "Is a $5 dollar tip good for a dog groomer?"
+   ],
+   "ai_sources": []
+  },
+  "dog spa near me": {
+   "keyword": "dog spa near me",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "spoilmedogspa.com",
+     "title": "Spoil Me Dog Spa: South Tampa's best grooming",
+     "is_ugc": false,
+     "page": "spoilmedogspa.com"
+    },
+    {
+     "rank": 2,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Dog Grooming Services in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 3,
+     "site": "stores.petsmart.com",
+     "title": "PetSmart Pet Grooming Locations - Tampa, Florida",
+     "is_ugc": false,
+     "page": "stores.petsmart.com"
+    },
+    {
+     "rank": 4,
+     "site": "barksuds.com",
+     "title": "South Tampa",
+     "is_ugc": false,
+     "page": "barksuds.com"
+    },
+    {
+     "rank": 5,
+     "site": "woofgangsouthtampa.com",
+     "title": "Pet Grooming Salon - Cat & Dog Grooming Service Shop In Tampa At ...",
+     "is_ugc": false,
+     "page": "woofgangsouthtampa.com"
+    },
+    {
+     "rank": 6,
+     "site": "pawspettampa.com",
+     "title": "Paws Pet Grooming: Home",
+     "is_ugc": false,
+     "page": "pawspettampa.com"
+    },
+    {
+     "rank": 7,
+     "site": "tampahealthmutt.com",
+     "title": "Pet Grooming Service - Tampa, FL",
+     "is_ugc": false,
+     "page": "tampahealthmutt.com"
+    },
+    {
+     "rank": 8,
+     "site": "roverdoneover.net",
+     "title": "Mobile Pet Grooming Tampa Bay | Rover Done Over — You Bark, We ...",
+     "is_ugc": false,
+     "page": "roverdoneover.net"
+    },
+    {
+     "rank": 9,
+     "site": "stores.petco.com",
+     "title": "Petco Dog Grooming in Westshore, FL - Tampa",
+     "is_ugc": false,
+     "page": "stores.petco.com"
+    },
+    {
+     "rank": 10,
+     "site": "thumbtack.com",
+     "title": "The Best Pet Grooming in Tampa, FL",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Paws 'n' Rec - Grace",
+     "rating": 4.9,
+     "reviews": 131
+    },
+    {
+     "name": "Spoil Me Dog Spa",
+     "rating": 4.9,
+     "reviews": 193
+    }
+   ],
+   "questions": [
+    "What is included in a typical dog spa package?",
+    "How much do you tip a $100 dog groomer?",
+    "What is a teddy bear cut on dogs?",
+    "What's the difference between dog spas and groomers?",
+    "What are the red flags for dog grooming?",
+    "What not to say to a groomer?"
+   ],
+   "ai_sources": []
+  },
+  "golden retriever grooming near me": {
+   "keyword": "golden retriever grooming near me",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "m.yelp.com",
+     "title": "TOP 10 BEST Dog Grooming Services in Tampa, FL - (2026 Guide)",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 2,
+     "site": "luckydogmobilegroomers.com",
+     "title": "Mobile Pet Grooming In Tampa, FL",
+     "is_ugc": false,
+     "page": "luckydogmobilegroomers.com"
+    },
+    {
+     "rank": 3,
+     "site": "tampahealthmutt.com",
+     "title": "Pet Grooming Service - Tampa, FL",
+     "is_ugc": false,
+     "page": "tampahealthmutt.com"
+    },
+    {
+     "rank": 4,
+     "site": "stores.petco.com",
+     "title": "Petco Dog Grooming in Westshore, FL - Tampa",
+     "is_ugc": false,
+     "page": "stores.petco.com"
+    },
+    {
+     "rank": 5,
+     "site": "stores.petsmart.com",
+     "title": "PetSmart Pet Grooming Locations - Tampa, Florida",
+     "is_ugc": false,
+     "page": "stores.petsmart.com"
+    },
+    {
+     "rank": 6,
+     "site": "thumbtack.com",
+     "title": "The Best Pet Grooming in Tampa, FL",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    },
+    {
+     "rank": 7,
+     "site": "thetampabaygroomer.com",
+     "title": "The Tampa Bay Groomer - Mobile Dog Grooming - Tampa Groomers ...",
+     "is_ugc": false,
+     "page": "thetampabaygroomer.com"
+    },
+    {
+     "rank": 8,
+     "site": "facebook",
+     "title": "Mobile dog groomer recommendations in Cape Coral?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "sparkledogcare.com",
+     "title": "Tampa Dog Groomer",
+     "is_ugc": false,
+     "page": "sparkledogcare.com"
+    },
+    {
+     "rank": 10,
+     "site": "grandestylepet.com",
+     "title": "Grande Style Dog Grooming in Tampa",
+     "is_ugc": false,
+     "page": "grandestylepet.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Pet Glam Spa",
+     "rating": 4.9,
+     "reviews": 325
+    },
+    {
+     "name": "Pawphoria Grooming and Pet Market",
+     "rating": 5,
+     "reviews": 301
+    },
+    {
+     "name": "Island Dog Pet Grooming Co.",
+     "rating": 4.8,
+     "reviews": 261
+    }
+   ],
+   "questions": [
+    "How much does Golden Retriever grooming cost?",
+    "Should Golden Retrievers go to the groomer?",
+    "At what age should a Golden Retriever be groomed?",
+    "How much do you tip a $70 dog groomer pet?",
+    "Is it rude to not tip a dog groomer?",
+    "Is a $5 dollar tip good for a dog groomer?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0,
-  "checks": 0.13515
+  "checks": 0.2254
  }
 }

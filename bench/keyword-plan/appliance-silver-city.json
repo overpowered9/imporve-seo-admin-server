@@ -41523,10 +41523,205 @@
     "What is the most common cause of refrigerator compressor failure?"
    ],
    "ai_sources": []
+  },
+  "fridge seal replacement": {
+   "keyword": "fridge seal replacement",
+   "organic_count": 10,
+   "shopping_units": 1,
+   "has_ai_overview": true,
+   "ugc_results": 3,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "amazon.com",
+     "title": "Refrigerator Door Gasket",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 2,
+     "site": "youtube",
+     "title": "DIY Refrigerator Door Gasket Replacement | Fix Fridge Not ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "lowes.com",
+     "title": "Refrigerator Door Gaskets",
+     "is_ugc": false,
+     "page": "lowes.com"
+    },
+    {
+     "rank": 4,
+     "site": "youtube",
+     "title": "How to Fix a Refrigerator Door Seal | Easy Fridge Gasket Replacement",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 5,
+     "site": "mccombssupply.com",
+     "title": "Refrigerator Door Gasket Spare Parts | Repair Fridge Freezer Gasket Seal",
+     "is_ugc": false,
+     "page": "mccombssupply.com"
+    },
+    {
+     "rank": 6,
+     "site": "youtube",
+     "title": "How to Replace Fridge & Freezer Door Seals | DIY Gasket Guide",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "frigidaireapplianceparts.com",
+     "title": "Refrigerator Gasket & Seal Parts | Ships Today! 30-Day Returns",
+     "is_ugc": false,
+     "page": "frigidaireapplianceparts.com"
+    },
+    {
+     "rank": 8,
+     "site": "homeserve.com",
+     "title": "How to Replace a Fridge Door Seal",
+     "is_ugc": false,
+     "page": "homeserve.com"
+    },
+    {
+     "rank": 9,
+     "site": "thomasnet.com",
+     "title": "Tips for Replacing a Refrigerator Gasket",
+     "is_ugc": false,
+     "page": "thomasnet.com"
+    },
+    {
+     "rank": 10,
+     "site": "appliancerepair.homedepot.com",
+     "title": "Refrigerator Seals and Gaskets",
+     "is_ugc": false,
+     "page": "appliancerepair.homedepot.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Can I replace fridge seals myself?",
+    "Is it worth replacing a fridge seal?",
+    "Can the rubber seal on a fridge be replaced?",
+    "How much does it cost to replace seals on a fridge?",
+    "Is it cheaper to fix a fridge or replace it?",
+    "How long should fridge seals last?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "lg microwave repair": {
+   "keyword": "lg microwave repair",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": false,
+   "ugc_results": 0,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "lg.com",
+     "title": "Request Product Repair Service | LG USA Support",
+     "is_ugc": false,
+     "page": "lg.com"
+    },
+    {
+     "rank": 2,
+     "site": "lg.com",
+     "title": "Find Service Center",
+     "is_ugc": false,
+     "page": "lg.com"
+    },
+    {
+     "rank": 3,
+     "site": "lg.com",
+     "title": "Flat Rate Repair Program",
+     "is_ugc": false,
+     "page": "lg.com"
+    },
+    {
+     "rank": 4,
+     "site": "lg.com",
+     "title": "Contact Us: Customer Service",
+     "is_ugc": false,
+     "page": "lg.com"
+    },
+    {
+     "rank": 5,
+     "site": "lg.com",
+     "title": "LG Direct Service | LG USA Support",
+     "is_ugc": false,
+     "page": "lg.com"
+    },
+    {
+     "rank": 6,
+     "site": "lg.com",
+     "title": "Product Support",
+     "is_ugc": false,
+     "page": "lg.com"
+    },
+    {
+     "rank": 7,
+     "site": "m.yelp.com",
+     "title": "Top 10 Best Lg Appliance Repair ...",
+     "is_ugc": false,
+     "page": "m.yelp.com"
+    },
+    {
+     "rank": 8,
+     "site": "lg.com",
+     "title": "Track Your Service",
+     "is_ugc": false,
+     "page": "lg.com"
+    },
+    {
+     "rank": 9,
+     "site": "lgrepairguide.com",
+     "title": "LG Appliance Repair in New Mexico",
+     "is_ugc": false,
+     "page": "lgrepairguide.com"
+    },
+    {
+     "rank": 10,
+     "site": "searshomeservices.com",
+     "title": "LG Microwave Repair",
+     "is_ugc": false,
+     "page": "searshomeservices.com"
+    }
+   ],
+   "has_local_pack": true,
+   "local_pack": [
+    {
+     "name": "Mountain Pines Appliance Repair",
+     "rating": 5,
+     "reviews": 174
+    },
+    {
+     "name": "5 Star Appliance Repair, LLC",
+     "rating": 4.9,
+     "reviews": 503
+    }
+   ],
+   "questions": [
+    "What are common LG microwave repair costs?",
+    "What are common problems with LG microwaves?",
+    "What is the average lifespan of an LG microwave?",
+    "Is it cheaper to repair or replace my LG appliance?",
+    "Are microwaves worth fixing?",
+    "How much does an LG technician charge?"
+   ],
+   "ai_sources": []
   }
  },
  "cost_usd": {
   "search": 0.54768,
-  "checks": 0.33335
+  "checks": 0.34465
  }
 }

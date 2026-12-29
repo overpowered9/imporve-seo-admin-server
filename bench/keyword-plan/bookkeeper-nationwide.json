@@ -11209,10 +11209,103 @@
     "How much self-employment tax do I pay on $100,000 of income?"
    ],
    "ai_sources": []
+  },
+  "best bookkeeping for self employed": {
+   "keyword": "best bookkeeping for self employed",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "quickbooks.intuit.com",
+     "title": "Self-Employed Accounting Software for Solopreneurs - QuickBooks",
+     "is_ugc": false,
+     "page": "quickbooks.intuit.com"
+    },
+    {
+     "rank": 2,
+     "site": "zapier.com",
+     "title": "The 8 best self-employed accounting software tools",
+     "is_ugc": false,
+     "page": "zapier.com"
+    },
+    {
+     "rank": 3,
+     "site": "nerdwallet.com",
+     "title": "Best Freelance and Self-Employed Accounting Software",
+     "is_ugc": false,
+     "page": "nerdwallet.com"
+    },
+    {
+     "rank": 4,
+     "site": "xero.com",
+     "title": "Self-Employed Accounting Software for Freelancers",
+     "is_ugc": false,
+     "page": "xero.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "Best Accounting Software for Freelancers",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "uschamber.com",
+     "title": "Best Free Accounting Software for Small Businesses in 2026",
+     "is_ugc": false,
+     "page": "uschamber.com"
+    },
+    {
+     "rank": 7,
+     "site": "zipbooks.com",
+     "title": "QuickBooks for Self-Employed | Free Alternative",
+     "is_ugc": false,
+     "page": "zipbooks.com"
+    },
+    {
+     "rank": 8,
+     "site": "youtube",
+     "title": "How To Know What The Best Accounting Software Is For Your ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "hrblock.com",
+     "title": "Best Tax Software for Self-Employed, Freelancer & 1099",
+     "is_ugc": false,
+     "page": "hrblock.com"
+    },
+    {
+     "rank": 10,
+     "site": "xero.com",
+     "title": "Accounting Software for Your Small Business",
+     "is_ugc": false,
+     "page": "xero.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is the best bookkeeping software for self-employed individuals?",
+    "Is $300 a month reasonable for monthly bookkeeping?",
+    "What are people replacing QuickBooks with?",
+    "How much do self-employed bookkeepers charge per hour?",
+    "How much should I pay a bookkeeper per month?",
+    "Is a bookkeeper cheaper than an accountant?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
   }
  },
  "cost_usd": {
   "search": 0.17436,
-  "checks": 0.2654
+  "checks": 0.27105
  }
 }

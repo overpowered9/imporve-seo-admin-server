@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { anthropicProviderCall } from '../services/model-call.js';
 import { relevanceModel } from '../services/keyword-data/keyword-relevance.default.js';
-import { checkRelevance, createMemoryRelevanceCache, RELEVANCE_PROMPT_DEF, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_SYSTEM_V5 } from '../services/keyword-data/keyword-relevance.js';
+import { checkRelevance, createMemoryRelevanceCache, RELEVANCE_PROMPT_DEF, RELEVANCE_SYSTEM_V2, RELEVANCE_SYSTEM_V3, RELEVANCE_SYSTEM_V4, RELEVANCE_SYSTEM_V5, RELEVANCE_SYSTEM_V6 } from '../services/keyword-data/keyword-relevance.js';
 
 dotenv.config({ quiet: true } as dotenv.DotenvConfigOptions);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,7 +26,7 @@ const at = args.indexOf('--model');
 const model = at >= 0 ? args[at + 1] : relevanceModel();
 const pAt = args.indexOf('--prompt');
 const promptName = pAt >= 0 ? args[pAt + 1] : null;
-const PROMPTS: Record<string, string> = { v2: RELEVANCE_SYSTEM_V2, v3: RELEVANCE_SYSTEM_V3, v4: RELEVANCE_SYSTEM_V4, v5: RELEVANCE_SYSTEM_V5 };
+const PROMPTS: Record<string, string> = { v2: RELEVANCE_SYSTEM_V2, v3: RELEVANCE_SYSTEM_V3, v4: RELEVANCE_SYSTEM_V4, v5: RELEVANCE_SYSTEM_V5, v6: RELEVANCE_SYSTEM_V6 };
 const promptText = promptName ? PROMPTS[promptName] : RELEVANCE_PROMPT_DEF.fallback;
 if (!promptText) throw new Error(`--prompt must be one of ${Object.keys(PROMPTS).join(', ')}`);
 const report = args.find((a, i) => !a.startsWith('--') && (at < 0 || i !== at + 1) && (pAt < 0 || i !== pAt + 1));

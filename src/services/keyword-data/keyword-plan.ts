@@ -24,7 +24,7 @@ import type { FinderItem, FinderResult } from './keyword-finder.service.js';
 import type { SerpSignal } from './serp-signal.service.js';
 import { createCompetitorMatcher, createPlaceFilter, placesInKeyword, variantKey, type PlaceFilterArea } from './keyword-clean.js';
 import { normalizePlace } from '../search-data/towns.js';
-import type { BusinessContext } from './keyword-relevance.js';
+import { stageWeight, type BusinessContext, type RelevanceStage } from './keyword-relevance.js';
 
 // ---------- start values ----------
 
@@ -360,7 +360,11 @@ export interface PlanPage {
   demand_measured: boolean;
   chance: number | null;
   score: number;
-  score_parts: { demand: number; intent: number; chance: number; customer_value: number; adjustments: number; page_one?: PageOneEvidence | null; not_offered?: string[] };
+  score_parts: {
+    demand: number; intent: number; chance: number; customer_value: number; adjustments: number; page_one?: PageOneEvidence | null; not_offered?: string[];
+    /** Where the main keyword sits in the customer funnel (relevance V6). Absent with a keep/drop prompt. */
+    funnel_stage?: RelevanceStage;
+  };
   outline: string[];
   local_details: string[];
   /** The map pack firms, for the Google Business to-do (service pages). */
@@ -461,7 +465,8 @@ export function scorePage(
     };
   } else {
     // Not checked: judged from the keywords. Hire intent → service page; a place named → local.
-    const hire = all.some((i) => i.intent && HIRE_INTENTS.has(i.intent));
+    // The relevance check's "bottom of the funnel" (ready to hire) counts as hire intent too.
+    const hire = all.some((i) => i.intent && HIRE_INTENTS.has(i.intent)) || main.relevance?.stage === 'bottom';
     const local = all.some((i) => placesInKeyword(i.keyword).length > 0);
     page_type = hire ? 'service' : local ? 'local_article' : 'wider_article';
   }
@@ -477,6 +482,11 @@ export function scorePage(
   // "mobile grooming" for a salon: kept in the plan, below the services the business does offer.
   const not_offered = modesNotOffered(main.keyword, business);
   if (not_offered.length) adjustments *= ADJUST.notOffered;
+  // The funnel: a page for people ready to hire counts fully; one for the wider topic stays, lower.
+  const funnel_stage = main.relevance?.stage;
+  adjustments *= stageWeight(funnel_stage);
+  // A top-of-funnel page (the wider topic, another kind of provider) is an article, never a service page.
+  if (funnel_stage === 'top' && page_type === 'service') page_type = 'wider_article';
   const intent = INTENT_WEIGHT[page_type];
   // Unchecked pages: a cautious middle chance, so they never outrank a checked page that looks open.
   const chanceUsed = chance ?? 0.3;
@@ -518,7 +528,7 @@ export function scorePage(
     demand_measured: measured,
     chance,
     score,
-    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments: Number(adjustments.toFixed(4)), page_one, ...(not_offered.length ? { not_offered } : {}) },
+    score_parts: { demand, intent, chance: chanceUsed, customer_value: Number(customer_value.toFixed(3)), adjustments: Number(adjustments.toFixed(4)), page_one, ...(not_offered.length ? { not_offered } : {}), ...(funnel_stage ? { funnel_stage } : {}) },
     outline,
     local_details,
     map_firms: page_type === 'service' ? (signal?.local_pack ?? []).slice(0, 3) : [],
@@ -598,7 +608,10 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
    * business does not offer and one it does. (A question and a price search Google answers alike
    * are one page; only words never put a question on a service page.)
    */
-  const kindOf = (k: string) => modesNotOffered(k, business).join(',');
+  // The top of the funnel (the wider topic, other providers) never shares a page with the
+  // business's own searches either: "interview tips" is not a support of "college interview prep".
+  const isTopOfFunnel = (k: string) => byKeyword.get(k)?.relevance?.stage === 'top';
+  const kindOf = (k: string) => `${modesNotOffered(k, business).join(',')}${isTopOfFunnel(k) ? '|top' : ''}`;
 
   /** Keyword groups → scored pages, best first: at most maxPages, keeping up to minArticles articles when there are any. */
   const rank = (groups: string[][]): Array<{ group: string[]; page: PlanPage }> => {
@@ -613,7 +626,9 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     });
     // Services the business offers first; a way of working it never mentions only after all of them.
     const notOffered = (b: { page: PlanPage }) => (b.page.score_parts.not_offered?.length ? 1 : 0);
-    const byScore = (a: { page: PlanPage }, b: { page: PlanPage }) => notOffered(a) - notOffered(b) || b.page.score - a.page.score;
+    // Top-of-funnel pages after the rest, as modes not offered are: they stay in the plan, below.
+    const topOfFunnel = (b: { page: PlanPage }) => (b.page.score_parts.funnel_stage === 'top' ? 1 : 0);
+    const byScore = (a: { page: PlanPage }, b: { page: PlanPage }) => notOffered(a) - notOffered(b) || topOfFunnel(a) - topOfFunnel(b) || b.page.score - a.page.score;
     const ok = built.filter((b) => b.page.page_type !== 'skip').sort(byScore);
     const top = ok.slice(0, PLAN_DEFAULTS.maxPages);
     const isArticle = (b: { page: PlanPage }) => b.page.page_type === 'local_article' || b.page.page_type === 'wider_article';
@@ -722,14 +737,20 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     return offered.length ? [offered] : [];
   });
   for (const g of byMode.values()) split.push(g.sort(byOrder));
+  // Whoever grouped them, the top of the funnel leaves the business's own pages for a page of its own.
+  const funnelSplit = split.flatMap((g) => {
+    const own = g.filter((k) => !isTopOfFunnel(k));
+    const top = g.filter(isTopOfFunnel);
+    return own.length && top.length ? [own, top] : [g];
+  });
 
   // ---- one page per need ----
   const shared = (a: string, b: string) => {
     const x = new Set(topPagesOf(a).filter(Boolean));
     return topPagesOf(b).filter((p) => p && x.has(p)).length;
   };
-  const apart = (a: string, b: string) => signals.has(a) && signals.has(b) && shared(a, b) < PLAN_DEFAULTS.apartBelow;
-  let groups = mergeByNeed(split.filter((g) => g.length), byOrder, ignoreWords, apart);
+  const apart = (a: string, b: string) => isTopOfFunnel(a) !== isTopOfFunnel(b) || (signals.has(a) && signals.has(b) && shared(a, b) < PLAN_DEFAULTS.apartBelow);
+  let groups = mergeByNeed(funnelSplit.filter((g) => g.length), byOrder, ignoreWords, apart);
 
   // ---- page-one checks for the pages the plan will show, best first, while the budget lasts ----
   for (;;) {

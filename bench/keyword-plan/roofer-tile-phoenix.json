@@ -8015,10 +8015,380 @@
     "What do roofers use to not slip?"
    ],
    "ai_sources": []
+  },
+  "tile roof cost": {
+   "keyword": "tile roof cost",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 2,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "angi.com",
+     "title": "How Much Does a Tile Roof Cost to Install? [2026 Data]",
+     "is_ugc": false,
+     "page": "angi.com"
+    },
+    {
+     "rank": 2,
+     "site": "homewyse.com",
+     "title": "Cost to Install Tile Roof - 2026 Cost Calculator (Customizable)",
+     "is_ugc": false,
+     "page": "homewyse.com"
+    },
+    {
+     "rank": 3,
+     "site": "thisoldhouse.com",
+     "title": "How Much Does a Tile Roof Cost? (2026 Pricing)",
+     "is_ugc": false,
+     "page": "thisoldhouse.com"
+    },
+    {
+     "rank": 4,
+     "site": "simplyroofing.co",
+     "title": "Roof Replacement Cost Phoenix: $8K–$35K | Simply Roofing",
+     "is_ugc": false,
+     "page": "simplyroofing.co"
+    },
+    {
+     "rank": 5,
+     "site": "nextgen-az.com",
+     "title": "Average Costs of a New Tile Roof in Phoenix",
+     "is_ugc": false,
+     "page": "nextgen-az.com"
+    },
+    {
+     "rank": 6,
+     "site": "youtube",
+     "title": "Ultimate Guide to Tile Roofing: Types, Lifespan, Costs, and Benefits ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "thumbtack.com",
+     "title": "2026 Tile Roof Replacement Cost Guide",
+     "is_ugc": false,
+     "page": "thumbtack.com"
+    },
+    {
+     "rank": 8,
+     "site": "estimatehomecosts.com",
+     "title": "Tile Roof Cost (2026) — Clay & Concrete Prices & Calculator",
+     "is_ugc": false,
+     "page": "estimatehomecosts.com"
+    },
+    {
+     "rank": 9,
+     "site": "youtube",
+     "title": "Stone Coated Metal Roof vs Tile Cost (Full breakdown)",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 10,
+     "site": "roofingcalculators.org",
+     "title": "Tile Roof Cost Calculator — Clay, Concrete & Synthetic Tile (2026)",
+     "is_ugc": false,
+     "page": "roofingcalculators.org"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What is the average cost of a tile roof?",
+    "How long will tile roofs last?",
+    "How much should a 1500 sq ft roof cost?",
+    "How much more expensive is a tile roof than shingles?",
+    "What are the downsides of a tile roof?",
+    "What is the least expensive roof to put on a house?"
+   ],
+   "ai_sources": []
+  },
+  "concrete roof tiles": {
+   "keyword": "concrete roof tiles",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 1,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "customtileroofing.com",
+     "title": "All Concrete Tiles",
+     "is_ugc": false,
+     "page": "customtileroofing.com"
+    },
+    {
+     "rank": 2,
+     "site": "ecostarllc.com",
+     "title": "Natural vs. Synthetic Concrete Roof Tiles: What's the Difference?",
+     "is_ugc": false,
+     "page": "ecostarllc.com"
+    },
+    {
+     "rank": 3,
+     "site": "abcsupply.com",
+     "title": "Concrete & Clay Roof Tiles",
+     "is_ugc": false,
+     "page": "abcsupply.com"
+    },
+    {
+     "rank": 4,
+     "site": "eagleroofing.com",
+     "title": "Concrete Tile Roofing",
+     "is_ugc": false,
+     "page": "eagleroofing.com"
+    },
+    {
+     "rank": 5,
+     "site": "greenbuildingsupply.com",
+     "title": "EcoStar, Concrete Flat Tiles 12 inch Wide",
+     "is_ugc": false,
+     "page": "greenbuildingsupply.com"
+    },
+    {
+     "rank": 6,
+     "site": "westlakeroyalbuildingproducts.com",
+     "title": "Explore US Tile Concrete Roof Tiles",
+     "is_ugc": false,
+     "page": "westlakeroyalbuildingproducts.com"
+    },
+    {
+     "rank": 7,
+     "site": "escsi.org",
+     "title": "Lightweight Concrete Roof Tile Offers Fire Safety, Beauty and Value",
+     "is_ugc": false,
+     "page": "escsi.org"
+    },
+    {
+     "rank": 8,
+     "site": "youtube",
+     "title": "Concrete Tile Roofs Are Dead! Here's A Better Option",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "istockphoto.com",
+     "title": "Concrete Roof Tiles Stock Photos",
+     "is_ugc": false,
+     "page": "istockphoto.com"
+    },
+    {
+     "rank": 10,
+     "site": "basc.pnnl.gov",
+     "title": "Clay or Concrete Tile Roofs | Building America Solution Center",
+     "is_ugc": false,
+     "page": "basc.pnnl.gov"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "Are concrete tiles good for roofs?",
+    "What are the disadvantages of concrete roof tiles?",
+    "How long will a concrete tile roof last?",
+    "How much do concrete roof tiles cost?",
+    "How much does a 2000 sq ft roof cost?",
+    "How much is 1 pallet of roof tiles?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "how long does a tile roof last in arizona": {
+   "keyword": "how long does a tile roof last in arizona",
+   "organic_count": 10,
+   "shopping_units": 0,
+   "has_ai_overview": true,
+   "ugc_results": 4,
+   "article_viable": true,
+   "top": [
+    {
+     "rank": 1,
+     "site": "callroofboyz.com",
+     "title": "How Long Does a Tile Roof Last in Phoenix?",
+     "is_ugc": false,
+     "page": "callroofboyz.com"
+    },
+    {
+     "rank": 2,
+     "site": "reddit",
+     "title": "Underlayment question on tile roof in Phoenix",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "phoenixroofingandrepair.com",
+     "title": "How Long Does a Roof Last in Arizona? (By Material)",
+     "is_ugc": false,
+     "page": "phoenixroofingandrepair.com"
+    },
+    {
+     "rank": 4,
+     "site": "santafetile.com",
+     "title": "How long do clay tile roofs last depending by location?",
+     "is_ugc": false,
+     "page": "santafetile.com"
+    },
+    {
+     "rank": 5,
+     "site": "youtube",
+     "title": "Phoenix Roof Replacement: Tile vs Shingle Lifespans | TSM Roofing",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 6,
+     "site": "reddit",
+     "title": "Arizona Roofers - question on time roofs",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 7,
+     "site": "bravarooftile.com",
+     "title": "How Long Do Tile Roofs Last in Arizona?",
+     "is_ugc": false,
+     "page": "bravarooftile.com"
+    },
+    {
+     "rank": 8,
+     "site": "facebook",
+     "title": "Tile roofs in AZ have an average life expectancy of 16-18 years! Although ...",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 9,
+     "site": "fiveguysroofing.com",
+     "title": "Arizona's Roofing Reality: The True Lifespan of Tile Roofs Under ...",
+     "is_ugc": false,
+     "page": "fiveguysroofing.com"
+    },
+    {
+     "rank": 10,
+     "site": "allstormroofing.com",
+     "title": "Do You Need a New Roof in Arizona? Here's How to Actually Know",
+     "is_ugc": false,
+     "page": "allstormroofing.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "How much does it cost to replace a tile roof in AZ?",
+    "What are the disadvantages of tile roofs?",
+    "How often should a tile roof be replaced?",
+    "How much does it cost to replace a tile roof on a 2000 square foot house?",
+    "What time of year is the cheapest to replace a roof?",
+    "How much more expensive is a tile roof than shingles?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
+  },
+  "synthetic roof underlayment waterproof": {
+   "keyword": "synthetic roof underlayment waterproof",
+   "organic_count": 10,
+   "shopping_units": 1,
+   "has_ai_overview": true,
+   "ugc_results": 3,
+   "article_viable": false,
+   "top": [
+    {
+     "rank": 1,
+     "site": "amazon.com",
+     "title": "SIPA 100 GSM Synthetic Waterproof Roof Underlayment 48” x 250' (1)",
+     "is_ugc": false,
+     "page": "amazon.com"
+    },
+    {
+     "rank": 2,
+     "site": "reddit",
+     "title": "Synthetic underlayment and rain : r/Roofing",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 3,
+     "site": "youtube",
+     "title": "Is Synthetic Roofing Underlayment Waterproof?",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 4,
+     "site": "theroof.store",
+     "title": "The Roof Store Synthetic Roofing Underlayment ASTM D8257 8-9 mil ...",
+     "is_ugc": false,
+     "page": "theroof.store"
+    },
+    {
+     "rank": 5,
+     "site": "homedepot.com",
+     "title": "Synthetic Underlayment - Roof Underlayments",
+     "is_ugc": false,
+     "page": "homedepot.com"
+    },
+    {
+     "rank": 6,
+     "site": "gaf.com",
+     "title": "Synthetic Roof Underlayments from GAF",
+     "is_ugc": false,
+     "page": "gaf.com"
+    },
+    {
+     "rank": 7,
+     "site": "youtube",
+     "title": "Roof Underlayment Explained",
+     "is_ugc": true,
+     "page": null
+    },
+    {
+     "rank": 8,
+     "site": "apoc.com",
+     "title": "Roof Underlayments - APOC",
+     "is_ugc": false,
+     "page": "apoc.com"
+    },
+    {
+     "rank": 9,
+     "site": "epilayroofingunderlayment.com",
+     "title": "Defining Waterproof vs. Water Resistant Synthetic Roofing ... - Epilay",
+     "is_ugc": false,
+     "page": "epilayroofingunderlayment.com"
+    },
+    {
+     "rank": 10,
+     "site": "owenscorning.com",
+     "title": "ProArmor® Synthetic Roof Underlayment",
+     "is_ugc": false,
+     "page": "owenscorning.com"
+    }
+   ],
+   "has_local_pack": false,
+   "local_pack": [],
+   "questions": [
+    "What are the disadvantages of synthetic roof underlayment?",
+    "Is it safe for synthetic roof underlayment to get rained on?",
+    "How long does synthetic underlayment last on a roof?",
+    "Which is better for roofing, felt or synthetic underlayment?",
+    "What is the longest lasting roof underlayment?",
+    "What do roofers use to not slip?"
+   ],
+   "ai_sources": [
+    "google.com"
+   ]
   }
  },
  "cost_usd": {
   "search": 0.32316,
-  "checks": 0.27075
+  "checks": 0.29335
  }
 }
