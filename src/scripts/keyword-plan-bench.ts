@@ -244,7 +244,7 @@ async function captureFromLog(name: string, planId: number): Promise<void> {
     const c: BenchCaseFile = {
       name, recorded_at: new Date().toISOString(), from_plan: planId, body: body as unknown as Record<string, unknown>, business: body.business ?? null,
       where: { location_code: Number(p.rank_location_code), location_coordinate: coordinate, language_code: body.language_code },
-      plan_area: planAreaFor(body.country_iso, area, p.area_label ?? null, body.state_hint),
+      plan_area: planAreaFor(body.country_iso, area, p.area_label ?? null, body.state_hint, body.proof),
       ignore_words: [...ignoreWordsFor(body.seed, body.business?.niche, body.business?.business_type)],
       result, serp, cost_usd: { search: 0, checks: 0 },
     };

@@ -87,6 +87,8 @@ export async function runPlan(planId: number, deps: RunPlanDeps): Promise<void> 
     const ai = result.relevance.cost_usd === null || plan.ai_cost_usd === null ? null : Number((result.relevance.cost_usd + plan.ai_cost_usd).toFixed(6));
     const stats = {
       pages: plan.pages.length, checks: plan.checks, check_failures: plan.check_failures, grouping: plan.grouping, keywords: result.items.length + result.near_me.length, competitor_drops: plan.competitor_drops,
+      // Town pages held back for want of local proof (change 6); the plan view says how to get them.
+      ...(plan.town_pages_held.length ? { town_pages_held: plan.town_pages_held.slice(0, 30) } : {}),
       // The widening of a seed nobody searches (keyword-finder.service.ts); the plan view explains it.
       ...(result.widened ? { widened: { phrases: result.widened.phrases, added: result.widened.added, usable_before: result.widened.usable_before } } : {}),
     };
@@ -198,7 +200,7 @@ export const SHORT_PLAN_PAGES = 3;
  */
 export function planNote(plan: Pick<PlanRow, 'status' | 'seed' | 'stats'>): string | null {
   if (plan.status !== 'ready') return null;
-  const stats = (plan.stats ?? {}) as { pages?: number; widened?: { phrases?: string[] } };
+  const stats = (plan.stats ?? {}) as { pages?: number; widened?: { phrases?: string[] }; town_pages_held?: Array<{ towns?: string[] }> };
   const parts: string[] = [];
   const phrases = (stats.widened?.phrases ?? []).slice(0, 3);
   if (stats.widened) {
@@ -208,11 +210,21 @@ export function planNote(plan: Pick<PlanRow, 'status' | 'seed' | 'stats'>): stri
         : `Few people search "${plan.seed}" in those words, so this plan also uses related searches people make.`,
     );
   }
+  const held = [...new Set((stats.town_pages_held ?? []).flatMap((h) => h.towns ?? []))].map(titleCase);
+  if (held.length) {
+    const named = held.length > 3 ? `${held.slice(0, 3).join(', ')} and ${held.length - 3} more` : held.join(held.length === 2 ? ' and ' : ', ');
+    parts.push(
+      `Searches naming ${named} are covered by the pages below, not by pages of their own: a town page needs real local proof. ` +
+        'To get one, add your work in that town (jobs done, reviews or an office there) to Proof in Business details, then make a new plan.',
+    );
+  }
   if (typeof stats.pages === 'number' && stats.pages < SHORT_PLAN_PAGES) {
     parts.push(`There is little search data for this service, so the plan is short (${stats.pages} ${stats.pages === 1 ? 'page' : 'pages'}). Nothing unrelated was added to fill it.`);
   }
   return parts.length ? parts.join(' ') : null;
 }
+
+const titleCase = (t: string) => t.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
 export function planItemView(i: PlanItemRow): PlanItemView {
   return {

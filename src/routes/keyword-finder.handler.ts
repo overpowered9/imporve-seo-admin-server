@@ -149,6 +149,11 @@ export const siteDiscoverRequestSchema = z.object({
   country_iso: countryIsoSchema.default('us'),
   language_code: languageCodeSchema,
   business: businessSchema,
+  /**
+   * Business details' "Proof" in the business's own words (30 Dec 2026). Plans only: a town it
+   * names counts as local proof, so a page for that town may be suggested (keyword-plan.ts).
+   */
+  proof: z.string().trim().max(1500).optional(),
 });
 
 /** D13: one user search = 100 candidates, relevance check, first-page check on the top 10 kept. */

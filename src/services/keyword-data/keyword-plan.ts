@@ -398,6 +398,12 @@ export interface PlanArea {
   /** Town and state names to mention in local articles. */
   town_names: string[];
   state_names: string[];
+  /**
+   * Towns the business has local proof for (normalised; planAreaFor: the business city and towns
+   * its "Proof" names). Only these get a town page of their own (30 Dec 2026): another town's
+   * searches join the page for the same need without the town. Absent: no town rule (old cases).
+   */
+  proof_towns?: string[];
 }
 
 export interface BuildPlanDeps {
@@ -420,6 +426,8 @@ export interface BuiltPlan {
   ai_cost_usd: number | null;
   /** Searches naming a firm Google shows in this area's map, left out of every page (admin view). */
   competitor_drops: Array<{ keyword: string; firm: string }>;
+  /** Town pages not suggested: no local proof for the town (their searches stay in the full list). */
+  town_pages_held: Array<{ keyword: string; towns: string[] }>;
 }
 
 const HIRE_INTENTS = new Set(['commercial', 'transactional']);
@@ -679,9 +687,26 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
       const best = items.filter(searchedFor).sort((a, b) => figureOf(b) - figureOf(a))[0];
       if (best) return best;
     }
-    return seed ?? items[0];
+    const main = seed ?? items[0];
+    // A page is about a town only when the business can prove it works there: else its main is the
+    // page's first search that names no such town.
+    if (main && unprovenTowns(main.keyword).length) return items.find((i) => !unprovenTowns(i.keyword).length) ?? main;
+    return main;
   };
   const modeKind = (k: string) => modesNotOffered(k, business).join(',');
+  // Change 6 (30 Dec 2026): a town page only where the business has local proof for the town.
+  const proof = area.proof_towns ? new Set(area.proof_towns.map((t) => normalizePlace(t))) : null;
+  const unprovenCache = new Map<string, string[]>();
+  const unprovenTowns = (k: string): string[] => {
+    if (!proof) return [];
+    let t = unprovenCache.get(k);
+    if (!t) {
+      t = placesInKeyword(k, ignoreWords).filter((m) => m.kind === 'town' && !proof.has(m.text)).map((m) => m.text);
+      unprovenCache.set(k, t);
+    }
+    return t;
+  };
+  const townsHeld = new Map<string, string[]>();
   /**
    * Keywords of different kinds never share a page, whatever page one shows: a way of working the
    * business does not offer and one it does. (A question and a price search Google answers alike
@@ -699,6 +724,12 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
       const items = g.map((k) => byKeyword.get(k)).filter((x): x is FinderItem => !!x).filter(keep);
       if (!items.length) return [];
       const main = mainOf(items)!;
+      // Every search on it names a town without local proof: not suggested (kept in the full list).
+      const towns = unprovenTowns(main.keyword);
+      if (towns.length) {
+        townsHeld.set(main.keyword, towns);
+        return [];
+      }
       const members = items.filter((i) => i !== main);
       const signal = signals.get(main.keyword) ?? null;
       return [{ group: g, page: scorePage(main, members, signal, area, cpcMax, env, business) }];
@@ -828,7 +859,10 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
     const x = new Set(topPagesOf(a).filter(Boolean));
     return topPagesOf(b).filter((p) => p && x.has(p)).length;
   };
-  const apart = (a: string, b: string) => isTopOfFunnel(a) !== isTopOfFunnel(b) || (signals.has(a) && signals.has(b) && shared(a, b) < PLAN_DEFAULTS.apartBelow);
+  // A town without local proof is the same need as the page without it, whatever page one shows.
+  const apart = (a: string, b: string) =>
+    isTopOfFunnel(a) !== isTopOfFunnel(b) ||
+    (!unprovenTowns(a).length && !unprovenTowns(b).length && signals.has(a) && signals.has(b) && shared(a, b) < PLAN_DEFAULTS.apartBelow);
   let groups = mergeByNeed(funnelSplit.filter((g) => g.length), byOrder, ignoreWords, apart);
 
   // ---- page-one checks for the pages the plan will show, best first, while the budget lasts ----
@@ -849,10 +883,11 @@ export async function buildPlan(result: FinderResult, area: PlanArea, deps: Buil
   }
 
   if (deps.onProgress) await deps.onProgress(pages, 'done');
-  log(`[keyword-plan] pages=${pages.length} checks=${checks} failed=${failures} grouping=${grouping} competitor_drops=${competitorDrops.size} start_here=${first.length}`);
+  log(`[keyword-plan] pages=${pages.length} checks=${checks} failed=${failures} grouping=${grouping} competitor_drops=${competitorDrops.size} town_pages_held=${townsHeld.size} start_here=${first.length}`);
   return {
     pages, checks, check_failures: failures, grouping, ai_cost_usd: aiCost,
     competitor_drops: [...competitorDrops].map(([keyword, firm]) => ({ keyword, firm })),
+    town_pages_held: [...townsHeld].filter(([k]) => !pages.some((p) => p.main_keyword === k)).map(([keyword, towns]) => ({ keyword, towns })),
   };
 }
 

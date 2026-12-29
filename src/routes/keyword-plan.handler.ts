@@ -30,7 +30,7 @@ import {
   type KeywordFinderSiteDeps,
 } from './keyword-finder.handler.js';
 import { areaEstimateFor, describeServiceArea, placeFilterFor, resolveServiceArea } from '../services/keyword-data/keyword-service-area.js';
-import { ignoreWordsFor } from '../services/keyword-data/keyword-clean.js';
+import { ignoreWordsFor, placesInKeyword } from '../services/keyword-data/keyword-clean.js';
 import type { PlanArea, PlaceLeftovers } from '../services/keyword-data/keyword-plan.js';
 import { planView, runPlan, type PlanCharge } from '../services/keyword-data/keyword-plan.runner.js';
 import type { BuildPlanDeps } from '../services/keyword-data/keyword-plan.js';
@@ -46,7 +46,7 @@ import { FINDER_DEFAULTS, type FinderResult } from '../services/keyword-data/key
  */
 export const PLAN_SEARCH = Object.freeze({ mode: 'list' as const, limit: FINDER_DEFAULTS.planLimit });
 import { findPlace } from '../services/geo-data/us-places.js';
-import { parseTown, stateName } from '../services/search-data/towns.js';
+import { normalizePlace, parseTown, stateName } from '../services/search-data/towns.js';
 
 export const PLAN_INSUFFICIENT_CODE = 'INSUFFICIENT_CREDITS';
 
@@ -78,7 +78,7 @@ const idParam = (v: unknown) => {
 };
 
 /** Where in the service area a plan is about, for page one and the local details. */
-export function planAreaFor(countryIso: string, area: ReturnType<typeof serviceAreaFromRequest>, resolvedLabel: string | null, stateHint?: string): PlanArea {
+export function planAreaFor(countryIso: string, area: ReturnType<typeof serviceAreaFromRequest>, resolvedLabel: string | null, stateHint?: string, proof?: string): PlanArea {
   const towns = area.kind === 'towns' ? area.towns.map((t) => parseTown(t, stateHint ?? null).town).filter(Boolean) : [];
   const states = new Set<string>();
   if (area.kind === 'statewide') for (const s of area.states) { const n = stateName(s); if (n) states.add(n); }
@@ -90,7 +90,21 @@ export function planAreaFor(countryIso: string, area: ReturnType<typeof serviceA
     filter: placeFilterFor(countryIso, area, stateHint ?? null),
     town_names: towns,
     state_names: [...states],
+    proof_towns: proofTowns(area, stateHint, proof),
   };
+}
+
+/**
+ * The towns the business has local proof for (30 Dec 2026): the business city (where it is), and
+ * every town its Business details "Proof" names ("200 jobs in Santa Fe and Los Alamos"). Only these
+ * get a page of their own (keyword-plan.ts, change 6).
+ */
+export function proofTowns(area: ReturnType<typeof serviceAreaFromRequest>, stateHint?: string, proof?: string): string[] {
+  const out = new Set<string>();
+  const city = area.towns[0] ? parseTown(area.towns[0], stateHint ?? null).town : '';
+  if (city) out.add(normalizePlace(city));
+  for (const m of placesInKeyword(proof ?? '')) if (m.kind === 'town') out.add(m.text);
+  return [...out].filter(Boolean);
 }
 
 /** The business city's Census point, "lat,lon,radius" (US towns areas only). */
@@ -146,7 +160,7 @@ export async function planInputs(deps: Pick<KeywordPlanSiteDeps, 'geo' | 'nearMe
       // A service named in words nobody searches is looked for again (plans only; the Finders never widen).
       widen_thin_seed: true,
     },
-    planArea: planAreaFor(body.country_iso, area, resolved.label, body.state_hint),
+    planArea: planAreaFor(body.country_iso, area, resolved.label, body.state_hint, body.proof),
     ignoreWords: ignoreWordsFor(body.seed, body.business?.niche, body.business?.business_type),
   };
 }

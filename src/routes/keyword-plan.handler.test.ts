@@ -233,6 +233,12 @@ describe('helpers', () => {
     assert.equal(businessCoordinate('ca', { kind: 'towns', towns: ['Toronto'], states: [] }), null);
     assert.equal(businessCoordinate('us', { kind: 'nationwide', towns: [], states: [] }), null);
   });
+
+  test('local proof (change 6): the business city, and every town its Proof names', () => {
+    const area = { kind: 'towns' as const, towns: ['Tampa, FL', 'Brandon', 'Riverview'], states: [] };
+    assert.deepEqual(planAreaFor('us', area, null, 'FL').proof_towns, ['tampa']);
+    assert.deepEqual(planAreaFor('us', area, null, 'FL', 'Licensed since 2009. Over 300 roofs replaced in Brandon.').proof_towns, ['tampa', 'brandon']);
+  });
 });
 
 describe('admin plan tester (/keyword-finder/plans)', () => {

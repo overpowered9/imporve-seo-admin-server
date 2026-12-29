@@ -299,6 +299,37 @@ describe('page type by what the searcher wants (30 Dec 2026)', () => {
   });
 });
 
+describe('town pages only with local proof (change 6, 30 Dec 2026)', () => {
+  const apartChecks = async (k: string) => signal(k, { top: Array.from({ length: 10 }, (_, i) => site(`${k.replace(/\s+/g, '')}${i}.com`)) });
+  const items = () => [
+    item('roof repair tampa', { intent: 'commercial', estimated_demand: 300 }),
+    item('roof repair', { intent: 'commercial', estimated_demand: 200 }),
+    item('roof repair brandon', { intent: 'commercial', estimated_demand: 100 }),
+    item('gutter cleaning brandon', { intent: 'commercial', estimated_demand: 50 }),
+  ];
+
+  test('without proof a town joins the page for the same need, whatever page one shows; a page only of such searches is held', async () => {
+    const plan = await buildPlan(result(items()), { ...AREA, proof_towns: ['tampa'] }, { check: apartChecks, log: () => {} });
+    const mains = plan.pages.map((p) => p.main_keyword);
+    assert.ok(!mains.some((m) => /brandon/.test(m)), `no Brandon page: ${mains.join(', ')}`);
+    assert.ok(plan.pages.some((p) => p.supporting.includes('roof repair brandon')), 'its search supports a page');
+    assert.deepEqual(plan.town_pages_held, [{ keyword: 'gutter cleaning brandon', towns: ['brandon'] }]);
+  });
+
+  test('with proof (or with no town rule) the town keeps its own page', async () => {
+    const proven = await buildPlan(result(items()), { ...AREA, proof_towns: ['tampa', 'brandon'] }, { check: apartChecks, log: () => {} });
+    assert.ok(proven.pages.some((p) => p.main_keyword === 'roof repair brandon'));
+    assert.deepEqual(proven.town_pages_held, []);
+    const old = await buildPlan(result(items()), AREA, { check: apartChecks, log: () => {} });
+    assert.ok(old.pages.some((p) => p.main_keyword === 'gutter cleaning brandon'));
+  });
+
+  test('the plan says how to get a town page', () => {
+    const plan = { id: 1, status: 'ready', seed: 'roof repair', stats: { pages: 5, town_pages_held: [{ keyword: 'gutter cleaning brandon', towns: ['brandon'] }] } } as never;
+    assert.match(planView(plan, []).note ?? '', /naming Brandon are covered by the pages below.*Proof in Business details/);
+  });
+});
+
 describe('buildPlan', () => {
   const items = [
     item('roof repair tampa', { intent: 'commercial', estimated_demand: 300 }),
