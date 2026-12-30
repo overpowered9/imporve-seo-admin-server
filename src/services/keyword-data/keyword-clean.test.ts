@@ -152,6 +152,15 @@ describe('firm names', () => {
     assert.equal(f('aspen dental tampa', 'commercial').drop, false, 'not navigational, no known competitor');
   });
 
+  test('trade words and other forms of the seed are not a firm name (plan 10: "groomers near me")', () => {
+    const f = createFirmNameFilter([], ignoreWordsFor('pet grooming', 'Fitness/Yoga', 'local_service'));
+    assert.equal(f('groomers near me', 'navigational').drop, false);
+    assert.equal(f('pet groomer near me', 'navigational').drop, false);
+    assert.equal(f('law firm near me', 'navigational').drop, false);
+    assert.deepEqual(f('petsmart grooming', 'navigational'), { drop: true, firm: 'petsmart' });
+    assert.deepEqual(f('petsmart salon near me', 'navigational'), { drop: true, firm: 'petsmart' });
+  });
+
   test('a known competitor drops the keyword whatever the intent', () => {
     const f = createFirmNameFilter(['Smith Roofing, LLC', 'ABC']);
     assert.deepEqual(f('smith roofing reviews', 'commercial'), { drop: true, firm: 'smith roofing' });

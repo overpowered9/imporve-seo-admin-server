@@ -23,6 +23,18 @@ import type { PlanArticle } from './keyword-plan-articles.js';
 
 export const PLAN_STALE_AFTER_MS = 20 * 60_000;
 export const NO_PAGES_MESSAGE = 'No pages worth writing were found for this search. Your credits were returned.';
+
+/**
+ * Why a plan came out empty, for the user. When the relevance check turned down most of what was
+ * found, the search almost always names a service the Business details do not describe (a yoga
+ * studio's site asking for "pet grooming"), so say that and where to change it.
+ */
+export function noPagesMessage(seed: string, business: { niche?: string | null; business_type?: string | null } | null | undefined, excluded: ReadonlyArray<{ dropped_by?: string }>): string {
+  const turnedDown = excluded.filter((e) => e.dropped_by === 'relevance').length;
+  if (turnedDown < 20 || turnedDown < excluded.length / 2) return NO_PAGES_MESSAGE;
+  const what = [business?.niche, business?.business_type].map((v) => String(v ?? '').trim()).filter((v) => v && !/^local[_ ]service$/i.test(v)).join(', ');
+  return `None of the searches for "${seed}" fit the business in your Business details${what ? ` (${what})` : ''}. If you offer this service, add it to your Business details (niche, services and description), then make the plan again. Your credits were returned.`;
+}
 export const FAILED_MESSAGE = 'The plan could not be finished. Your credits were returned. Please try again.';
 
 export interface PlanCharge {
@@ -97,7 +109,7 @@ export async function runPlan(planId: number, deps: RunPlanDeps): Promise<void> 
     };
 
     if (plan.pages.length === 0) {
-      await store.finish(planId, { status: 'failed', error: NO_PAGES_MESSAGE, dataforseo_cost_usd: dataforseo, ai_cost_usd: ai, stats });
+      await store.finish(planId, { status: 'failed', error: noPagesMessage(result.seed, deps.business, result.excluded), dataforseo_cost_usd: dataforseo, ai_cost_usd: ai, stats });
       await giveBack(store, planId, deps.charge, `Keyword plan ${planId}: no pages found`, log);
       return;
     }

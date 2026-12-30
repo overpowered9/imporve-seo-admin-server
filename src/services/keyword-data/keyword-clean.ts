@@ -404,7 +404,9 @@ export function createFirmNameFilter(competitorNames: string[] = [], ignoreWords
     if (hit) return { drop: true, firm: hit };
     if (intent !== 'navigational') return { drop: false };
     const placeWords = new Set(placesInKeyword(keyword, ignoreWords).flatMap((m) => m.text.split(' ')));
-    const naming = norm.split(' ').filter((w) => w && !GENERIC_SEARCH_WORDS.has(w) && !ignoreWords.has(w) && !singularIn(w, ignoreWords) && !placeWords.has(w) && !US_STATES[w.toUpperCase()]);
+    // Trade words ("groomers", "salon", "law firm") and other forms of the seed's own words
+    // ("groomers" for "grooming") say what kind of firm, not which one.
+    const naming = norm.split(' ').filter((w) => w && !GENERIC_SEARCH_WORDS.has(w) && !TRADE_WORDS.has(w) && !ignoreWords.has(w) && !singularIn(w, ignoreWords) && !stemIn(w, ignoreWords) && !placeWords.has(w) && !US_STATES[w.toUpperCase()]);
     return naming.length ? { drop: true, firm: naming.join(' ') } : { drop: false };
   };
 }
@@ -489,6 +491,13 @@ function stateWordOf(w: string): string | null {
 }
 
 /** "dentists" when "dentist" is ignored. */
+/** Another form of one of the words: the same first 5 letters ("groomers" and "grooming"). */
+function stemIn(w: string, words: ReadonlySet<string>): boolean {
+  if (w.length < 5) return false;
+  const stem = w.slice(0, 5);
+  return [...words].some((x) => x.length >= 5 && x.slice(0, 5) === stem);
+}
+
 function singularIn(w: string, words: ReadonlySet<string>): boolean {
   return words.has(singular(w)) || [...words].some((x) => singular(x) === singular(w));
 }
