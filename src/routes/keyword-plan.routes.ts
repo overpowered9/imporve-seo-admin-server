@@ -55,6 +55,7 @@ export const sitePlanRouter = createKeywordPlanSiteRouter({
     refund: (userId, amount, reason, websiteId) => refundCredits(userId, ISEO_CREDIT_TYPE, amount, reason, websiteId),
   },
   track: async (t) => (await getRankTracker().addTarget({ ...t, language_code: 'en' })).id ?? null,
+  untrack: (id) => getRankTracker().removeTarget(id),
   articles: async (websiteId) => {
     const rows = await sql`
       SELECT id, created_at, parameters FROM user_generations

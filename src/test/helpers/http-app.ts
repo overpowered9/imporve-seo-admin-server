@@ -13,6 +13,8 @@ export interface TestApp {
   close(): Promise<void>;
   post(path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; headers: Headers; body: any }>;
   get(path: string, headers?: Record<string, string>): Promise<{ status: number; headers: Headers; body: any }>;
+  /** Any method (DELETE, PUT, PATCH). */
+  request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; headers: Headers; body: any }>;
 }
 
 async function readBody(res: Response): Promise<any> {
@@ -52,6 +54,14 @@ export async function startTestApp(mounts: Array<[path: string, router: Router]>
     },
     async get(path, headers = {}) {
       const res = await fetch(`${baseUrl}${path}`, { method: 'GET', headers });
+      return { status: res.status, headers: res.headers, body: await readBody(res) };
+    },
+    async request(method, path, body, headers = {}) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
       return { status: res.status, headers: res.headers, body: await readBody(res) };
     },
   };

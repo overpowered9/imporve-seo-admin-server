@@ -35,7 +35,7 @@ import { ignoreWordsFor, placesInKeyword } from '../services/keyword-data/keywor
 import type { PlanArea, PlaceLeftovers } from '../services/keyword-data/keyword-plan.js';
 import { planView, runPlan, type PlanCharge } from '../services/keyword-data/keyword-plan.runner.js';
 import type { BuildPlanDeps } from '../services/keyword-data/keyword-plan.js';
-import type { PlanStore } from '../models/keyword-plans.js';
+import { DeleteUnavailableError, type PlanStore } from '../models/keyword-plans.js';
 import { searchRecordFromResult, type SearchMeta } from '../models/keyword-finder-searches.js';
 import type { BusinessContext } from '../services/keyword-data/keyword-relevance.js';
 import { FINDER_DEFAULTS, type FinderResult } from '../services/keyword-data/keyword-finder.service.js';
@@ -65,6 +65,8 @@ export interface KeywordPlanSiteDeps extends Pick<KeywordFinderSiteDeps, 'auth' 
   };
   /** Rank tracking for a published page. */
   track?: (t: { domain: string; keyword: string; location_code: number; label: string }) => Promise<number | null>;
+  /** Stop tracking a target (a deleted plan's pages that no other plan tracks). */
+  untrack?: (targetId: number) => Promise<void>;
   /** Runs the plan after the response (tests pass one that awaits). */
   background?: (job: () => Promise<void>) => void;
   /** The site's article generations, newest first: what each page already has (keyword-plan-articles.ts). */
@@ -314,7 +316,7 @@ export function createKeywordPlanSiteRouter(deps: KeywordPlanSiteDeps): Router {
   router.get('/', auth, async (req, res) => {
     const { websiteId } = who(req);
     try {
-      const plans = await store().list({ website_id: websiteId }, 20);
+      const plans = await store().list({ website_id: websiteId }, 100);
       res.json({
         success: true,
         data: plans.map((p) => ({
@@ -350,6 +352,33 @@ export function createKeywordPlanSiteRouter(deps: KeywordPlanSiteDeps): Router {
       }
     }
     res.json({ success: true, data: planView(got.plan, got.items, articles) });
+  });
+
+  // Delete a saved plan (migration 033): hidden, its posts untouched; tracking no other plan uses stops.
+  router.delete('/:id', auth, async (req, res) => {
+    const id = idParam(req.params.id);
+    if (!id) {
+      res.status(404).json({ success: false, error: 'Plan not found.' });
+      return;
+    }
+    try {
+      const done = await store().remove(id, { website_id: who(req).websiteId });
+      if (!done) {
+        res.status(404).json({ success: false, error: 'That plan was not found, or it is still being built.' });
+        return;
+      }
+      for (const t of done.release) {
+        await deps.untrack?.(t).catch((err) => log(`[keyword-plan] rank target ${t} not removed: ${err instanceof Error ? err.message : String(err)}`));
+      }
+      res.json({ success: true, data: { deleted: id } });
+    } catch (err) {
+      if (err instanceof DeleteUnavailableError) {
+        res.status(503).json({ success: false, error: 'Deleting plans is not available yet. Please try again later.', code: 'PLAN_DELETE_UNAVAILABLE' });
+        return;
+      }
+      log(`[keyword-plan] delete ${id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ success: false, error: 'The plan could not be deleted. Please try again.' });
+    }
   });
 
   // What is already written for any keywords (a saved keyword list in the bulk wizard), in order.

@@ -58,6 +58,7 @@
     "migrate:keyword-finder-searches": "tsx src/migrations/030-keyword-finder-searches.ts",
     "migrate:keyword-plans": "tsx src/migrations/031-keyword-plans.ts",
     "migrate:keyword-plan-search": "tsx src/migrations/032-keyword-plan-search.ts",
+    "migrate:keyword-plan-deleted": "tsx src/migrations/033-keyword-plan-deleted.ts",
     "prompts:generate": "tsx src/scripts/generate-canonical-prompts.ts",
     "prompts:verify": "tsx src/scripts/verify-prompts.ts",
     "keyword-relevance:accuracy": "tsx src/scripts/keyword-relevance-accuracy.ts",

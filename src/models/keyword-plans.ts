@@ -87,6 +87,19 @@ export interface PlanStore {
   /** The whole search behind the plan (migration 032): every keyword, ranked, and what was left out. */
   saveSearch(id: number, search: unknown): Promise<void>;
   getSearch(id: number): Promise<unknown | null>;
+  /**
+   * Delete a finished plan of this website (migration 033: hidden, kept for the records). Answers
+   * the rank-tracking targets no other saved plan still uses, or null when it is not this site's,
+   * is still running, or deleting is not available yet (DeleteUnavailableError).
+   */
+  remove(id: number, scope: { website_id: number }): Promise<{ release: number[] } | null>;
+}
+
+/** Migration 033 not run: plans cannot be deleted yet. */
+export class DeleteUnavailableError extends Error {
+  constructor() {
+    super('Deleting plans is not available yet (apply migration 033).');
+  }
 }
 
 /**
@@ -179,6 +192,7 @@ export function createMemoryPlanStore(now: () => Date = () => new Date()): PlanS
     }
     return null;
   };
+  const deleted = new Set<number>();
   return {
     async create(p) {
       const id = nextPlan++;
@@ -222,12 +236,12 @@ export function createMemoryPlanStore(now: () => Date = () => new Date()): PlanS
     },
     async get(id, scope) {
       const p = plans.get(id);
-      if (!p || !inScope(p, scope)) return null;
+      if (!p || !inScope(p, scope) || deleted.has(id)) return null;
       return { plan: { ...p }, items: (items.get(id) ?? []).map((i) => ({ ...i })) };
     },
     async list(scope, limit = 20) {
       return [...plans.values()]
-        .filter((p) => inScope(p, scope))
+        .filter((p) => inScope(p, scope) && !deleted.has(p.id))
         .sort((a, b) => b.id - a.id)
         .slice(0, limit)
         .map((p) => {
@@ -280,12 +294,33 @@ export function createMemoryPlanStore(now: () => Date = () => new Date()): PlanS
     async getSearch(id) {
       return searches.get(id) ?? null;
     },
+    async remove(id, scope) {
+      const p = plans.get(id);
+      if (!p || p.website_id !== scope.website_id || deleted.has(id) || p.status === 'running') return null;
+      deleted.add(id);
+      const targets = new Set((items.get(id) ?? []).map((i) => i.rank_target_id).filter((t): t is number => t !== null));
+      for (const [pid, list] of items) {
+        if (deleted.has(pid)) continue;
+        for (const i of list) if (i.rank_target_id !== null) targets.delete(i.rank_target_id);
+      }
+      return { release: [...targets] };
+    },
   };
 }
 
 // ---------- Postgres ----------
 
 export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
+  // Migration 033: deleted plans are hidden once the column exists; before that nothing is deleted.
+  let hasDeleted: Promise<boolean> | null = null;
+  const deletedColumn = () => {
+    if (!hasDeleted) {
+      hasDeleted = db`SELECT 1 FROM information_schema.columns WHERE table_name = 'keyword_plans' AND column_name = 'deleted_at' LIMIT 1`
+        .then((r) => r.length > 0)
+        .catch(() => { hasDeleted = null; return false; });
+    }
+    return hasDeleted;
+  };
   return {
     async create(p) {
       const rows = await db`
@@ -345,15 +380,17 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
       await db`UPDATE keyword_plans SET credits_refunded = TRUE WHERE id = ${id}`;
     },
     async get(id, scope) {
+      const del = await deletedColumn();
       const rows = await db`
         SELECT id, created_at, finished_at, user_id, website_id, seed, country_iso, service_area, area_label, business, status, stage, error, credits_charged, credits_refunded, dataforseo_cost_usd, ai_cost_usd, search_id, rank_location_code, stats FROM keyword_plans WHERE id = ${id}
           AND (${scope.website_id ?? null}::int IS NULL OR website_id = ${scope.website_id ?? null})
-          AND (${scope.user_id ?? null}::int IS NULL OR user_id = ${scope.user_id ?? null})`;
+          AND (${scope.user_id ?? null}::int IS NULL OR user_id = ${scope.user_id ?? null}) ${del ? db`AND deleted_at IS NULL` : db``}`;
       if (!rows.length) return null;
       const its = await db`SELECT * FROM keyword_plan_items WHERE plan_id = ${id} ORDER BY position`;
       return { plan: planFromRow(rows[0]), items: its.map((r) => itemFromRow(r)) };
     },
     async list(scope, limit = 20) {
+      const del = await deletedColumn();
       const rows = await db`
         SELECT p.id, p.created_at, p.finished_at, p.user_id, p.website_id, p.seed, p.country_iso, p.service_area, p.area_label, p.business, p.status, p.stage, p.error, p.credits_charged, p.credits_refunded, p.dataforseo_cost_usd, p.ai_cost_usd, p.search_id, p.rank_location_code, p.stats,
           (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id) AS items,
@@ -361,7 +398,7 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
           (SELECT COUNT(*) FROM keyword_plan_items i WHERE i.plan_id = p.id AND i.status = 'published') AS published
         FROM keyword_plans p
         WHERE (${scope.website_id ?? null}::int IS NULL OR p.website_id = ${scope.website_id ?? null})
-          AND (${scope.user_id ?? null}::int IS NULL OR p.user_id = ${scope.user_id ?? null})
+          AND (${scope.user_id ?? null}::int IS NULL OR p.user_id = ${scope.user_id ?? null}) ${del ? db`AND p.deleted_at IS NULL` : db``}
         ORDER BY p.created_at DESC LIMIT ${Math.min(100, Math.max(1, limit))}`;
       return rows.map((r) => ({ ...planFromRow(r), items: Number(r.items), generated: Number(r.generated), published: Number(r.published) }));
     },
@@ -410,6 +447,21 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
     async getSearch(id) {
       const rows = await db`SELECT search FROM keyword_plans WHERE id = ${id}`;
       return rows.length ? json<unknown>(rows[0].search, null) : null;
+    },
+    async remove(id, scope) {
+      if (!(await deletedColumn())) throw new DeleteUnavailableError();
+      const rows = await db`
+        UPDATE keyword_plans SET deleted_at = NOW()
+        WHERE id = ${id} AND website_id = ${scope.website_id} AND deleted_at IS NULL AND status <> 'running'
+        RETURNING id`;
+      if (!rows.length) return null;
+      const free = await db`
+        SELECT DISTINCT i.rank_target_id AS t FROM keyword_plan_items i
+        WHERE i.plan_id = ${id} AND i.rank_target_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM keyword_plan_items j JOIN keyword_plans q ON q.id = j.plan_id
+            WHERE j.rank_target_id = i.rank_target_id AND q.deleted_at IS NULL)`;
+      return { release: free.map((r) => Number(r.t)) };
     },
   };
 }
@@ -463,6 +515,7 @@ export function createFallbackPlanStore(log: (l: string) => void = (l) => consol
     create: wrap('create'), setStage: wrap('setStage'), saveItems: wrap('saveItems'), finish: wrap('finish'), markRefunded: wrap('markRefunded'),
     get: wrap('get'), list: wrap('list'), setItemStatus: wrap('setItemStatus'), linkGeneration: wrap('linkGeneration'),
     markPublished: wrap('markPublished'), stale: wrap('stale'), itemByGeneration: wrap('itemByGeneration'), itemForUser: wrap('itemForUser'),
+    remove: wrap('remove'),
   };
 }
 

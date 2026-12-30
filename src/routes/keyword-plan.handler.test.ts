@@ -52,6 +52,7 @@ function build(opts: { price?: number; afford?: boolean; limit?: number; discove
   const discovered: unknown[] = [];
   const checkedWhere: unknown[] = [];
   const tracked: unknown[] = [];
+  const untracked: number[] = [];
   const geo = {
     async countryLocationCode() { return 2840; },
     async searchLocations() { return [TAMPA]; },
@@ -72,11 +73,12 @@ function build(opts: { price?: number; afford?: boolean; limit?: number; discove
       refund: async (_u, amount, reason) => { refunded.push({ amount, reason }); },
     },
     track: async (t) => { tracked.push(t); return 41; },
+    untrack: async (id) => { untracked.push(id); },
     background: (job) => { jobs.push(job()); },
     articles: opts.articles,
     log: () => {},
   });
-  return { router, store, usage, jobs, charged, refunded, discovered, checkedWhere, tracked };
+  return { router, store, usage, jobs, charged, refunded, discovered, checkedWhere, tracked, untracked };
 }
 
 const BODY = { seed: 'roof repair', service_area: { kind: 'towns', towns: ['Tampa, FL', 'Brandon, FL'] }, state_hint: 'FL', business: { niche: 'Roofing', business_type: 'Roofer' } };
@@ -377,6 +379,45 @@ describe('POST /site/plans/articles (31 Dec 2026)', () => {
     assert.equal(r.body.data.articles[1][0].title, 'Gas heaters');
     assert.equal(r.body.data.articles[1][0].for_page, false);
     assert.equal((await app.post(`${PATH}/articles`, { keywords: 'x' }, KEY)).status, 400);
+  });
+});
+
+describe('DELETE /site/plans/:id (31 Dec 2026)', () => {
+  test('a finished plan of this site is hidden; its tracking stops unless another plan uses it', async () => {
+    const b = build();
+    app = await startTestApp([[PATH, b.router]]);
+    await app.post(PATH, BODY, KEY);
+    await app.post(PATH, BODY, KEY);
+    await Promise.all(b.jobs);
+    const one = await b.store.get(1, { website_id: 7 });
+    const two = await b.store.get(2, { website_id: 7 });
+    await b.store.markPublished(one!.items[0].id, { website_id: 7 }, 'https://example.com/a', 41);
+    await b.store.markPublished(two!.items[0].id, { website_id: 7 }, 'https://example.com/a', 41);
+
+    const r = await app.request('DELETE', `${PATH}/1`, undefined, KEY);
+    assert.equal(r.status, 200);
+    assert.deepEqual(b.untracked, [], 'plan 2 still tracks target 41');
+    assert.equal((await app.get(`${PATH}/1`, KEY)).status, 404);
+    assert.deepEqual((await app.get(PATH, KEY)).body.data.map((p: { id: number }) => p.id), [2]);
+    assert.equal((await app.request('DELETE', `${PATH}/1`, undefined, KEY)).status, 404, 'already deleted');
+
+    assert.equal((await app.request('DELETE', `${PATH}/2`, undefined, KEY)).status, 200);
+    assert.deepEqual(b.untracked, [41], 'no saved plan tracks it any more');
+  });
+
+  test('a running plan, another site\'s plan, or no migration yet: not deleted', async () => {
+    const b = build({ discover: () => new Promise(() => {}) });
+    app = await startTestApp([[PATH, b.router]]);
+    await app.post(PATH, BODY, KEY);
+    assert.equal((await app.request('DELETE', `${PATH}/1`, undefined, KEY)).status, 404, 'still running');
+    assert.equal((await app.request('DELETE', `${PATH}/99`, undefined, KEY)).status, 404);
+
+    const { DeleteUnavailableError } = await import('../models/keyword-plans.js');
+    const store = b.store;
+    store.remove = async () => { throw new DeleteUnavailableError(); };
+    const r = await app.request('DELETE', `${PATH}/1`, undefined, KEY);
+    assert.equal(r.status, 503);
+    assert.equal(r.body.code, 'PLAN_DELETE_UNAVAILABLE');
   });
 });
 
