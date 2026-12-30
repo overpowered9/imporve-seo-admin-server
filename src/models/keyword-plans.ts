@@ -316,7 +316,8 @@ export function createPostgresPlanStore(db: typeof sql = sql): PlanStore {
   const deletedColumn = () => {
     if (!hasDeleted) {
       hasDeleted = db`SELECT 1 FROM information_schema.columns WHERE table_name = 'keyword_plans' AND column_name = 'deleted_at' LIMIT 1`
-        .then((r) => r.length > 0)
+        // Only "yes" is kept: until migration 033 runs, each call asks again.
+        .then((r) => { if (!r.length) hasDeleted = null; return r.length > 0; })
         .catch(() => { hasDeleted = null; return false; });
     }
     return hasDeleted;
