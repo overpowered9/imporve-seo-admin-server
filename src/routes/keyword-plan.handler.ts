@@ -18,6 +18,7 @@
  * priceOf('keywords') credits when KEYWORD_PLAN_CHARGING=on (decided: 14 at launch). Credits are
  * reserved before any paid call and given back when the plan fails or finds nothing.
  */
+import { matchArticles, type GenerationLite, type PlanArticle } from '../services/keyword-data/keyword-plan-articles.js';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { validationErrorBody } from './keyword-metrics.handler.js';
@@ -66,10 +67,13 @@ export interface KeywordPlanSiteDeps extends Pick<KeywordFinderSiteDeps, 'auth' 
   track?: (t: { domain: string; keyword: string; location_code: number; label: string }) => Promise<number | null>;
   /** Runs the plan after the response (tests pass one that awaits). */
   background?: (job: () => Promise<void>) => void;
+  /** The site's article generations, newest first: what each page already has (keyword-plan-articles.ts). */
+  articles?: (websiteId: number) => Promise<GenerationLite[]>;
   log?: (l: string) => void;
 }
 
 const statusSchema = z.object({ status: z.enum(['dismissed', 'suggested']) });
+const articlesSchema = z.object({ keywords: z.array(z.string().trim().max(255)).max(500) });
 const publishedSchema = z.object({ url: z.string().trim().url().max(600) });
 const publishedByGenerationSchema = z.object({ generation_id: z.number().int().positive(), url: z.string().trim().url().max(600) });
 const idParam = (v: unknown) => {
@@ -336,7 +340,38 @@ export function createKeywordPlanSiteRouter(deps: KeywordPlanSiteDeps): Router {
       res.status(404).json({ success: false, error: 'Plan not found.' });
       return;
     }
-    res.json({ success: true, data: planView(got.plan, got.items) });
+    // What is already written for each page; never stops the plan from showing.
+    let articles: Map<number, PlanArticle[]> | undefined;
+    if (deps.articles && got.plan.status !== 'running' && got.items.length) {
+      try {
+        articles = matchArticles(got.items, await deps.articles(websiteId));
+      } catch (err) {
+        log(`[keyword-plan] articles for plan ${id} not read: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    res.json({ success: true, data: planView(got.plan, got.items, articles) });
+  });
+
+  // What is already written for any keywords (a saved keyword list in the bulk wizard), in order.
+  router.post('/articles', auth, async (req, res) => {
+    const parsed = articlesSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: 'keywords must be a list of up to 500 keywords.' });
+      return;
+    }
+    const keywords = parsed.data.keywords;
+    if (!deps.articles || !keywords.length) {
+      res.json({ success: true, data: { articles: keywords.map(() => []) } });
+      return;
+    }
+    try {
+      // Negative ids: a generation's plan page id is never negative, so only the keyword matches.
+      const m = matchArticles(keywords.map((k, i) => ({ id: -(i + 1), main_keyword: k, generation_id: null })), await deps.articles(who(req).websiteId));
+      res.json({ success: true, data: { articles: keywords.map((_, i) => m.get(-(i + 1)) ?? []) } });
+    } catch (err) {
+      log(`[keyword-plan] articles lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ success: false, error: 'Could not check which keywords already have articles.' });
+    }
   });
 
   router.post('/items/:itemId/status', auth, async (req, res) => {

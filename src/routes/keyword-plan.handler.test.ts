@@ -43,7 +43,7 @@ afterEach(async () => {
   await a?.close();
 });
 
-function build(opts: { price?: number; afford?: boolean; limit?: number; discover?: () => Promise<FinderResult> } = {}) {
+function build(opts: { price?: number; afford?: boolean; limit?: number; discover?: () => Promise<FinderResult>; articles?: (websiteId: number) => Promise<Array<{ id: number; created_at: string; parameters: string | null }>> } = {}) {
   const store = createMemoryPlanStore();
   const usage = createMemoryFinderUsage();
   const jobs: Array<Promise<void>> = [];
@@ -73,6 +73,7 @@ function build(opts: { price?: number; afford?: boolean; limit?: number; discove
     },
     track: async (t) => { tracked.push(t); return 41; },
     background: (job) => { jobs.push(job()); },
+    articles: opts.articles,
     log: () => {},
   });
   return { router, store, usage, jobs, charged, refunded, discovered, checkedWhere, tracked };
@@ -327,3 +328,55 @@ describe('admin plan tester (/keyword-finder/plans)', () => {
     assert.equal(b.discovered.length, 0);
   });
 });
+
+describe('what is already written for each page (31 Dec 2026)', () => {
+  test('articles for the page and for its keyword, from this site only; a failed lookup still shows the plan', async () => {
+    const asked: number[] = [];
+    const b = build({
+      articles: async (w) => {
+        asked.push(w);
+        return [
+          { id: 9, created_at: '2026-12-30T10:00:00.000Z', parameters: JSON.stringify({ seed_keyword: 'Roof  Repair Tampa', title: 'Roof repair in Tampa: what it costs' }) },
+          { id: 8, created_at: '2026-12-29T10:00:00.000Z', parameters: JSON.stringify({ seed_keyword: 'something else', title: 'Other' }) },
+          { id: 7, created_at: '2026-12-28T10:00:00.000Z', parameters: 'not json' },
+        ];
+      },
+    });
+    app = await startTestApp([[PATH, b.router]]);
+    await app.post(PATH, BODY, KEY);
+    await Promise.all(b.jobs);
+    const got = await app.get(`${PATH}/1`, KEY);
+    assert.deepEqual(asked, [7], 'the site of the key');
+    assert.deepEqual(got.body.data.items[0].articles, [{ generation_id: 9, title: 'Roof repair in Tampa: what it costs', created_at: '2026-12-30T10:00:00.000Z', for_page: false }]);
+
+    const failing = build({ articles: async () => { throw new Error('db down'); } });
+    const app2 = await startTestApp([[PATH, failing.router]]);
+    try {
+      await app2.post(PATH, BODY, KEY);
+      await Promise.all(failing.jobs);
+      const g2 = await app2.get(`${PATH}/1`, KEY);
+      assert.equal(g2.status, 200);
+      assert.deepEqual(g2.body.data.items[0].articles, []);
+    } finally {
+      await app2.close();
+    }
+  });
+});
+
+describe('POST /site/plans/articles (31 Dec 2026)', () => {
+  test('articles per keyword, in the order asked; a generation for plan page 1 does not match keyword 1', async () => {
+    const b = build({
+      articles: async () => [
+        { id: 5, created_at: '2026-12-30T00:00:00.000Z', parameters: JSON.stringify({ seed_keyword: 'gas water heater', title: 'Gas heaters', plan_item_id: 1 }) },
+      ],
+    });
+    app = await startTestApp([[PATH, b.router]]);
+    const r = await app.post(`${PATH}/articles`, { keywords: ['leak repair', 'Gas Water Heater'] }, KEY);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.data.articles[0], []);
+    assert.equal(r.body.data.articles[1][0].title, 'Gas heaters');
+    assert.equal(r.body.data.articles[1][0].for_page, false);
+    assert.equal((await app.post(`${PATH}/articles`, { keywords: 'x' }, KEY)).status, 400);
+  });
+});
+

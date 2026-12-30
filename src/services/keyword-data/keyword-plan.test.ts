@@ -690,3 +690,27 @@ describe('the Target town preselected for "Write this page" (31 Dec 2026)', () =
     assert.deepEqual(postTown(null, { main_keyword: 'x', page_type: 'service' }), { town: null, not_about_location: false });
   });
 });
+
+describe('matchArticles (31 Dec 2026)', () => {
+  test('for the page by its id or its linked generation; for the keyword anywhere on the site; newest first, at most 5', async () => {
+    const { matchArticles, ARTICLES_PER_PAGE } = await import('./keyword-plan-articles.js');
+    const g = (id: number, p: Record<string, unknown> | string | null) => ({ id, created_at: `2026-12-${String(10 + id).padStart(2, '0')}`, parameters: typeof p === 'string' || p === null ? p : JSON.stringify(p) });
+    const items = [
+      { id: 1, main_keyword: 'water heater replacement', generation_id: 50 },
+      { id: 2, main_keyword: 'gas water heater', generation_id: null },
+    ];
+    const m = matchArticles(items, [
+      g(9, { seed_keyword: 'Water Heater  Replacement', title: 'Typed by hand' }),
+      g(8, { seed_keyword: 'anything', title: 'From the page', plan_item_id: 2 }),
+      g(50, { seed_keyword: 'old wording', title: 'Linked before ids were saved' }),
+      g(7, 'not json'),
+      g(6, null),
+    ]);
+    assert.deepEqual(m.get(1)?.map((a) => [a.generation_id, a.for_page]), [[9, false], [50, true]]);
+    assert.deepEqual(m.get(2)?.map((a) => [a.title, a.for_page]), [['From the page', true]]);
+    const many = matchArticles([items[1]], Array.from({ length: 9 }, (_, i) => g(i + 1, { seed_keyword: 'gas water heater' })));
+    assert.equal(many.get(2)?.length, ARTICLES_PER_PAGE);
+    assert.equal(matchArticles(items, []).size, 0);
+  });
+});
+

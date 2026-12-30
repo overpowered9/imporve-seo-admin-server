@@ -19,6 +19,7 @@ import { buildPlan, type BuildPlanDeps, type PlanArea, type PlanPage } from './k
 import type { PlanItemRow, PlanRow, PlanStore } from '../../models/keyword-plans.js';
 import { placesInKeyword } from './keyword-clean.js';
 import { normalizePlace } from '../search-data/towns.js';
+import type { PlanArticle } from './keyword-plan-articles.js';
 
 export const PLAN_STALE_AFTER_MS = 20 * 60_000;
 export const NO_PAGES_MESSAGE = 'No pages worth writing were found for this search. Your credits were returned.';
@@ -176,6 +177,8 @@ export interface PlanItemView {
   /** "Write this page": the wizard's Target town, preselected (postTown). */
   post_town: string | null;
   post_not_about_location: boolean;
+  /** Articles already written for this page or its main keyword, newest first (keyword-plan-articles.ts). */
+  articles: PlanArticle[];
 }
 
 export interface PlanView {
@@ -249,7 +252,7 @@ export function postTown(area: unknown, item: Pick<PlanItemRow, 'main_keyword' |
   return { town: towns[0], not_about_location: false };
 }
 
-export function planItemView(i: PlanItemRow, area?: unknown): PlanItemView {
+export function planItemView(i: PlanItemRow, area?: unknown, articles: PlanArticle[] = []): PlanItemView {
   const where = postTown(area, i);
   return {
     id: i.id,
@@ -269,10 +272,11 @@ export function planItemView(i: PlanItemRow, area?: unknown): PlanItemView {
     start_here: typeof i.score_parts?.start_here === 'number' ? i.score_parts.start_here : null,
     post_town: where.town,
     post_not_about_location: where.not_about_location,
+    articles,
   };
 }
 
-export function planView(plan: PlanRow, items: PlanItemRow[]): PlanView {
+export function planView(plan: PlanRow, items: PlanItemRow[], articles?: ReadonlyMap<number, PlanArticle[]>): PlanView {
   return {
     id: plan.id,
     created_at: plan.created_at,
@@ -289,6 +293,6 @@ export function planView(plan: PlanRow, items: PlanItemRow[]): PlanView {
       .filter((i) => typeof i.score_parts?.start_here === 'number' && i.status !== 'dismissed')
       .sort((a, b) => (a.score_parts!.start_here ?? 0) - (b.score_parts!.start_here ?? 0))
       .map((i) => i.id),
-    items: items.map((i) => planItemView(i, plan.service_area)),
+    items: items.map((i) => planItemView(i, plan.service_area, articles?.get(i.id))),
   };
 }

@@ -17,6 +17,8 @@ import { rateLimitPerUser } from '../middleware/rateLimit.middleware.js';
 import { liveFinderSearchLog } from '../models/keyword-finder-searches.js';
 import { finderSiteDailyLimit, liveFinderUsage } from '../models/keyword-finder-usage.js';
 import { livePlanStore } from '../models/keyword-plans.js';
+import sql from '../data/db.js';
+import { ARTICLE_TYPES, GENERATIONS_READ } from '../services/keyword-data/keyword-plan-articles.js';
 import { reserveCredits, refundCredits, ISEO_CREDIT_TYPE } from '../models/user.models.js';
 import { priceOf } from '../services/credit-pricing.js';
 import { getGeoService, getKeywordFinderService, getSerpClient, isKeywordFinderConfigured } from '../services/keyword-data/keyword-finder.default.js';
@@ -53,6 +55,13 @@ export const sitePlanRouter = createKeywordPlanSiteRouter({
     refund: (userId, amount, reason, websiteId) => refundCredits(userId, ISEO_CREDIT_TYPE, amount, reason, websiteId),
   },
   track: async (t) => (await getRankTracker().addTarget({ ...t, language_code: 'en' })).id ?? null,
+  articles: async (websiteId) => {
+    const rows = await sql`
+      SELECT id, created_at, parameters FROM user_generations
+      WHERE website_id = ${websiteId} AND status = 'success' AND type = ANY(${[...ARTICLE_TYPES]})
+      ORDER BY id DESC LIMIT ${GENERATIONS_READ}`;
+    return rows.map((r) => ({ id: Number(r.id), created_at: new Date(r.created_at as string).toISOString(), parameters: (r.parameters as string | null) ?? null }));
+  },
 });
 
 /** Admin plan tester (mounted at /keyword-finder/plans): real plans, no credits, no daily cap. */
