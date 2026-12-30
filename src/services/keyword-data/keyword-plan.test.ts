@@ -21,7 +21,7 @@ import {
   type PlanArea,
 } from './keyword-plan.js';
 import { readGroupingAnswer, buildGroupingMessage, jsonObjects } from './keyword-plan-grouping.js';
-import { runPlan, sweepStalePlans, planView, postTown, NO_PAGES_MESSAGE, FAILED_MESSAGE, noPagesMessage } from './keyword-plan.runner.js';
+import { runPlan, sweepStalePlans, planView, postTown, NO_PAGES_MESSAGE, FAILED_MESSAGE, noPagesMessage, planErrorCode } from './keyword-plan.runner.js';
 import { createMemoryPlanStore } from '../../models/keyword-plans.js';
 import { createCachedCheck, createMemorySerpCache } from './keyword-serp-cache.js';
 import type { FinderItem, FinderResult } from './keyword-finder.service.js';
@@ -721,6 +721,8 @@ describe('an empty plan says why', () => {
     const m = noPagesMessage('pet grooming', { niche: 'Fitness/Personal Training/Yoga', business_type: 'local_service' }, [...turned, { dropped_by: 'firm_name' }]);
     assert.match(m, /None of the searches for "pet grooming" fit the business in your Business details \(Fitness\/Personal Training\/Yoga\)/);
     assert.match(m, /Your credits were returned\.$/);
+    assert.equal(planErrorCode(m), 'BUSINESS_MISMATCH');
+    assert.equal(planErrorCode(NO_PAGES_MESSAGE), null);
   });
   test('otherwise the plain message', () => {
     assert.equal(noPagesMessage('x', null, [{ dropped_by: 'relevance' }]), NO_PAGES_MESSAGE);

@@ -29,11 +29,18 @@ export const NO_PAGES_MESSAGE = 'No pages worth writing were found for this sear
  * found, the search almost always names a service the Business details do not describe (a yoga
  * studio's site asking for "pet grooming"), so say that and where to change it.
  */
+const MISMATCH_LEAD = 'None of the searches for ';
+
+/** BUSINESS_MISMATCH: the plan is empty because the Business details do not describe the service. */
+export function planErrorCode(error: string | null | undefined): 'BUSINESS_MISMATCH' | null {
+  return error && error.startsWith(MISMATCH_LEAD) ? 'BUSINESS_MISMATCH' : null;
+}
+
 export function noPagesMessage(seed: string, business: { niche?: string | null; business_type?: string | null } | null | undefined, excluded: ReadonlyArray<{ dropped_by?: string }>): string {
   const turnedDown = excluded.filter((e) => e.dropped_by === 'relevance').length;
   if (turnedDown < 20 || turnedDown < excluded.length / 2) return NO_PAGES_MESSAGE;
   const what = [business?.niche, business?.business_type].map((v) => String(v ?? '').trim()).filter((v) => v && !/^local[_ ]service$/i.test(v)).join(', ');
-  return `None of the searches for "${seed}" fit the business in your Business details${what ? ` (${what})` : ''}. If you offer this service, add it to your Business details (niche, services and description), then make the plan again. Your credits were returned.`;
+  return `${MISMATCH_LEAD}"${seed}" fit the business in your Business details${what ? ` (${what})` : ''}. If you offer this service, add it to your Business details (niche, services and description), then make the plan again. Your credits were returned.`;
 }
 export const FAILED_MESSAGE = 'The plan could not be finished. Your credits were returned. Please try again.';
 
@@ -204,6 +211,8 @@ export interface PlanView {
   credits_charged: number;
   credits_refunded: boolean;
   error: string | null;
+  /** BUSINESS_MISMATCH: the plugin shows it as a popup with a link to Business details. */
+  error_code: 'BUSINESS_MISMATCH' | null;
   /** A plain-words note on how the plan was found, when there is something to say (planNote). */
   note: string | null;
   /** The "Start here" pages' ids, first to write first (3–5 pages, all checked on Google). */
@@ -300,6 +309,7 @@ export function planView(plan: PlanRow, items: PlanItemRow[], articles?: Readonl
     credits_charged: plan.credits_charged,
     credits_refunded: plan.credits_refunded,
     error: plan.error,
+    error_code: planErrorCode(plan.error),
     note: planNote(plan),
     start_here: items
       .filter((i) => typeof i.score_parts?.start_here === 'number' && i.status !== 'dismissed')
